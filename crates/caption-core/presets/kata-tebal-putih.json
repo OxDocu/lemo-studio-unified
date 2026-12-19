@@ -1,0 +1,32 @@
+{
+  "id": "kata-tebal-putih",
+  "name": "Kata Tebal Putih",
+  "category": "kata_per_kata",
+  "font": {
+    "family": "Poppins ExtraBold",
+    "file": "Poppins-ExtraBold.ttf",
+    "size": 96,
+    "bold": false,
+    "italic": false,
+    "uppercase": true,
+    "letter_spacing": 0
+  },
+  "colors": {
+    "text": "#FFFFFF",
+    "highlight": "#FFE14D",
+    "outline": "#000000",
+    "shadow": "#00000080"
+  },
+  "outline": 8,
+  "shadow": 4,
+  "blur": 0,
+  "box": null,
+  "glow": null,
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "animation": "pop",
+  "words_per_line": 1,
+  "alignment": 2,
+  "margin_v": 450,
+  "margin_lr": 80
+}

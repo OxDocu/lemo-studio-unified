@@ -1,0 +1,32 @@
+{
+  "id": "kata-anton-kuning",
+  "name": "Kata Anton Kuning",
+  "category": "kata_per_kata",
+  "font": {
+    "family": "Anton",
+    "file": "Anton-Regular.ttf",
+    "size": 98,
+    "bold": false,
+    "italic": false,
+    "uppercase": true,
+    "letter_spacing": 1
+  },
+  "colors": {
+    "text": "#FFD400",
+    "highlight": "#FFFFFF",
+    "outline": "#000000",
+    "shadow": "#00000080"
+  },
+  "outline": 8,
+  "shadow": 7,
+  "blur": 0,
+  "box": null,
+  "glow": null,
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "animation": "pop",
+  "words_per_line": 1,
+  "alignment": 2,
+  "margin_v": 450,
+  "margin_lr": 80
+}
