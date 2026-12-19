@@ -1,5 +1,8 @@
 import {
   ArrowRight,
+  AudioLines,
+  Captions,
+  Scissors,
   ArrowUpRight,
   BadgePercent,
   Clapperboard,
@@ -11,9 +14,68 @@ import { Link } from 'react-router-dom'
 import { ProjectList } from '../components/ProjectList'
 import { StatusNotice } from '../components/StatusNotice'
 import { useProjects } from '../context/useProjects'
+import { useUiMode } from '../lib/uiMode'
 
 export function DashboardPage() {
   const { projects, loading, error, refresh } = useProjects()
+  const [uiMode] = useUiMode()
+
+  if (uiMode === 'simple') {
+    return (
+      <div className="dashboard-page simple-home">
+        <section className="simple-welcome">
+          <span className="welcome-label"><Sparkles size={14} /> LEMO STUDIO</span>
+          <h1>Mau bikin apa hari ini?</h1>
+          <p>Pilih satu alur di bawah. Sisanya biar app yang urus, langkahnya berurutan.</p>
+        </section>
+        <div className="simple-flow-grid">
+          <Link className="simple-flow-card" to="/production/affiliate">
+            <span className="simple-flow-icon"><BadgePercent size={26} /></span>
+            <strong>Bikin Video Afiliasi</strong>
+            <span>Dari foto produk jadi video siap posting.</span>
+            <span className="simple-flow-cta">Mulai <ArrowRight size={15} /></span>
+          </Link>
+          <Link className="simple-flow-card" to="/clipper">
+            <span className="simple-flow-icon"><Scissors size={26} /></span>
+            <strong>Potong Video Jadi Shorts</strong>
+            <span>Video panjang jadi klip vertikal 9:16 otomatis.</span>
+            <span className="simple-flow-cta">Mulai <ArrowRight size={15} /></span>
+          </Link>
+          <div className="simple-flow-card simple-flow-card-split">
+            <span className="simple-flow-icon"><Captions size={26} /></span>
+            <strong>Caption &amp; Audio</strong>
+            <span>Caption karaoke dan suara bersih buat videomu.</span>
+            <span className="simple-flow-actions">
+              <Link className="button button-primary" to="/captions">Caption</Link>
+              <Link className="button" to="/audio"><AudioLines size={15} /> Audio</Link>
+            </span>
+          </div>
+        </div>
+        <section className="dashboard-section recent-section">
+          <div className="section-heading">
+            <div>
+              <span className="eyebrow">PROYEK SAYA</span>
+              <h2>Lanjut yang kemarin.</h2>
+            </div>
+            <Link className="text-link muted-link" to="/projects">
+              Lihat semua <ArrowRight size={15} />
+            </Link>
+          </div>
+          <div className="recent-projects-panel">
+            {loading ? (
+              <div className="loading-state"><span className="loading-spinner" /> Memuat proyek…</div>
+            ) : error ? (
+              <div className="unavailable-state">Daftar proyek belum bisa dimuat.</div>
+            ) : projects.length === 0 ? (
+              <div className="unavailable-state">Belum ada proyek. Mulai dari salah satu kartu di atas ya.</div>
+            ) : (
+              <ProjectList projects={projects.slice(0, 3)} />
+            )}
+          </div>
+        </section>
+      </div>
+    )
+  }
 
   return (
     <div className="dashboard-page">

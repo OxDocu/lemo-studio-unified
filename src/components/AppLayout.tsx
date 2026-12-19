@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import type { LucideIcon } from 'lucide-react'
+import { useUiMode } from '../lib/uiMode'
 
 const navigation: {
   label: string
@@ -48,6 +49,15 @@ const navigation: {
   },
 ]
 
+const simpleNavigation: { label: string; to: string; icon: LucideIcon }[] = [
+  { label: 'Beranda', to: '/', icon: LayoutDashboard },
+  { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
+  { label: 'Potong Jadi Shorts', to: '/clipper', icon: Scissors },
+  { label: 'Caption', to: '/captions', icon: Captions },
+  { label: 'Audio', to: '/audio', icon: AudioLines },
+  { label: 'Proyek Saya', to: '/projects', icon: FolderOpen },
+]
+
 const pageNames: Record<string, string> = {
   '/': 'Dashboard',
   '/projects/new': 'New project',
@@ -65,6 +75,7 @@ const pageNames: Record<string, string> = {
 }
 
 export function AppLayout() {
+  const [uiMode, setUiMode] = useUiMode()
   const { pathname } = useLocation()
   const pageName = pathname.startsWith('/projects/') && pathname.endsWith('/specification')
     ? 'Production specification'
@@ -96,10 +107,10 @@ export function AppLayout() {
         </div>
 
         <nav className="sidebar-navigation" aria-label="Main navigation">
-          {navigation.map((group) => (
-            <div className="nav-group" key={group.label}>
-              <span className="nav-group-label">{group.label}</span>
-              {group.items.map(({ label, to, icon: Icon }) => (
+          {uiMode === 'simple' ? (
+            <div className="nav-group">
+              <span className="nav-group-label">MENU</span>
+              {simpleNavigation.map(({ label, to, icon: Icon }) => (
                 <NavLink
                   className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
                   end={to === '/' || to === '/projects'}
@@ -108,13 +119,30 @@ export function AppLayout() {
                 >
                   <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
                   <span>{label}</span>
-                  {to === '/projects/new' && (
-                    <span className="nav-shortcut" aria-hidden="true">N</span>
-                  )}
                 </NavLink>
               ))}
             </div>
-          ))}
+          ) : (
+            navigation.map((group) => (
+              <div className="nav-group" key={group.label}>
+                <span className="nav-group-label">{group.label}</span>
+                {group.items.map(({ label, to, icon: Icon }) => (
+                  <NavLink
+                    className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                    end={to === '/' || to === '/projects'}
+                    key={to}
+                    to={to}
+                  >
+                    <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{label}</span>
+                    {to === '/projects/new' && (
+                      <span className="nav-shortcut" aria-hidden="true">N</span>
+                    )}
+                  </NavLink>
+                ))}
+              </div>
+            ))
+          )}
         </nav>
 
         <div className="sidebar-spacer" />
@@ -125,9 +153,25 @@ export function AppLayout() {
             <small>A calm space to create.</small>
           </span>
         </div>
+        <div className="ui-mode-toggle" role="group" aria-label="Mode tampilan">
+          <button
+            type="button"
+            className={uiMode === 'simple' ? 'active' : ''}
+            onClick={() => setUiMode('simple')}
+          >
+            Mode sederhana
+          </button>
+          <button
+            type="button"
+            className={uiMode === 'advanced' ? 'active' : ''}
+            onClick={() => setUiMode('advanced')}
+          >
+            Mode lanjutan
+          </button>
+        </div>
         <NavLink className={({ isActive }) => `nav-link settings-link${isActive ? ' active' : ''}`} to="/settings">
           <Settings2 size={17} strokeWidth={1.8} aria-hidden="true" />
-          <span>Settings & AI providers</span>
+          <span>{uiMode === 'simple' ? 'Pengaturan' : 'Settings & AI providers'}</span>
         </NavLink>
         <div className="sidebar-footer">
           <span className="connection-dot" />

@@ -735,7 +735,7 @@ export function AffiliateWorkflowPage() {
       return
     }
     if (!workflow.product.productName.trim()) {
-      setGenerationNote('Isi nama produk dulu \u2014 dari nama dan foto, AI akan melengkapi kolom lainnya.')
+      setGenerationNote('Isi nama produk dulu — dari nama dan foto, AI akan melengkapi kolom lainnya.')
       return
     }
     setGenerating(true)
@@ -767,8 +767,8 @@ export function AffiliateWorkflowPage() {
       await persist('product', nextWorkflow)
       setGenerationNote(
         filled.length
-          ? `AI mengisi: ${filled.join(', ')}. Ini masih draf \u2014 periksa keakuratannya, terutama fitur produk. Harga tidak pernah diisi AI.`
-          : 'Semua kolom sudah terisi \u2014 tidak ada yang ditimpa AI.',
+          ? `AI mengisi: ${filled.join(', ')}. Ini masih draf — periksa keakuratannya, terutama fitur produk. Harga tidak pernah diisi AI.`
+          : 'Semua kolom sudah terisi — tidak ada yang ditimpa AI.',
       )
     } catch (cause) {
       setGenerationNote(
@@ -786,7 +786,7 @@ export function AffiliateWorkflowPage() {
     }
     const narration = workflow.script?.narration.trim()
     if (!narration) {
-      setTtsMessage('Generate script dulu di tahap Script \u2014 suara dibuat dari teks narasinya.')
+      setTtsMessage('Generate script dulu di tahap Script — suara dibuat dari teks narasinya.')
       return
     }
     setGeneratingTts(true)
@@ -811,7 +811,7 @@ export function AffiliateWorkflowPage() {
       setTtsMessage(
         saved
           ? `Suara narasi selesai (${durationSeconds.toFixed(0)} detik, suara ${ttsVoice}) dan tersimpan sebagai voice-over.`
-          : 'Suara berhasil dibuat, tapi penyimpanan gagal \u2014 lihat pesan error di atas.',
+          : 'Suara berhasil dibuat, tapi penyimpanan gagal — lihat pesan error di atas.',
       )
     } catch (cause) {
       setTtsMessage(
@@ -1233,7 +1233,7 @@ export function AffiliateWorkflowPage() {
             <div>
               <h2>Tell us about the product.</h2>
               <p>
-                Cukup isi nama produk dan tambahkan foto \u2014 sisanya bisa diisi otomatis oleh AI, lalu kamu periksa.
+                Cukup isi nama produk dan tambahkan foto — sisanya bisa diisi otomatis oleh AI, lalu kamu periksa.
               </p>
               {generationNote && (
                 <p className="affiliate-facts-note" role="status">{generationNote}</p>
@@ -1583,10 +1583,10 @@ export function AffiliateWorkflowPage() {
                         onChange={(event) => editScene(scene.id, { style: event.target.value as SceneStyle })}
                         value={scene.style ?? 'standard'}
                       >
-                        <option value="standard">Standard \u2014 teks di bawah</option>
-                        <option value="hook">Hook \u2014 teks besar di tengah</option>
-                        <option value="feature">Feature \u2014 teks dalam kartu</option>
-                        <option value="endcard">End card \u2014 penutup + CTA</option>
+                        <option value="standard">Standard — teks di bawah</option>
+                        <option value="hook">Hook — teks besar di tengah</option>
+                        <option value="feature">Feature — teks dalam kartu</option>
+                        <option value="endcard">End card — penutup + CTA</option>
                       </select>
                     </label>
                     {sceneFieldLabels.map(({ key, label }) => (
@@ -1779,7 +1779,7 @@ export function AffiliateWorkflowPage() {
                     <p className="affiliate-facts-note" role="status">{ttsMessage}</p>
                   )}
                   {!workflow.script && (
-                    <p className="affiliate-facts-note">Generate script dulu di tahap Script \u2014 suaranya dibuat dari teks narasi.</p>
+                    <p className="affiliate-facts-note">Generate script dulu di tahap Script — suaranya dibuat dari teks narasi.</p>
                   )}
                 </div>
                 <label className="affiliate-audio-control">
