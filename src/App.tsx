@@ -11,6 +11,7 @@ import { ProductionPage } from './pages/ProductionPage'
 import { ProjectsPage } from './pages/ProjectsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { CaptionsPage } from './pages/CaptionsPage'
+import { AudioPage } from './pages/AudioPage'
 import './App.css'
 
 function App() {
@@ -42,6 +43,7 @@ function App() {
               element={<ProductionSpecificationPage />}
             />
             <Route path="captions" element={<CaptionsPage />} />
+            <Route path="audio" element={<AudioPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />

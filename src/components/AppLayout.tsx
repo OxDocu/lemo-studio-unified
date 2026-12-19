@@ -1,5 +1,6 @@
 import {
   BadgePercent,
+  AudioLines,
   Captions,
   Clapperboard,
   ClipboardCheck,
@@ -33,6 +34,7 @@ const navigation: {
       { label: '2D motion graphics', to: '/production/specification', icon: Sparkles },
       { label: 'Motion graphics engine', to: '/production/motion-graphics', icon: ClipboardCheck },
       { label: 'Captions', to: '/captions', icon: Captions },
+      { label: 'Audio', to: '/audio', icon: AudioLines },
       { label: 'My projects', to: '/projects', icon: FolderOpen },
     ],
   },
@@ -51,6 +53,7 @@ const pageNames: Record<string, string> = {
   '/production/motion-graphics': 'Motion graphics engine',
   '/production/specification': 'Production specification',
   '/captions': 'Captions',
+  '/audio': 'Audio',
   '/styles': 'Style library',
   '/settings': 'Settings & AI providers',
 }

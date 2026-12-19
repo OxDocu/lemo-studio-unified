@@ -1,0 +1,56 @@
+{
+  "storytelling": {
+    "name": "Storytelling",
+    "description": "Gentle body, a restrained low-mid cut, and a soft high shelf.",
+    "bands": [
+      {
+        "filter_type": "low_shelf",
+        "frequency_hz": 140,
+        "gain_db": 0.8,
+        "slope": 0.8
+      },
+      {
+        "filter_type": "peak",
+        "frequency_hz": 280,
+        "gain_db": -0.5,
+        "q": 0.85
+      },
+      {
+        "filter_type": "high_shelf",
+        "frequency_hz": 8500,
+        "gain_db": -0.4,
+        "slope": 0.8
+      }
+    ]
+  },
+  "affiliate_shorts": {
+    "name": "Affiliate / Shorts",
+    "description": "A modest presence lift, restrained body, and a mild low-mid cut.",
+    "bands": [
+      {
+        "filter_type": "low_shelf",
+        "frequency_hz": 120,
+        "gain_db": 0.25,
+        "slope": 0.8
+      },
+      {
+        "filter_type": "peak",
+        "frequency_hz": 320,
+        "gain_db": -0.4,
+        "q": 0.9
+      },
+      {
+        "filter_type": "peak",
+        "frequency_hz": 3200,
+        "gain_db": 1.0,
+        "q": 0.9
+      },
+      {
+        "filter_type": "high_shelf",
+        "frequency_hz": 9000,
+        "gain_db": 0.2,
+        "slope": 0.8
+      }
+    ]
+  }
+}

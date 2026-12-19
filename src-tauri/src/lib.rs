@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 pub mod background_removal;
+pub mod audio;
 pub mod captions;
 pub mod gemini_omni;
 pub mod huggingface_wan22;
@@ -3948,7 +3949,9 @@ pub fn run() {
             retry_video_generation_job,
             cancel_video_generation_job,
             captions::list_caption_presets,
-            captions::render_caption_ass
+            captions::render_caption_ass,
+            audio::list_audio_presets,
+            audio::process_audio
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lemo Studio");

@@ -1,0 +1,20 @@
+{
+  "storytelling": {
+    "name": "Storytelling",
+    "description": "Slow, gentle leveling that preserves vocal transients.",
+    "threshold_dbfs": -24.0,
+    "ratio": 2.0,
+    "attack_ms": 18.0,
+    "release_ms": 180.0,
+    "makeup_db": 0.5
+  },
+  "affiliate": {
+    "name": "Affiliate / Shorts",
+    "description": "Moderate leveling for denser short-form voice-over.",
+    "threshold_dbfs": -25.0,
+    "ratio": 2.3,
+    "attack_ms": 10.0,
+    "release_ms": 120.0,
+    "makeup_db": 0.8
+  }
+}

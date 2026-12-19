@@ -4664,3 +4664,27 @@ select:focus-visible {
 .captions-page .form-field textarea {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+
+/* Audio module (merged from Voice Audio Studio) */
+.audio-panel {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.audio-options {
+  display: flex;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+
+.audio-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 16px;
+}
+
+.audio-result {
+  display: grid;
+  gap: 6px;
+}
