@@ -10,8 +10,14 @@ export type MediaKind = 'gambar' | 'audio' | 'video'
 export type QualityPreset = 'tinggi' | 'standar' | 'kecil'
 
 export const IMAGE_FORMATS = ['png', 'jpg', 'webp'] as const
-export const AUDIO_FORMATS = ['wav', 'mp3', 'm4a', 'ogg'] as const
+export const AUDIO_FORMATS = ['wav', 'mp3', 'm4a', 'aac', 'ogg'] as const
+/** Format audio yang diterima sebagai input (lebih luas dari output). */
+export const AUDIO_INPUT_FORMATS = [
+  'wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'wma', 'aiff', 'aif',
+] as const
 export const VIDEO_FORMATS = ['mp4', 'mov', 'webm', 'mkv'] as const
+/** Format video yang diterima sebagai input (termasuk AVI lama). */
+export const VIDEO_INPUT_FORMATS = ['mp4', 'mov', 'webm', 'mkv', 'avi'] as const
 
 /** Format tujuan per jenis file; video juga bisa diekstrak jadi MP3. */
 export const TARGET_FORMATS: Record<MediaKind, string[]> = {
@@ -39,8 +45,8 @@ export function extensionOf(path: string): string {
 export function kindOfPath(path: string): MediaKind | null {
   const ext = extensionOf(path)
   if ((IMAGE_FORMATS as readonly string[]).includes(ext)) return 'gambar'
-  if ((AUDIO_FORMATS as readonly string[]).includes(ext)) return 'audio'
-  if ((VIDEO_FORMATS as readonly string[]).includes(ext)) return 'video'
+  if ((AUDIO_INPUT_FORMATS as readonly string[]).includes(ext)) return 'audio'
+  if ((VIDEO_INPUT_FORMATS as readonly string[]).includes(ext)) return 'video'
   return null
 }
 

@@ -6,8 +6,9 @@
 //!   `image` selalu lossless, jadi preset kualitas tidak berpengaruh
 //!   untuk WebP (dan PNG tetap lossless; preset hanya mengatur
 //!   tingkat kompresi/kecepatan encode-nya).
-//! - Audio (wav/mp3/m4a/ogg) dan video (mp4/mov/webm/mkv) dikonversi
-//!   pakai FFmpeg, termasuk ekstrak audio MP3 dari video.
+//! - Audio input (wav/mp3/m4a/aac/ogg/flac/opus/wma/aiff) dan video
+//!   input (mp4/mov/webm/mkv/avi) dikonversi pakai FFmpeg, termasuk
+//!   ekstrak audio MP3 dari video. Output audio: wav/mp3/m4a/aac/ogg.
 //! - Jenis file dideteksi dari ekstensi input; pasangan format yang
 //!   tidak masuk akal ditolak dengan pesan bahasa Indonesia.
 //! - Preset kualitas: `tinggi` / `standar` / `kecil`.
@@ -20,8 +21,16 @@ use std::path::Path;
 use std::process::Command;
 
 pub const IMAGE_FORMATS: [&str; 3] = ["png", "jpg", "webp"];
-pub const AUDIO_FORMATS: [&str; 4] = ["wav", "mp3", "m4a", "ogg"];
+/// Format audio yang bisa jadi output.
+pub const AUDIO_FORMATS: [&str; 5] = ["wav", "mp3", "m4a", "aac", "ogg"];
+/// Format audio yang diterima sebagai input (lebih luas dari output).
+pub const AUDIO_INPUT_FORMATS: [&str; 9] = [
+    "wav", "mp3", "m4a", "aac", "ogg", "flac", "opus", "wma", "aiff",
+];
+/// Format video yang bisa jadi output.
 pub const VIDEO_FORMATS: [&str; 4] = ["mp4", "mov", "webm", "mkv"];
+/// Format video yang diterima sebagai input (termasuk AVI lama).
+pub const VIDEO_INPUT_FORMATS: [&str; 5] = ["mp4", "mov", "webm", "mkv", "avi"];
 pub const QUALITY_PRESETS: [&str; 3] = ["tinggi", "standar", "kecil"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,13 +50,14 @@ impl MediaKind {
     }
 }
 
-/// Normalisasi ekstensi/format: huruf kecil, tanpa titik, jpeg -> jpg.
+/// Normalisasi ekstensi/format: huruf kecil, tanpa titik,
+/// jpeg -> jpg, aif -> aiff.
 pub fn normalize_format(raw: &str) -> String {
     let cleaned = raw.trim().trim_start_matches('.').to_ascii_lowercase();
-    if cleaned == "jpeg" {
-        "jpg".to_string()
-    } else {
-        cleaned
+    match cleaned.as_str() {
+        "jpeg" => "jpg".to_string(),
+        "aif" => "aiff".to_string(),
+        _ => cleaned,
     }
 }
 
@@ -64,9 +74,9 @@ pub fn kind_of_format(format: &str) -> Option<MediaKind> {
     let format = normalize_format(format);
     if IMAGE_FORMATS.contains(&format.as_str()) {
         Some(MediaKind::Image)
-    } else if AUDIO_FORMATS.contains(&format.as_str()) {
+    } else if AUDIO_INPUT_FORMATS.contains(&format.as_str()) {
         Some(MediaKind::Audio)
-    } else if VIDEO_FORMATS.contains(&format.as_str()) {
+    } else if VIDEO_INPUT_FORMATS.contains(&format.as_str()) {
         Some(MediaKind::Video)
     } else {
         None
@@ -102,14 +112,15 @@ pub fn plan_conversion(
 ) -> Result<ConversionPlan, String> {
     let source_format = extension_of(input_path).ok_or_else(|| {
         "File input tidak punya ekstensi, jadi jenisnya tidak bisa dikenali. \
-         Pilih file gambar (png/jpg/webp), audio (wav/mp3/m4a/ogg), \
-         atau video (mp4/mov/webm/mkv)."
+         Pilih file gambar (png/jpg/webp), audio (wav/mp3/m4a/aac/ogg/flac/opus/wma/aiff), \
+         atau video (mp4/mov/webm/mkv/avi)."
             .to_string()
     })?;
     let kind = kind_of_format(&source_format).ok_or_else(|| {
         format!(
             "Format .{source_format} belum didukung konverter. Yang didukung: \
-             gambar png/jpg/webp, audio wav/mp3/m4a/ogg, video mp4/mov/webm/mkv."
+             gambar png/jpg/webp, audio wav/mp3/m4a/aac/ogg/flac/opus/wma/aiff, \
+             video mp4/mov/webm/mkv/avi."
         )
     })?;
     let target_format = normalize_format(target_format);
@@ -184,6 +195,16 @@ pub fn ffmpeg_args(plan: &ConversionPlan, input_path: &str, output_path: &str) -
                 _ => "192k",
             };
             push(&["-vn", "-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart"]);
+        }
+        (MediaKind::Audio, "aac") => {
+            // AAC mentah (ADTS) untuk ekstensi .aac; beda dari .m4a
+            // yang AAC di dalam wadah MP4.
+            let bitrate = match quality {
+                "tinggi" => "256k",
+                "kecil" => "96k",
+                _ => "192k",
+            };
+            push(&["-vn", "-c:a", "aac", "-b:a", bitrate, "-f", "adts"]);
         }
         (MediaKind::Audio, "ogg") => {
             let q = match quality {
@@ -506,6 +527,15 @@ mod tests {
         assert_eq!(kind_of_format(".Mp3"), Some(MediaKind::Audio));
         assert_eq!(kind_of_format("mkv"), Some(MediaKind::Video));
         assert_eq!(kind_of_format("gif"), None);
+        for ext in ["aac", "flac", "opus", "wma", "aiff", "aif", ".AAC"] {
+            assert_eq!(kind_of_format(ext), Some(MediaKind::Audio), "{ext}");
+        }
+        assert_eq!(kind_of_format("avi"), Some(MediaKind::Video));
+        let aac_plan = plan_conversion("rekaman.AAC", "mp3", "standar").unwrap();
+        assert_eq!(aac_plan.kind, MediaKind::Audio);
+        assert_eq!(aac_plan.source_format, "aac");
+        assert!(plan_conversion("lagu.flac", "aac", "standar").is_ok());
+        assert!(plan_conversion("klip.avi", "mp4", "standar").is_ok());
         let plan = plan_conversion("foto.JPEG", "webp", "standar").unwrap();
         assert_eq!(plan.source_format, "jpg");
         assert_eq!(plan.target_format, "webp");
@@ -563,6 +593,15 @@ mod tests {
             "a.m4a",
         );
         assert!(m4a.windows(2).any(|w| w == ["-b:a", "256k"]));
+
+        let aac = ffmpeg_args(
+            &plan_conversion("a.flac", "aac", "standar").unwrap(),
+            "a.flac",
+            "a.aac",
+        );
+        assert!(aac.windows(2).any(|w| w == ["-c:a", "aac"]));
+        assert!(aac.windows(2).any(|w| w == ["-b:a", "192k"]));
+        assert!(aac.windows(2).any(|w| w == ["-f", "adts"]));
 
         let wav = ffmpeg_args(
             &plan_conversion("a.mp3", "wav", "tinggi").unwrap(),

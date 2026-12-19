@@ -20,13 +20,13 @@ const INPUT_FILTERS = [
     name: 'Gambar, audio, atau video',
     extensions: [
       'png', 'jpg', 'jpeg', 'webp',
-      'wav', 'mp3', 'm4a', 'ogg',
-      'mp4', 'mov', 'webm', 'mkv',
+      'wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'wma', 'aiff', 'aif',
+      'mp4', 'mov', 'webm', 'mkv', 'avi',
     ],
   },
   { name: 'Gambar', extensions: ['png', 'jpg', 'jpeg', 'webp'] },
-  { name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'ogg'] },
-  { name: 'Video', extensions: ['mp4', 'mov', 'webm', 'mkv'] },
+  { name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'wma', 'aiff', 'aif'] },
+  { name: 'Video', extensions: ['mp4', 'mov', 'webm', 'mkv', 'avi'] },
 ]
 
 const KIND_LABEL: Record<string, string> = {
@@ -124,7 +124,7 @@ export function ConverterPage() {
       <PageHeading
         eyebrow="KONVERTER"
         title="Konverter"
-        description="Ubah format gambar (PNG/JPG/WebP), audio (WAV/MP3/M4A/OGG), dan video (MP4/MOV/WebM/MKV). Dari video juga bisa ambil audionya saja jadi MP3."
+        description="Ubah format gambar (PNG/JPG/WebP), audio (WAV/MP3/M4A/AAC/OGG/FLAC/OPUS/WMA/AIFF), dan video (MP4/MOV/WebM/MKV/AVI). Dari video juga bisa ambil audionya saja jadi MP3."
       />
 
       {error && (
@@ -161,7 +161,8 @@ export function ConverterPage() {
           {unknownKind && (
             <small className="converter-kind">
               Format file ini belum didukung. Yang didukung: gambar
-              png/jpg/webp, audio wav/mp3/m4a/ogg, video mp4/mov/webm/mkv.
+              png/jpg/webp, audio wav/mp3/m4a/aac/ogg/flac/opus/wma/aiff,
+              video mp4/mov/webm/mkv/avi.
             </small>
           )}
         </div>
