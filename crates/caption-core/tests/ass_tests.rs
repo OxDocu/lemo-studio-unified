@@ -163,5 +163,8 @@ fn real_sample_fixture_matches_golden_ass() {
     let words = merge_tokens_to_words(&tokens);
     let groups = group_words(&words, WordsPerLine::Two);
     let ass = render_ass(&groups, &options(true));
-    assert_eq!(ass, include_str!("fixtures/expected.ass"));
+    // Normalize line endings: the golden file may be checked out with CRLF
+    // on Windows while the renderer always emits LF.
+    let expected = include_str!("fixtures/expected.ass").replace("\r\n", "\n");
+    assert_eq!(ass.replace("\r\n", "\n"), expected);
 }
