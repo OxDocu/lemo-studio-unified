@@ -1,0 +1,37 @@
+name: Windows build check
+
+# Membuktikan app benar-benar terkompilasi di Windows (Tauri + Rust + frontend).
+# Bundle installer menyusul setelah file binary (font caption, icon.ico,
+# gambar referensi skills) ditambahkan ke repo.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build frontend (tsc + vite)
+        run: npm run build
+
+      - name: Test caption-core
+        run: cargo test --manifest-path crates/caption-core/Cargo.toml --no-default-features
+
+      - name: Compile + test Tauri app (Windows)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
