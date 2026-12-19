@@ -3957,7 +3957,7 @@ pub fn run() {
             clipper::clipper_probe,
             clipper::run_clipper,
             skills::list_skills,
-            skills::read_skill
+            skills::read_skill,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lemo Studio");
