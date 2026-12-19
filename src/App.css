@@ -4688,3 +4688,27 @@ select:focus-visible {
   display: grid;
   gap: 6px;
 }
+
+/* Clipper module (merged from Clip-Pro) */
+.clipper-panel {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.clipper-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 16px;
+}
+
+.clipper-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.clipper-result {
+  display: grid;
+  gap: 6px;
+}

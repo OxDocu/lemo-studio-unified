@@ -2,6 +2,7 @@ import {
   BadgePercent,
   AudioLines,
   Captions,
+  Scissors,
   Clapperboard,
   ClipboardCheck,
   CircleHelp,
@@ -35,6 +36,7 @@ const navigation: {
       { label: 'Motion graphics engine', to: '/production/motion-graphics', icon: ClipboardCheck },
       { label: 'Captions', to: '/captions', icon: Captions },
       { label: 'Audio', to: '/audio', icon: AudioLines },
+      { label: 'Clipper', to: '/clipper', icon: Scissors },
       { label: 'My projects', to: '/projects', icon: FolderOpen },
     ],
   },
@@ -54,6 +56,7 @@ const pageNames: Record<string, string> = {
   '/production/specification': 'Production specification',
   '/captions': 'Captions',
   '/audio': 'Audio',
+  '/clipper': 'Clipper',
   '/styles': 'Style library',
   '/settings': 'Settings & AI providers',
 }

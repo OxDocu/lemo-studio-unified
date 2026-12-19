@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 pub mod background_removal;
 pub mod audio;
 pub mod captions;
+pub mod clipper;
 pub mod gemini_omni;
 pub mod huggingface_wan22;
 pub mod motion_graphics;
@@ -3951,7 +3952,9 @@ pub fn run() {
             captions::list_caption_presets,
             captions::render_caption_ass,
             audio::list_audio_presets,
-            audio::process_audio
+            audio::process_audio,
+            clipper::clipper_probe,
+            clipper::run_clipper
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lemo Studio");

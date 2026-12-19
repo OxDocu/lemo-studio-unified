@@ -1,0 +1,12 @@
+# Clipper sidecar dependencies (merged from clip-pro; Gradio UI dropped).
+# WARNING: this is a heavy stack — faster-whisper pulls ctranslate2 and
+# tokenizers, OpenCV and ONNX Runtime are large wheels, and the Whisper
+# model itself is downloaded on first use. It is NOT lightweight.
+av==18.1.1
+ctranslate2==4.8.2
+faster-whisper==1.2.1
+numpy==2.5.5
+onnxruntime==1.30.0
+opencv-python-headless==5.1.0.95
+PyYAML==6.0.4
+tokenizers==0.23.2

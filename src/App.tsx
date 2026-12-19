@@ -12,6 +12,7 @@ import { ProjectsPage } from './pages/ProjectsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { CaptionsPage } from './pages/CaptionsPage'
 import { AudioPage } from './pages/AudioPage'
+import { ClipperPage } from './pages/ClipperPage'
 import './App.css'
 
 function App() {
@@ -44,6 +45,7 @@ function App() {
             />
             <Route path="captions" element={<CaptionsPage />} />
             <Route path="audio" element={<AudioPage />} />
+            <Route path="clipper" element={<ClipperPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />
