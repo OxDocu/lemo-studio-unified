@@ -10,6 +10,10 @@ import {
   CirclePlus,
   FolderOpen,
   LayoutDashboard,
+  ListChecks,
+  Film,
+  Download,
+  RefreshCcw,
   Sparkles,
   Settings2,
   SwatchBook,
@@ -40,6 +44,10 @@ const navigation: {
       { label: 'Audio', to: '/audio', icon: AudioLines },
       { label: 'Clipper', to: '/clipper', icon: Scissors },
       { label: 'Skills', to: '/skills', icon: BookOpen },
+      { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
+      { label: 'Unduh File', to: '/unduh-file', icon: Download },
+      { label: 'Konverter', to: '/konverter', icon: RefreshCcw },
       { label: 'My projects', to: '/projects', icon: FolderOpen },
     ],
   },
@@ -49,13 +57,30 @@ const navigation: {
   },
 ]
 
-const simpleNavigation: { label: string; to: string; icon: LucideIcon }[] = [
-  { label: 'Beranda', to: '/', icon: LayoutDashboard },
-  { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
-  { label: 'Potong Jadi Shorts', to: '/clipper', icon: Scissors },
-  { label: 'Caption', to: '/captions', icon: Captions },
-  { label: 'Audio', to: '/audio', icon: AudioLines },
-  { label: 'Proyek Saya', to: '/projects', icon: FolderOpen },
+const simpleGroups: {
+  label: string
+  items: { label: string; to: string; icon: LucideIcon }[]
+}[] = [
+  {
+    label: 'MENU',
+    items: [
+      { label: 'Beranda', to: '/', icon: LayoutDashboard },
+      { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
+      { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
+      { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Potong Jadi Shorts', to: '/clipper', icon: Scissors },
+      { label: 'Caption', to: '/captions', icon: Captions },
+      { label: 'Audio', to: '/audio', icon: AudioLines },
+      { label: 'Proyek Saya', to: '/projects', icon: FolderOpen },
+    ],
+  },
+  {
+    label: 'ALAT',
+    items: [
+      { label: 'Unduh File', to: '/unduh-file', icon: Download },
+      { label: 'Konverter', to: '/konverter', icon: RefreshCcw },
+    ],
+  },
 ]
 
 const pageNames: Record<string, string> = {
@@ -71,6 +96,10 @@ const pageNames: Record<string, string> = {
   '/clipper': 'Potong Jadi Shorts',
   '/skills': 'Skills',
   '/styles': 'Style library',
+  '/sambung-klip': 'Sambung Klip',
+  '/pra-produksi': 'Pra-Produksi',
+  '/unduh-file': 'Unduh File',
+  '/konverter': 'Konverter',
   '/settings': 'Settings & AI providers',
 }
 
@@ -108,20 +137,22 @@ export function AppLayout() {
 
         <nav className="sidebar-navigation" aria-label="Main navigation">
           {uiMode === 'simple' ? (
-            <div className="nav-group">
-              <span className="nav-group-label">MENU</span>
-              {simpleNavigation.map(({ label, to, icon: Icon }) => (
-                <NavLink
-                  className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-                  end={to === '/' || to === '/projects'}
-                  key={to}
-                  to={to}
-                >
-                  <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{label}</span>
-                </NavLink>
-              ))}
-            </div>
+            simpleGroups.map((group) => (
+              <div className="nav-group" key={group.label}>
+                <span className="nav-group-label">{group.label}</span>
+                {group.items.map(({ label, to, icon: Icon }) => (
+                  <NavLink
+                    className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
+                    end={to === '/' || to === '/projects'}
+                    key={to}
+                    to={to}
+                  >
+                    <Icon size={17} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            ))
           ) : (
             navigation.map((group) => (
               <div className="nav-group" key={group.label}>

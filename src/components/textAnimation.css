@@ -1,0 +1,261 @@
+/* Galeri Animasi Teks (halaman Caption).
+   Pratinjau CSS yang meniru preset ASS di caption-core::text_animation:
+   pop, bounce, typewriter, zoom-in, slide-up, highlight-kata.
+   Warna mengikuti tema gelap App.css (aksen #e9ad7e). */
+
+.ta-panel {
+  display: grid;
+  gap: 16px;
+  max-width: 980px;
+  margin-bottom: 28px;
+}
+
+.ta-head h2 {
+  margin: 0 0 4px;
+  color: #f0ece5;
+  font-size: 17px;
+  font-weight: 560;
+}
+
+.ta-head p {
+  margin: 0;
+  color: #a39d94;
+  font-size: 12px;
+  line-height: 1.6;
+  max-width: 640px;
+}
+
+.ta-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+  gap: 14px;
+}
+
+.ta-card {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  border: 1px solid rgba(232, 228, 221, 0.14);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
+}
+
+.ta-card:hover {
+  border-color: rgba(233, 173, 126, 0.55);
+  transform: translateY(-1px);
+}
+
+.ta-card:focus-visible {
+  outline: 2px solid #e9ad7e;
+  outline-offset: 2px;
+}
+
+.ta-card-selected {
+  border-color: #e9ad7e;
+  box-shadow: 0 0 0 1px #e9ad7e, 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.ta-stage,
+.ta-stage-large {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(233, 173, 126, 0.28), transparent 55%),
+    radial-gradient(ellipse at 80% 85%, rgba(92, 255, 192, 0.12), transparent 50%),
+    linear-gradient(165deg, #3a2f28 0%, #23202a 55%, #14161c 100%);
+}
+
+.ta-stage {
+  aspect-ratio: 4 / 5;
+}
+
+.ta-stage-large {
+  width: min(270px, 100%);
+  aspect-ratio: 9 / 16;
+  border: 1px solid rgba(232, 228, 221, 0.14);
+  border-radius: 16px;
+}
+
+.ta-stage::after,
+.ta-stage-large::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 45%;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.45), transparent);
+  pointer-events: none;
+}
+
+.ta-card-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #e9ad7e;
+  color: #211710;
+}
+
+.ta-card-meta {
+  display: grid;
+  gap: 2px;
+  padding: 0 12px 12px;
+}
+
+.ta-card-meta strong {
+  color: #f0ece5;
+  font-size: 12px;
+  font-weight: 580;
+}
+
+.ta-card-meta small {
+  color: #a39d94;
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+/* Teks pratinjau: titik tengahnya di posisi vertikal yang dipilih,
+   meniru \an5\pos(...) pada hasil ASS. */
+.ta-preview-text {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  z-index: 1;
+  display: block;
+  text-align: center;
+  font-weight: 700;
+  line-height: 1.25;
+  color: #fff;
+  overflow-wrap: break-word;
+  text-shadow:
+    2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000,
+    2px 2px 0 #000, -2px -2px 0 #000, 2px -2px 0 #000, -2px 2px 0 #000,
+    3px 4px 2px rgba(0, 0, 0, 0.55);
+  transform: translateY(-50%);
+}
+
+.ta-preview-card {
+  font-size: 17px;
+}
+
+.ta-preview-large {
+  font-size: 27px;
+}
+
+.ta-cursor {
+  color: #e9ad7e;
+  animation: ta-cursor-blink 700ms steps(1) infinite;
+}
+
+@keyframes ta-cursor-blink {
+  0%, 55% { opacity: 1; }
+  56%, 100% { opacity: 0; }
+}
+
+.ta-word-sung {
+  color: #ffd400;
+}
+
+/* --- Animasi pratinjau per preset (loop 2,6 detik: animasi masuk,
+       tahan, lalu memudar keluar seperti \fad pada ASS) --- */
+
+@keyframes ta-anim-pop {
+  0% { transform: translateY(-50%) scale(0.4); opacity: 0; }
+  7% { transform: translateY(-50%) scale(1.12); opacity: 1; }
+  13%, 88% { transform: translateY(-50%) scale(1); opacity: 1; }
+  100% { transform: translateY(-50%) scale(1); opacity: 0; }
+}
+
+@keyframes ta-anim-bounce {
+  0% { transform: translateY(calc(-50% - 64px)); opacity: 0; }
+  6% { opacity: 1; }
+  16% { transform: translateY(-50%); }
+  26% { transform: translateY(calc(-50% - 22px)); }
+  34% { transform: translateY(-50%); }
+  40% { transform: translateY(calc(-50% - 8px)); }
+  46%, 88% { transform: translateY(-50%); opacity: 1; }
+  100% { transform: translateY(-50%); opacity: 0; }
+}
+
+@keyframes ta-anim-zoom-in {
+  0% { transform: translateY(-50%) scale(0.1); opacity: 0; }
+  24%, 88% { transform: translateY(-50%) scale(1); opacity: 1; }
+  100% { transform: translateY(-50%) scale(1); opacity: 0; }
+}
+
+@keyframes ta-anim-slide-up {
+  0% { transform: translateY(calc(-50% + 56px)); opacity: 0; }
+  20%, 88% { transform: translateY(-50%); opacity: 1; }
+  100% { transform: translateY(-50%); opacity: 0; }
+}
+
+.ta-anim-pop { animation: ta-anim-pop 2.6s ease-out infinite; }
+.ta-anim-bounce { animation: ta-anim-bounce 2.6s ease-in-out infinite; }
+.ta-anim-zoom-in { animation: ta-anim-zoom-in 2.6s ease-out infinite; }
+.ta-anim-slide-up { animation: ta-anim-slide-up 2.6s ease-out infinite; }
+/* typewriter & highlight-kata digerakkan JS (huruf/kata bertahap),
+   jadi tidak butuh keyframes transform. */
+
+.ta-controls {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.ta-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 16px;
+}
+
+.ta-stage-large-wrap {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+
+.ta-stage-caption {
+  margin: 0;
+  color: #a39d94;
+  font-size: 12px;
+  text-align: center;
+}
+
+.ta-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ta-note {
+  margin: 0;
+  color: #a39d94;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ta-ass-output {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ta-anim-pop,
+  .ta-anim-bounce,
+  .ta-anim-zoom-in,
+  .ta-anim-slide-up,
+  .ta-cursor {
+    animation: none;
+  }
+}

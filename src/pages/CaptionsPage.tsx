@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Captions, Check, Download, TriangleAlert } from 'lucide-react'
 import { PageHeading } from '../components/PageHeading'
+import { TextAnimationGallery } from '../components/TextAnimationGallery'
 import {
   listCaptionPresets,
   renderCaptionAss,
@@ -334,6 +335,8 @@ export function CaptionsPage() {
           </div>
         )}
       </section>
+
+      <TextAnimationGallery />
 
       <section className="captions-panel">
         <div className="captions-geometry">

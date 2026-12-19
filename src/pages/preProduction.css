@@ -1,0 +1,259 @@
+/* Pra-Produksi — gaya khusus halaman, diimpor PreProductionPage.tsx.
+   Warna mengikuti tema gelap App.css; tombol/form memakai kelas global
+   (.button, .form-field, .storage-notice). */
+
+.preprod-page {
+  max-width: 1080px;
+}
+
+.preprod-plan-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.preprod-plan-picker {
+  flex: 1 1 280px;
+  margin-bottom: 0;
+}
+
+.preprod-plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.preprod-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 20px;
+  align-items: start;
+  margin-top: 20px;
+}
+
+@media (max-width: 900px) {
+  .preprod-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.preprod-panel {
+  padding: 18px;
+  border: 1px solid #2c2d2f;
+  border-radius: 10px;
+  background: #151618;
+}
+
+.preprod-panel h2,
+.preprod-skills h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: #e9e5de;
+  font-size: 15px;
+  font-weight: 560;
+}
+
+.preprod-panel-hint {
+  margin: 0 0 16px;
+  color: #9b9891;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.preprod-panel .form-field textarea {
+  min-height: 0;
+}
+
+.preprod-schedule {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.preprod-schedule .form-field {
+  margin-bottom: 0;
+}
+
+@media (max-width: 560px) {
+  .preprod-schedule {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .preprod-schedule .form-field {
+    margin-bottom: 19px;
+  }
+
+  .preprod-schedule .form-field:last-child {
+    margin-bottom: 0;
+  }
+}
+
+.preprod-checklist-panel {
+  position: sticky;
+  top: 16px;
+}
+
+@media (max-width: 900px) {
+  .preprod-checklist-panel {
+    position: static;
+  }
+}
+
+.preprod-progress-label {
+  margin: 0 0 8px;
+  color: #d0ad8e;
+  font-size: 12px;
+  font-weight: 560;
+}
+
+.preprod-progress {
+  height: 8px;
+  margin-bottom: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #26272a;
+}
+
+.preprod-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #e9ad7e;
+  transition: width 160ms ease;
+}
+
+.preprod-checklist {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.preprod-checklist li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  border-radius: 6px;
+}
+
+.preprod-checklist li:hover {
+  background: #1b1c1e;
+}
+
+.preprod-checklist label {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 9px;
+  color: #ddd9d2;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.preprod-checklist input[type='checkbox'] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  accent-color: #e9ad7e;
+  cursor: pointer;
+}
+
+.preprod-checklist li.is-done label span {
+  color: #85817b;
+  text-decoration: line-through;
+}
+
+.preprod-item-delete {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #85817b;
+  cursor: pointer;
+}
+
+.preprod-item-delete:hover {
+  background: #26272a;
+  color: #f0c9a8;
+}
+
+.preprod-add-item {
+  display: flex;
+  gap: 8px;
+}
+
+.preprod-add-item input {
+  flex: 1;
+  min-width: 0;
+  height: 37px;
+  padding: 0 10px;
+  border: 1px solid #37383a;
+  border-radius: 5px;
+  outline: none;
+  background: #101113;
+  color: #e5e1db;
+  font: inherit;
+  font-size: 12px;
+}
+
+.preprod-add-item input::placeholder {
+  color: #6f6d69;
+}
+
+.preprod-add-item input:focus {
+  border-color: #957152;
+  box-shadow: 0 0 0 2px rgba(204, 157, 113, 0.1);
+}
+
+.preprod-skills {
+  margin-top: 28px;
+}
+
+.preprod-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 14px;
+}
+
+.preprod-skill-card {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  padding: 16px;
+  border: 1px solid #2c2d2f;
+  border-radius: 10px;
+  background: #151618;
+}
+
+.preprod-skill-card h3 {
+  margin: 0;
+  color: #eeeae4;
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.45;
+}
+
+.preprod-skill-card p {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: #9b9891;
+  font-size: 11px;
+  line-height: 1.65;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.preprod-skill-id {
+  color: #a58c77;
+  font-size: 9px;
+  letter-spacing: 0.6px;
+}

@@ -1,0 +1,383 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Check, Copy, Download, Sparkles, TriangleAlert } from 'lucide-react'
+import {
+  listTextAnimationPresets,
+  renderTextAnimationAss,
+  type TextAnimationPreset,
+} from '../lib/captions'
+import './textAnimation.css'
+
+/**
+ * Galeri "Animasi Teks": preset animasi untuk satu teks utuh (pop,
+ * memantul, mesin tik, zoom masuk, geser naik, sorot kata) yang dirender
+ * backend jadi file .ass lewat caption-core::text_animation.
+ *
+ * Pratinjau di kartu/panggung adalah pendekatan CSS/JS agar mirip hasil
+ * render; hasil sebenarnya adalah isi .ass-nya (override tag ASS).
+ */
+
+// Cadangan bila command backend belum terdaftar / di luar Tauri, supaya
+// galeri tetap tampil. Isinya sama persis dengan daftar di caption-core.
+const FALLBACK_PRESETS: TextAnimationPreset[] = [
+  { id: 'pop', name: 'Pop', description: 'Teks muncul membesar cepat lalu menetap, seperti stiker ditempel.' },
+  { id: 'bounce', name: 'Memantul', description: 'Teks jatuh dari atas dan memantul beberapa kali sebelum diam.' },
+  { id: 'typewriter', name: 'Mesin Tik', description: 'Huruf muncul satu per satu seperti sedang diketik, lengkap dengan kursor.' },
+  { id: 'zoom-in', name: 'Zoom Masuk', description: 'Teks membesar perlahan dari kecil sambil memudar masuk.' },
+  { id: 'slide-up', name: 'Geser Naik', description: 'Teks meluncur naik dari bawah sambil memudar masuk.' },
+  { id: 'highlight-kata', name: 'Sorot Kata', description: 'Kata tersorot kuning satu per satu mengikuti durasi, gaya karaoke.' },
+]
+
+const DEFAULT_TEXT = 'sepatu kotor jadi bersih'
+const TICK_MS = 100
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+  )
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = (event: MediaQueryListEvent) => setReduced(event.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+  return reduced
+}
+
+interface AnimatedTextProps {
+  presetId: string
+  text: string
+  /** Tick bersama untuk animasi JS (mesin tik & sorot kata). */
+  tick: number
+  animate: boolean
+  yPercent: number
+  large?: boolean
+}
+
+function AnimatedText({ presetId, text, tick, animate, yPercent, large }: AnimatedTextProps) {
+  const displayText = text.trim() || DEFAULT_TEXT
+  const className = `ta-preview-text ${large ? 'ta-preview-large' : 'ta-preview-card'} ta-anim-${presetId}`
+  const style = { top: `${yPercent}%` }
+
+  if (presetId === 'typewriter') {
+    const chars = [...displayText]
+    // Ketik 1 huruf per tick, tahan teks utuh ~1 detik, lalu ulangi.
+    const revealed = animate ? Math.min(tick % (chars.length + 10), chars.length) : chars.length
+    return (
+      <span className={className} style={style} aria-hidden="true">
+        {chars.slice(0, revealed).join('')}
+        {revealed < chars.length && <span className="ta-cursor">|</span>}
+      </span>
+    )
+  }
+
+  if (presetId === 'highlight-kata') {
+    const words = displayText.split(/\s+/).filter(Boolean)
+    // Kata tersorot bergeser tiap ~600 ms, lalu jeda sebelum mengulang.
+    const sungCount = animate
+      ? Math.min(Math.floor(tick / 6) % (words.length + 2), words.length)
+      : words.length
+    return (
+      <span className={className} style={style} aria-hidden="true">
+        {words.map((word, index) => (
+          <span key={`${index}-${word}`} className={index < sungCount ? 'ta-word-sung' : undefined}>
+            {word}
+            {index < words.length - 1 ? ' ' : ''}
+          </span>
+        ))}
+      </span>
+    )
+  }
+
+  return (
+    <span className={className} style={style} aria-hidden="true">
+      {displayText}
+    </span>
+  )
+}
+
+export function TextAnimationGallery() {
+  const [presets, setPresets] = useState<TextAnimationPreset[]>(FALLBACK_PRESETS)
+  const [presetId, setPresetId] = useState(FALLBACK_PRESETS[0].id)
+  const [text, setText] = useState(DEFAULT_TEXT)
+  const [startSec, setStartSec] = useState(0)
+  const [durationSec, setDurationSec] = useState(3)
+  const [width, setWidth] = useState(1080)
+  const [height, setHeight] = useState(1920)
+  const [fontSize, setFontSize] = useState(0) // 0 = otomatis
+  const [yPercent, setYPercent] = useState(78)
+  const [ass, setAss] = useState('')
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [tick, setTick] = useState(0)
+
+  const reducedMotion = usePrefersReducedMotion()
+  const animate = !reducedMotion
+
+  useEffect(() => {
+    listTextAnimationPresets()
+      .then((loaded) => {
+        if (loaded.length > 0) {
+          setPresets(loaded)
+          setPresetId((current) =>
+            loaded.some((preset) => preset.id === current) ? current : loaded[0].id,
+          )
+        }
+      })
+      .catch(() => {
+        // Daftar cadangan sudah tampil; render akan melaporkan error-nya
+        // sendiri bila command backend memang belum tersedia.
+      })
+  }, [])
+
+  useEffect(() => {
+    if (!animate) return
+    const timer = window.setInterval(() => setTick((value) => value + 1), TICK_MS)
+    return () => window.clearInterval(timer)
+  }, [animate])
+
+  const selectedPreset = useMemo(
+    () => presets.find((preset) => preset.id === presetId),
+    [presets, presetId],
+  )
+
+  async function handleRender() {
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      const rendered = await renderTextAnimationAss({
+        presetId,
+        text,
+        startMs: Math.round(startSec * 1000),
+        durationMs: Math.round(durationSec * 1000),
+        width,
+        height,
+        fontSize: fontSize > 0 ? fontSize : null,
+        yPercent,
+      })
+      setAss(rendered)
+    } catch (renderError) {
+      setAss('')
+      setError(
+        `Render gagal: ${renderError instanceof Error ? renderError.message : String(renderError)}`,
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function handleDownload() {
+    const url = URL.createObjectURL(new Blob([ass], { type: 'text/plain' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `animasi-teks-${presetId}.ass`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(ass)
+      setNotice('Isi .ass tersalin ke clipboard.')
+    } catch {
+      setNotice('Tidak bisa menyalin otomatis; blok teks .ass di bawah lalu salin manual.')
+    }
+  }
+
+  return (
+    <section className="ta-panel">
+      <div className="ta-head">
+        <h2>Animasi Teks</h2>
+        <p>
+          Satu teks utuh yang muncul beranimasi — untuk judul, harga, atau ajakan beli.
+          Klik kartu untuk memilih, ubah teksnya, lalu render jadi file .ass.
+        </p>
+      </div>
+
+      {error && (
+        <p className="storage-notice" role="alert">
+          <TriangleAlert size={15} /> {error}
+        </p>
+      )}
+
+      <div className="ta-gallery">
+        {presets.map((preset) => {
+          const selected = preset.id === presetId
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={`ta-card${selected ? ' ta-card-selected' : ''}`}
+              onClick={() => setPresetId(preset.id)}
+              aria-pressed={selected}
+              title={preset.description}
+            >
+              <span className="ta-stage">
+                <AnimatedText
+                  presetId={preset.id}
+                  text={text}
+                  tick={tick}
+                  animate={animate}
+                  yPercent={yPercent}
+                />
+                {selected && (
+                  <span className="ta-card-check">
+                    <Check size={13} />
+                  </span>
+                )}
+              </span>
+              <span className="ta-card-meta">
+                <strong>{preset.name}</strong>
+                <small>{preset.description}</small>
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="ta-controls">
+        <div className="ta-stage-large-wrap">
+          <div className="ta-stage-large">
+            <AnimatedText
+              presetId={presetId}
+              text={text}
+              tick={tick}
+              animate={animate}
+              yPercent={yPercent}
+              large
+            />
+          </div>
+          <p className="ta-stage-caption">
+            Terpilih: <strong>{selectedPreset?.name ?? presetId}</strong>
+            {selectedPreset ? ` · ${selectedPreset.description}` : ''}
+          </p>
+        </div>
+
+        <label className="form-field">
+          <span>Teks</span>
+          <input
+            type="text"
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            placeholder={DEFAULT_TEXT}
+            maxLength={500}
+          />
+        </label>
+
+        <div className="ta-controls-grid">
+          <label className="form-field">
+            <span>Mulai (detik)</span>
+            <input
+              type="number"
+              min={0}
+              step={0.1}
+              value={startSec}
+              onChange={(event) => setStartSec(Number(event.target.value))}
+            />
+          </label>
+          <label className="form-field">
+            <span>Durasi (detik)</span>
+            <input
+              type="number"
+              min={0.2}
+              max={60}
+              step={0.1}
+              value={durationSec}
+              onChange={(event) => setDurationSec(Number(event.target.value))}
+            />
+          </label>
+          <label className="form-field">
+            <span>Lebar kanvas</span>
+            <input
+              type="number"
+              min={16}
+              value={width}
+              onChange={(event) => setWidth(Number(event.target.value))}
+            />
+          </label>
+          <label className="form-field">
+            <span>Tinggi kanvas</span>
+            <input
+              type="number"
+              min={16}
+              value={height}
+              onChange={(event) => setHeight(Number(event.target.value))}
+            />
+          </label>
+          <label className="form-field">
+            <span>Ukuran font (0 = otomatis)</span>
+            <input
+              type="number"
+              min={0}
+              max={400}
+              value={fontSize}
+              onChange={(event) => setFontSize(Number(event.target.value))}
+            />
+          </label>
+          <label className="form-field">
+            <span>Posisi vertikal: {yPercent}% dari atas</span>
+            <input
+              type="range"
+              min={10}
+              max={95}
+              value={yPercent}
+              onChange={(event) => setYPercent(Number(event.target.value))}
+            />
+          </label>
+        </div>
+
+        <div className="ta-actions">
+          <button
+            type="button"
+            className="button button-primary"
+            onClick={handleRender}
+            disabled={busy || !text.trim()}
+          >
+            <Sparkles size={15} /> {busy ? 'Merender…' : 'Render .ass'}
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={handleDownload}
+            disabled={!ass}
+          >
+            <Download size={15} /> Unduh .ass
+          </button>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={handleCopy}
+            disabled={!ass}
+          >
+            <Copy size={15} /> Salin .ass
+          </button>
+        </div>
+
+        {notice && <p className="ta-note">{notice}</p>}
+
+        {ass && (
+          <label className="form-field">
+            <span>Hasil .ass</span>
+            <textarea
+              className="ta-ass-output"
+              rows={14}
+              value={ass}
+              readOnly
+              spellCheck={false}
+            />
+          </label>
+        )}
+
+        <p className="ta-note">
+          Catatan: pratinjau di atas pendekatan CSS agar mirip hasil render; yang sebenarnya
+          adalah file .ass hasil render (tag animasi ASS standar), yang dibakar ke video
+          misalnya lewat FFmpeg/libass. Animasi ini belum otomatis menempel ke video di
+          dalam aplikasi.
+        </p>
+      </div>
+    </section>
+  )
+}

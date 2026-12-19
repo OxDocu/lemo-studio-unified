@@ -1,0 +1,36 @@
+/* Konverter (/konverter) — memakai kelas dasar dari App.css
+   (form-field, path-field, button, storage-notice), file ini hanya
+   menambah tata letak khusus halaman konverter. */
+
+.converter-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.converter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.converter-options .form-field {
+  flex: 1 1 200px;
+}
+
+.converter-kind {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+.converter-result {
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  padding: 12px 16px;
+  opacity: 0.95;
+}
+
+.converter-result p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+}

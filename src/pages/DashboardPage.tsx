@@ -44,12 +44,18 @@ export function DashboardPage() {
           <div className="simple-flow-card simple-flow-card-split">
             <span className="simple-flow-icon"><Captions size={26} /></span>
             <strong>Caption &amp; Audio</strong>
-            <span>Caption karaoke dan suara bersih buat videomu.</span>
+            <span>Caption karaoke, animasi teks, dan suara bersih buat videomu.</span>
             <span className="simple-flow-actions">
               <Link className="button button-primary" to="/captions">Caption</Link>
               <Link className="button" to="/audio"><AudioLines size={15} /> Audio</Link>
             </span>
           </div>
+        </div>
+        <div className="simple-flow-actions" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          <Link className="button" to="/pra-produksi">Pra-Produksi</Link>
+          <Link className="button" to="/sambung-klip">Sambung Klip + Transisi</Link>
+          <Link className="button" to="/unduh-file">Unduh File</Link>
+          <Link className="button" to="/konverter">Konverter</Link>
         </div>
         <section className="dashboard-section recent-section">
           <div className="section-heading">

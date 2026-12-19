@@ -18,6 +18,9 @@ pub mod python_sidecar;
 pub mod captions;
 pub mod clipper;
 pub mod skills;
+pub mod transitions;
+pub mod downloader;
+pub mod converter;
 pub mod gemini_omni;
 pub mod huggingface_wan22;
 pub mod motion_graphics;
@@ -3954,6 +3957,14 @@ pub fn run() {
             cancel_video_generation_job,
             captions::list_caption_presets,
             captions::render_caption_ass,
+            captions::list_text_animation_presets,
+            captions::render_text_animation_ass,
+            transitions::join_clips,
+            downloader::downloader_probe,
+            downloader::download_file,
+            downloader::check_ytdlp_update,
+            downloader::update_ytdlp,
+            converter::convert_media,
             audio::list_audio_presets,
             audio::process_audio,
             clipper::clipper_probe,

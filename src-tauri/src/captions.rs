@@ -6,8 +6,9 @@
 //! default build needs no cmake/clang/whisper.cpp toolchain.
 
 use caption_core::{
-    builtin_presets, find_preset, group_words, render_ass_with_preset, PresetOptions,
-    VideoGeometry, Word,
+    builtin_presets, find_preset, group_words, render_ass_with_preset,
+    render_text_animation_ass as render_text_animation, text_animation_presets, PresetOptions,
+    TextAnimationOptions, TextAnimationPreset, VideoGeometry, Word,
 };
 use serde::Serialize;
 
@@ -83,9 +84,72 @@ pub fn render_caption_ass(
     render_ass_from_words_json(&words_json, &preset_id, width, height)
 }
 
+/// Animasi teks mandiri (pop, memantul, mesin tik, dst.) — bukan caption
+/// kata-per-kata. Validasi rinci (preset dikenal, teks tidak kosong,
+/// rentang durasi/kanvas/font/posisi) dilakukan `caption-core`.
+#[allow(clippy::too_many_arguments)]
+fn render_text_animation_from_input(
+    preset_id: &str,
+    text: &str,
+    start_ms: u32,
+    duration_ms: u32,
+    width: u32,
+    height: u32,
+    font_size: Option<u32>,
+    y_percent: f64,
+) -> Result<String, String> {
+    if width == 0 || height == 0 {
+        return Err("Lebar dan tinggi kanvas harus lebih dari nol.".to_string());
+    }
+    render_text_animation(
+        preset_id,
+        text,
+        &TextAnimationOptions {
+            start_ms,
+            duration_ms,
+            canvas_width: width,
+            canvas_height: height,
+            font_size,
+            y_percent,
+        },
+    )
+}
+
+#[tauri::command]
+pub fn list_text_animation_presets() -> Vec<TextAnimationPreset> {
+    text_animation_presets().to_vec()
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub fn render_text_animation_ass(
+    preset_id: String,
+    text: String,
+    start_ms: u32,
+    duration_ms: u32,
+    width: u32,
+    height: u32,
+    font_size: Option<u32>,
+    y_percent: f64,
+) -> Result<String, String> {
+    render_text_animation_from_input(
+        &preset_id,
+        &text,
+        start_ms,
+        duration_ms,
+        width,
+        height,
+        font_size,
+        y_percent,
+    )
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{preset_summaries, render_ass_from_words_json};
+    use super::{
+        list_text_animation_presets, preset_summaries, render_ass_from_words_json,
+        render_text_animation_from_input,
+    };
 
     const WORDS_JSON: &str = r#"[
         {"text": "sepatu", "start_ms": 0, "end_ms": 400},
@@ -110,6 +174,43 @@ mod tests {
         assert!(ass.contains("PlayResY: 1920"));
         // kata-tebal-putih is an uppercase preset.
         assert!(ass.contains("SEPATU"));
+    }
+
+    #[test]
+    fn lists_text_animation_presets() {
+        let presets = list_text_animation_presets();
+        assert_eq!(presets.len(), 6);
+        assert!(presets.iter().any(|preset| preset.id == "pop"));
+        assert!(presets.iter().any(|preset| preset.id == "highlight-kata"));
+    }
+
+    #[test]
+    fn renders_text_animation_ass() {
+        let ass = render_text_animation_from_input(
+            "slide-up",
+            "sepatu kotor jadi bersih",
+            0,
+            3000,
+            1080,
+            1920,
+            None,
+            78.0,
+        )
+        .expect("render succeeds");
+        assert!(ass.contains("[Script Info]"));
+        assert!(ass.contains("\\move("));
+        assert!(ass.contains("sepatu kotor jadi bersih"));
+    }
+
+    #[test]
+    fn rejects_bad_text_animation_input() {
+        let render = |preset: &str, text: &str, duration_ms: u32, width: u32| {
+            render_text_animation_from_input(preset, text, 0, duration_ms, width, 1920, None, 78.0)
+        };
+        assert!(render("tidak-ada", "halo", 3000, 1080).is_err());
+        assert!(render("pop", "  ", 3000, 1080).is_err());
+        assert!(render("pop", "halo", 100, 1080).is_err());
+        assert!(render("pop", "halo", 3000, 0).is_err());
     }
 
     #[test]

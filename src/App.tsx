@@ -14,6 +14,10 @@ import { CaptionsPage } from './pages/CaptionsPage'
 import { AudioPage } from './pages/AudioPage'
 import { ClipperPage } from './pages/ClipperPage'
 import { SkillsPage } from './pages/SkillsPage'
+import { JoinClipsPage } from './pages/JoinClipsPage'
+import { PreProductionPage } from './pages/PreProductionPage'
+import { DownloaderPage } from './pages/DownloaderPage'
+import { ConverterPage } from './pages/ConverterPage'
 import './App.css'
 
 function App() {
@@ -48,6 +52,10 @@ function App() {
             <Route path="audio" element={<AudioPage />} />
             <Route path="clipper" element={<ClipperPage />} />
             <Route path="skills" element={<SkillsPage />} />
+            <Route path="sambung-klip" element={<JoinClipsPage />} />
+            <Route path="pra-produksi" element={<PreProductionPage />} />
+            <Route path="unduh-file" element={<DownloaderPage />} />
+            <Route path="konverter" element={<ConverterPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />

@@ -1,0 +1,120 @@
+/* Sambung Klip (JoinClipsPage) — gaya lokal halaman, bukan App.css. */
+
+.join-clips-panel {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+}
+
+.join-clips-list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.join-clip-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #26282c;
+  border-radius: 12px;
+  background: #141518;
+}
+
+.join-clip-number {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(240, 173, 118, 0.16);
+  color: #f0ad76;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.join-clip-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.join-clip-path small {
+  display: block;
+  overflow: hidden;
+  color: #9a9da3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.join-clip-actions {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+.join-clip-actions .button {
+  padding: 6px 8px;
+}
+
+.join-junction {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px 8px 54px;
+  color: #9a9da3;
+  font-size: 13px;
+}
+
+.join-junction select,
+.join-junction input[type='number'] {
+  padding: 6px 8px;
+  border: 1px solid #2c2e33;
+  border-radius: 8px;
+  background: #101113;
+  color: inherit;
+}
+
+.join-junction input[type='number'] {
+  width: 72px;
+}
+
+.join-global {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px;
+  border: 1px dashed #2c2e33;
+  border-radius: 12px;
+}
+
+.join-global .form-field {
+  flex: 1;
+  min-width: 180px;
+}
+
+.join-empty {
+  padding: 18px 14px;
+  border: 1px dashed #2c2e33;
+  border-radius: 12px;
+  color: #9a9da3;
+  text-align: center;
+}
+
+.join-result {
+  display: grid;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid rgba(240, 173, 118, 0.4);
+  border-radius: 12px;
+  background: rgba(240, 173, 118, 0.08);
+  overflow-wrap: anywhere;
+}

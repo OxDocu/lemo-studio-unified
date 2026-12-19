@@ -7,6 +7,7 @@ mod merge;
 pub mod model;
 pub mod preset;
 pub mod preset_render;
+pub mod text_animation;
 pub mod video;
 #[cfg(feature = "whisper")]
 mod whisper;
@@ -26,6 +27,10 @@ pub use preset::{
 };
 pub use preset_render::{
     ass_color_from_hex, render_ass_with_preset, CaptionPosition, PresetOptions, VideoGeometry,
+};
+pub use text_animation::{
+    find_text_animation_preset, render_text_animation_ass, text_animation_presets,
+    TextAnimationOptions, TextAnimationPreset,
 };
 pub use video::{
     build_burn_args, default_ffprobe_for, parse_ffprobe_json, parse_progress_line, percent,

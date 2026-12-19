@@ -1,0 +1,156 @@
+/* Halaman Unduh (downloader yt-dlp + file langsung) */
+.downloader-panel {
+  display: grid;
+  gap: 16px;
+  max-width: 760px;
+  margin-top: 18px;
+}
+
+.downloader-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+
+.downloader-hint {
+  margin-top: -8px;
+  opacity: 0.72;
+  font-size: 11px;
+}
+
+.downloader-checkbox {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.downloader-checkbox input {
+  margin-top: 2px;
+}
+
+.downloader-checkbox small {
+  display: block;
+  margin-top: 2px;
+  opacity: 0.72;
+}
+
+.downloader-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.downloader-progress {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.downloader-progress p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.downloader-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(232, 228, 221, 0.14);
+  overflow: hidden;
+}
+
+.downloader-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #e9ad7e;
+  transition: width 200ms ease;
+}
+
+.downloader-progress-indeterminate {
+  width: 35%;
+  animation: downloader-progress-slide 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes downloader-progress-slide {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(190%);
+  }
+}
+
+.downloader-result {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.downloader-result p {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.downloader-result-file {
+  overflow-wrap: anywhere;
+  opacity: 0.85;
+}
+
+.downloader-notes {
+  border: 1px solid rgba(232, 228, 221, 0.14);
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 11px;
+  opacity: 0.9;
+}
+
+.downloader-notes p {
+  margin: 0;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.downloader-notes svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.downloader-ytdlp {
+  border-top: 1px solid rgba(232, 228, 221, 0.14);
+  padding-top: 18px;
+  font-size: 12px;
+}
+
+.downloader-ytdlp h2 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.downloader-ytdlp p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.downloader-path {
+  opacity: 0.75;
+}
+
+.downloader-confirm {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #44362b;
+  border-radius: 6px;
+  background: #201b17;
+  padding: 12px;
+}
+
+.downloader-update-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
