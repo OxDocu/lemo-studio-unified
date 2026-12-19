@@ -3,6 +3,7 @@ import {
   AudioLines,
   Captions,
   Scissors,
+  BookOpen,
   Clapperboard,
   ClipboardCheck,
   CircleHelp,
@@ -37,6 +38,7 @@ const navigation: {
       { label: 'Captions', to: '/captions', icon: Captions },
       { label: 'Audio', to: '/audio', icon: AudioLines },
       { label: 'Clipper', to: '/clipper', icon: Scissors },
+      { label: 'Skills', to: '/skills', icon: BookOpen },
       { label: 'My projects', to: '/projects', icon: FolderOpen },
     ],
   },
@@ -57,6 +59,7 @@ const pageNames: Record<string, string> = {
   '/captions': 'Captions',
   '/audio': 'Audio',
   '/clipper': 'Clipper',
+  '/skills': 'Skills',
   '/styles': 'Style library',
   '/settings': 'Settings & AI providers',
 }

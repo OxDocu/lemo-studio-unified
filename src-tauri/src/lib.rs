@@ -16,6 +16,7 @@ pub mod background_removal;
 pub mod audio;
 pub mod captions;
 pub mod clipper;
+pub mod skills;
 pub mod gemini_omni;
 pub mod huggingface_wan22;
 pub mod motion_graphics;
@@ -3954,7 +3955,9 @@ pub fn run() {
             audio::list_audio_presets,
             audio::process_audio,
             clipper::clipper_probe,
-            clipper::run_clipper
+            clipper::run_clipper,
+            skills::list_skills,
+            skills::read_skill
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lemo Studio");

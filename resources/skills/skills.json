@@ -1,0 +1,515 @@
+{
+  "generatedFrom": "raddenpattah/affiliate-video-skills",
+  "skillCount": 41,
+  "skills": [
+    {
+      "id": "aturan-global",
+      "title": "Aturan Global Affiliate",
+      "description": "CTA keranjang kiri bawah, klaim aman, foto produk asli wajib, deskripsi tanpa emoticon.",
+      "mainFile": "aturan-global.md",
+      "files": [
+        "aturan-global.md"
+      ],
+      "global": true
+    },
+    {
+      "id": "ai-video-to-shorts-repurposing-engine",
+      "title": "AI Video-to-Shorts Repurposing Engine",
+      "description": "\"Six stage spec for re-authoring, not trimming, long video into self contained vertical shorts, with platform safe zones. Use when repurposing a long video, podcast, webinar, or livestream into vertical shorts.\"",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "animated-infographic",
+      "title": "Animated Infographic",
+      "description": "This skill should be used when the user asks to \"make an animated infographic\", \"create an infographic video\", \"build an infographic animation\", \"animate an explainer infographic\", \"do a sequenced reveal of icons and stats\", \"animate icons with key numbers and connectors\", or \"lay out a designed infographic that animates in sequence\". Covers infographic layout & visual hierarchy, staggered element reveals, animating icons/pictograms, key-number counters, connectors/flow, and section pacing. For heavy charting (bar chart race, charts from a CSV) use the chart-animation skill instead.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/sequenced-infographic.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "animation-principles",
+      "title": "Motion Principles",
+      "description": "This skill should be used when the user asks to \"make this animation feel natural\", \"fix motion that feels stiff/floaty/cheap\", \"my animation looks robotic\", \"choose an easing curve\", \"how do I use the Graph Editor\", \"add overshoot or bounce\", \"Easy Ease isn't enough\", \"make snappy motion\", \"pick a duration for this transition\", \"stagger a list animation\", \"sync animation to a beat\", or \"review motion for good timing\". It is the tech-agnostic foundation for deciding how something should move.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/easing-curves.md",
+        "references/easing-graph-editor.md",
+        "references/twelve-principles.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "audio-mixing-mastering",
+      "title": "Audio Mixing and Mastering Direction",
+      "description": "Provider-independent audio mixing and mastering direction for AI agents finishing generated videos, ads, trailers, explainers, podcasts, recuts, avatar clips, music videos, documentaries, and social content. Use when planning, mixing, repairing, mastering, QCing, or delivering dialogue, music, ambience, and sound effects, including loudness/true-peak targets, intelligibility, accessibility, stems, stereo/immersive decisions, platform/client specs, and final audio QA.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "bang-motion",
+      "title": "Bang Motion — motion graphic web yang bukan PPT",
+      "description": "Membangun motion graphic sinematik di browser (promo video, opener, intro, bumper, kinetic typography, explainer/video penjelasan bergambar 16:9 atau 9:16) memakai HTML + CSS + GSAP (+ Three.js bila perlu), dengan hasil yang bergerak seperti video sungguhan — bukan slide presentasi. Gunakan skill ini setiap kali user meminta \"video promo\", \"opener\", \"intro animasi\", \"motion graphic\", \"bumper\", \"kinetic typography\", \"animasi teks sinematik\", \"explainer\", \"video penjelasan\" (jurnalisme visual, kartun edukasi, kolase), atau menunjukkan referensi video promosi/explainer dan ingin dibuatkan versi web-nya — bahkan bila mereka tidak menyebut kata \"motion graphic\" secara eksplisit. Juga gunakan bila user mengeluh hasil animasi web \"seperti PPT/presentasi\" dan ingin lebih sinematik, atau ingin merender animasi web menjadi file video MP4, atau ingin explainer kartun/animasi dibangun LANGSUNG di After Effects lewat bridge/MCP Higgsfield.",
+      "mainFile": "SKILL.md",
+      "files": [
+        ".claude-plugin/marketplace.json",
+        ".claude-plugin/plugin.json",
+        "CHANGELOG.md",
+        "LICENSE",
+        "README.md",
+        "SKILL.md",
+        "assets/starter-explainer-jurnalisme.html",
+        "assets/starter-explainer-kartun.html",
+        "assets/starter-explainer-katalog.html",
+        "assets/starter-explainer-panggung.html",
+        "assets/starter-explainer-sketsa.html",
+        "assets/starter-explainer.html",
+        "assets/starter-opener.html",
+        "icon.svg",
+        "references/ae-bridge-higgsfield.md",
+        "references/anti-ppt.md",
+        "references/architecture.md",
+        "references/explainer.md",
+        "references/kartun-panggung.md",
+        "references/opener-konsep.md",
+        "references/roadmap.md",
+        "references/techniques.md",
+        "scripts/ae/bridge/aset-svg.py",
+        "scripts/ae/bridge/package.json",
+        "scripts/ae/bridge/rig-tokoh.py",
+        "scripts/ae/bridge/svg2png.cjs",
+        "scripts/export-frames.mjs",
+        "scripts/kepala-ekspresi.py",
+        "scripts/serve.py",
+        "scripts/snap.mjs",
+        "scripts/vo-pauses.html"
+      ]
+    },
+    {
+      "id": "character-design-continuity",
+      "title": "Character Design Continuity",
+      "description": "Provider-independent character design and continuity direction for generated media. Use when an agent must create, preserve, revise, or QA a recurring character across AI-generated images, video clips, avatars, animation, comics, ads, product mascots, serialized social posts, or multi-shot campaigns; especially when building character bibles, reference packs, prompts, expression/pose ranges, costume/hair/makeup/prop continuity, identity and likeness safeguards, iteration plans, handoff notes, or continuity reviews.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "chart-animation",
+      "title": "Data Video",
+      "description": "This skill should be used when the user asks to \"make a bar chart race\", \"turn a CSV into a video\", \"make a motion graphic from these numbers/percentages/statistics\" (any short video whose subject is a set of figures), \"build an animated data visualization\", \"create an animated statistics video\", \"animate a chart/graph\", \"make a number counter/ticker\", \"animate a ranking over time\", or \"batch-render one chart template across many datasets\". Covers data-driven keyframing, value interpolation, rank transitions, counters, pacing, annotation, and template×data batch output.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/bar-chart-race.md",
+        "references/data-pipeline.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "cinematic-shot-direction",
+      "title": "Direct cinematic shots as editorial decisions",
+      "description": "Direct cinematic shots and coverage for AI-assisted content production. Use when an agent must translate story intent into framing, shot size, lens and perspective, camera position, movement, blocking, screen direction, lighting-aware coverage, continuity, shot specifications, or diagnose why generated or filmed shots do not cut together.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "content-atomizer",
+      "title": "Content Atomizer Skill",
+      "description": "\"Transform one piece of content into platform-optimized assets across LinkedIn, Twitter/X, Instagram, TikTok, and YouTube. Use when someone has existing content (blog post, newsletter, podcast, video) and wants to maximize distribution. Covers format specs, hook formulas, algorithm signals, and creator-tested patterns for each platform. Triggers on: repurpose this, turn this into social posts, atomize this content, create social content from, LinkedIn post from this, thread from this. Outputs platform-specific content ready to publish.\"",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/platform-playbook.md"
+      ]
+    },
+    {
+      "id": "edit-footage-asli",
+      "title": "Edit Footage Asli (Talking-Head)",
+      "description": "Resep mengedit rekaman asli talking-head (HP/kamera: review, demo, vlog, tutorial) seperti editor: transkrip timing-kata faster-whisper lokal, rencana potong beralasan yang disetujui user dulu, buang jeda/filler/retake, punch-in penyamar jump cut, audio bersih -14 LUFS, caption SRT/karaoke. Pakai saat user memberikan rekaman mentah untuk diedit. Diadaptasi dengan kata sendiri dari video-editing-skill (social-media-skills, MIT) — metodenya diambil, layanan postingnya tidak.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "explainer-video",
+      "title": "Explainer Video",
+      "description": "This skill should be used when the user asks to \"make an explainer video\", \"a 30-second explainer\" (any request for an N-second explainer is a video, even without the word), \"turn this into a short explainer\", \"write a script and storyboard for a product video\", \"produce a how-it-works/onboarding video\", \"sync narration and captions\", or \"build a 30–90s animated explainer\". Covers script→storyboard→scene build→narration/caption sync→edit→polish.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/script-to-screen-workflow.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "flow-affiliate-gaya-video",
+      "title": "Flow Affiliate: Pilih Gaya Video",
+      "description": "Bikin video affiliate pendek untuk Google Flow (Veo) dengan memilih satu dari beberapa GAYA konten - unboxing, racun belanja, review jujur, tutorial singkat, atau perbandingan dua produk - lengkap dengan karakter yang ngomong, prompt per klip, caption ber-timing, dan caption posting. Pakai skill ini setiap kali user minta variasi gaya video affiliate, minta \"gaya lain\", sebut unboxing, racun belanja, review jujur, tutorial pakai produk, vs/perbandingan produk, atau bingung mau bikin angle video apa untuk sebuah produk, walaupun nggak nyebut nama gayanya.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/styles.md"
+      ]
+    },
+    {
+      "id": "flow-affiliate-skincare",
+      "title": "Flow Affiliate: Niche Skincare",
+      "description": "Bikin video affiliate niche skincare dan kecantikan (serum, sunscreen, moisturizer, cleanser, toner, masker, body care, makeup ringan) untuk Google Flow (Veo) dengan karakter yang ngomong, prompt per klip, caption ber-timing, dan caption posting, dengan bahasa klaim yang aman dan tidak berlebihan. Pakai skill ini setiap kali produknya skincare, kecantikan, perawatan wajah/rambut/badan, atau user menyebut serum, sunscreen, jerawat, glowing, kulit kusam, rutinitas skincare, ingredient, BPOM, atau minta konten affiliate kecantikan, walaupun nggak bilang \"niche skincare\".",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/angle-skincare.md",
+        "references/klaim-aman.md"
+      ]
+    },
+    {
+      "id": "flow-affiliate-video",
+      "title": "Flow Affiliate Video",
+      "description": "Bikin paket lengkap untuk video affiliate pendek (TikTok/Reels/Shorts/Shopee Video) yang dibuat di Google Flow (Veo) dengan karakter yang ngomong. Output-nya script, prompt per klip untuk Flow, teks caption/subtitle ber-timing, dan caption posting plus hashtag. Pakai skill ini setiap kali user menyebut Flow, Veo, prompt video AI, video affiliate, video review produk, karakter ngomong, talking character, UGC AI, konten jualan, atau minta dibikinin prompt video dari nama/deskripsi produk, walaupun user nggak bilang \"skill\" atau nggak nyebut format spesifik.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "flow-broll-produk",
+      "title": "B-roll Produk untuk Video Affiliate",
+      "description": "Rancang daftar shot B-roll produk (close-up tekstur, kemasan, tangan memakai, detail fitur, suasana pemakaian) dan prompt-nya untuk Google Flow (Veo / Gemini Omni), untuk dipakai sebagai cutaway yang menutup sambungan klip, mengisi visual saat voice over, dan memperkaya video affiliate. Pakai skill ini setiap kali user menyebut B-roll, cutaway, shot produk, close-up produk, visual tambahan, penutup sambungan, video terasa monoton, atau produk berubah bentuk di video AI, walaupun nggak bilang \"skill\".",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/daftar-shot.md"
+      ]
+    },
+    {
+      "id": "flow-durasi-klip",
+      "title": "Atur Durasi Klip di Flow",
+      "description": "Hitung dan atur pembagian durasi klip di Google Flow (Veo / Gemini Omni) supaya total durasi video pas dan dialog nyambung antar klip. Memecah target durasi (misal 16, 24, 30 detik) jadi klip 4/6/8/10 detik, membagi naskah per klip berdasarkan jumlah kata, menentukan titik sambung (Extend atau frame terakhir jadi frame awal), dan menyiapkan timing caption. Pakai skill ini setiap kali user menyebut durasi video, jumlah klip, generate berapa kali, 8 detik, 10 detik, durasi nggak pas, dialog kepotong, suara nggak nyambung antar klip, sinkron antar klip, atau minta rencana generate untuk video lebih dari satu klip, walaupun nggak bilang \"skill\".",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/rencana-durasi.md"
+      ]
+    },
+    {
+      "id": "flow-kontinuitas-gerak",
+      "title": "Kontinuitas Gerak Antar Klip",
+      "description": "Jaga kontinuitas gerakan, pose, arah, posisi tangan/produk, kamera, dan cahaya saat pindah antar klip atau scene di Google Flow (Veo / Gemini Omni), supaya sambungan antar klip terasa mulus dan nggak \"loncat\". Menyusun pose akhir klip A dan pose awal klip B, memilih jenis transisi, menulis prompt jembatan, dan memberi solusi perbaikan di editor kalau gerakan tidak nyambung. Pakai skill ini setiap kali user menyebut gerakan tidak nyambung, loncat, beda posisi tangan, produk pindah tempat, arah gerak terbalik, kamera berubah, transisi antar scene aneh, continuity, atau minta prompt klip lanjutan, walaupun nggak bilang \"skill\".",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/mekanisme-sambung.md",
+        "references/perbaikan-editor.md"
+      ]
+    },
+    {
+      "id": "flow-suara-konsisten",
+      "title": "Suara Konsisten Antar Klip",
+      "description": "Atur strategi suara yang konsisten untuk video affiliate AI dari Google Flow (Veo / Gemini Omni) yang dibuat dari beberapa klip, karena suara karakter bisa beda di tiap klip. Membandingkan opsi suara bawaan klip, voice over satu sumber (rekaman sendiri atau text-to-speech), dan campuran, lalu menulis naskah voice over, panduan penggantian audio, pengaturan musik dan ambient, serta timing caption. Pakai skill ini setiap kali user menyebut suara beda tiap klip, voice over, dubbing, TTS, suara karakter, musik latar, audio nggak nyambung, atau lip sync, walaupun nggak bilang \"skill\".",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/strategi-suara.md"
+      ]
+    },
+    {
+      "id": "hook-naskah-video",
+      "title": "Hook & Naskah Video Pendek",
+      "description": "Resep menulis hook dan naskah video pendek vertikal (TikTok/Reels/Shorts/Shopee Video) yang menahan penonton: uji senyap 3 detik, kerangka 4 beat STOP–STAKES–RUN–LAND, gaya hook, loop terbuka tunggal, dan format serah-terima naskah ke pipeline generate. Pakai skill ini setiap kali menyusun naskah video untuk kanal Kak Rara / Bang Dika sebelum produksi (skill video-afiliasi-lokal / motion-graphic-2d). Diadaptasi dengan kata sendiri dari viral-short-script (raphaelbgr/ai-video-prompting), tiktok-script-writer (Affitor, MIT), dan viral-copywriter (prrcarvalho).",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "ig-hook-extractor",
+      "title": "Instagram Hook Extractor",
+      "description": "\"Reverse-engineer the hook from a viral Instagram Reel or carousel, given a URL or a pasted caption. Identifies which of the 10 canonical 2026 formulas it uses (number-first, contrarian, relatable, confession, listicle, before/after, myth-buster, framework, pattern-interrupt Reel, how-I Reel), explains why it worked, names the primary goal, and returns a blank template mapped to your topic. Use to learn from a post you admire. Not for writing your own (use ig-caption-writer or ig-carousel-planner).\"",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/classification-rules.md",
+        "references/examples.md"
+      ]
+    },
+    {
+      "id": "javascript-animation",
+      "title": "JavaScript Animation (every frame drawn in code)",
+      "description": "This skill should be used when the user asks to \"draw every frame in JavaScript\", \"make an animation with no image assets\", \"animate this in code / on a canvas\", \"make a hand-drawn style animated video\", \"turn this into a short animated film\", \"make an animated explainer drawn in code\", \"make an animated story / picture book of my photos\", or \"make a zero-asset animation like the Opus 5.5 ones\". Produces a single self-contained HTML file whose frames are computed on an HTML canvas (seekable, deterministic), renders it to MP4, and self-checks the result. Pairs with the soundtrack skill for code-synthesized music. NOT for charts from data (use chart-animation) or 3D/WebGL (use threejs-animation / shader-glsl from webgl-animation-skills); pure text motion and depth drawn by projection on the 2D canvas are in scope.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/character.md"
+      ]
+    },
+    {
+      "id": "karakter-keluarga-andi-dona-jodi",
+      "title": "SKILL — Karakter Tetap Video Afiliasi",
+      "description": "",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "karakter-tetap-affiliate",
+      "title": "Karakter Tetap untuk Video Affiliate",
+      "description": "Bikin dan jaga satu karakter tetap (maskot/host/\"wajah brand\") untuk semua video affiliate AI di Google Flow (Veo) supaya tampilan, suara, gaya ngomong, dan setting selalu konsisten antar klip dan antar video. Hasilnya character sheet, blok deskripsi siap copy-paste, prompt gambar referensi, dan aturan konsistensi. Pakai skill ini setiap kali user mau bikin karakter, host, maskot, avatar, persona, \"wajah channel\", karakter yang sama terus, atau mengeluh karakter di video AI-nya berubah-ubah antar klip, walaupun nggak nyebut kata \"skill\".",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/template.md"
+      ]
+    },
+    {
+      "id": "lemo-opuscar-film",
+      "title": "Film Kode Gaya Lemo-Opuscar",
+      "description": "Membuat film pendek yang digambar seluruhnya pakai kode (HTML/JS dirender frame demi frame jadi MP4) dalam salah satu dari 99 gaya visual pustaka Lemo-Opuscar (lemomo-ai/lemo-opuscar): promo produk, explainer, teardown produk, hitung mundur, papan briefing, gaya lukis/komik/cetak, dll. Pakai skill ini saat user minta video/film/animasi bergaya tertentu yang dibuat dari kode — bukan untuk video host bicara (itu video-afiliasi-lokal) dan bukan motion graphic 2D bebas tanpa gaya pustaka (itu motion-graphic-2d). Metode directing dan produksi diringkas dengan kata sendiri dari DIRECTOR.md, TECHNIQUE.md, dan AGENTS.md pustaka tersebut.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "lighting-direction",
+      "title": "Lighting direction for generated media",
+      "description": "Provider-independent lighting direction for AI-generated images, video clips, ads, film scenes, avatars, product shots, interviews, beauty work, and social content. Use when an agent must specify, translate, maintain, troubleshoot, or QA motivated lighting, key/fill/back/rim/practical lights, hard or soft light, color temperature, exposure, contrast, time-of-day, continuity, reference strategy, or safety/accessibility risks in generated media.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "lower-thirds",
+      "title": "Lower thirds",
+      "description": "Make animated lower thirds and other broadcast overlays (name straps, corner bugs, subscribe reminders, scripture or song titles) as transparent video files, drawn frame by frame in JavaScript on a canvas and rendered to WebM with alpha for OBS and browsers, or ProRes 4444 for Premiere Pro, DaVinci Resolve and Final Cut. Use when someone wants a lower third, a name title, a chyron, a stream overlay, a corner bug, or any graphic with a transparent background to lay over their own footage or livestream.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/delivery.md",
+        "scripts/render.mjs",
+        "templates/lower-third.html"
+      ]
+    },
+    {
+      "id": "motion-art-direction",
+      "title": "Motion Direction",
+      "description": "This skill should be used when the user asks to \"direct a motion graphics video\", \"do creative/art direction for a video\", \"define a motion language\", \"set the tone and pacing\", \"make the animation feel consistent\", \"decide what to animate (and what not to)\", \"turn a brief/brand into motion choices\", or needs the senior creative judgment that sits above specific techniques (gsap/lottie/shader). Covers motion language, tone & energy, pacing/rhythm, motion hierarchy, restraint, and cross-shot consistency.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/direction-playbook.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "motion-graphic-2d",
+      "title": "Motion Graphic 2D (Digambar Kode, Render Lokal)",
+      "description": "Resep membuat video motion graphic 2D yang digambar pakai kode (HTML/Canvas) dan dirender lokal frame demi frame: explainer 2D, tipografi kinetik, animasi angka/data, logo sting, dan overlay grafis di atas footage. Pakai skill ini saat user minta video motion graphic / explainer bergambar datar / animasi teks, BUKAN video host bicara (itu skill video-afiliasi-lokal). Teknik directing dan animasi diadaptasi dengan kata sendiri dari skill motion-video-director (repo Motion-graphics-skill, Miftahul Islam Efaz) — hanya teknik kerajinannya yang diambil, bukan perangkat/instalasi/API-nya.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "remotion-video",
+      "title": "Remotion (Programmatic Video)",
+      "description": "This skill should be used when the user asks to \"make a video with Remotion\", \"create a programmatic/data-driven video in React\", \"render an MP4/GIF from code\", \"animate with useCurrentFrame/interpolate/spring\", \"sync video to audio/beats\", or \"render a templated video per record headlessly\", or asks for a motion graphics video, a showreel, or a logo or brand animation as a video file. Covers building React compositions and rendering them via CLI or @remotion/renderer.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "README.md",
+        "SKILL.md",
+        "references/api-and-patterns.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "repo-launch-video",
+      "title": "Repo Launch Video",
+      "description": "Make a short launch or release video for a software project from its own repository. Reads the README, package manifest, changelog and examples, collects only facts the repo states, then shows the real thing (its actual code, commands, output and API names) moving on one continuous stage instead of a deck of title slides, and renders a 15–30s MP4 plus a README GIF. Use when someone asks for a launch video, demo video, release video, promo or \"what this project does\" video for a repo, library, CLI, API or developer tool, or for a video of a new version or changelog.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "scripts/README.md",
+        "scripts/contact-sheet.sh",
+        "scripts/probe-mp4.sh",
+        "scripts/seek-shot.sh"
+      ]
+    },
+    {
+      "id": "segment-selector-brief",
+      "title": "Pemilih Segmen Berbasis Brief",
+      "description": "Pilih segmen klip dari transkrip banyak sumber berdasarkan aturan brief campaign (Clippo) — bab semantik, penilaian kepatuhan brief, daftar kandidat untuk persetujuan operator, lalu serahkan ke renderer clip-pro.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "sound-design-foley",
+      "title": "Sound Design and Foley Direction",
+      "description": "Provider-independent sound design and Foley direction for generated media. Use when an agent must plan, prompt, source, generate, edit, mix, hand off, repair, or QA sound effects, Foley, ambience, impacts, transitions, UI/product audio, emotional sound design, or accessibility-safe captions for videos, ads, trailers, animation, avatar clips, explainers, games/trailers, product films, and social edits.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "storyboard-previsualization",
+      "title": "Storyboard and previsualization direction",
+      "description": "Provider-independent storyboard and previsualization direction for AI agents turning briefs, scripts, treatments, ads, films, social videos, and generated-media concepts into shot-by-shot boards, animatics, previs plans, camera/blocking/movement direction, reference packs, AI image/video prompt plans, review workflows, continuity checks, and production handoffs.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "talking-head-b-roll",
+      "title": "Talking-head b-roll",
+      "description": "Add b-roll motion graphics to a talking-head video. Transcribes the recording with word timings, decides line by line when the speaker is shown, when a graphic is laid over them and when a full-frame graphic covers them, draws each graphic from what is actually said (numbers, comparisons, steps, key words) in JavaScript on a canvas, and renders the finished MP4 with the original sound, plus the b-roll alone with alpha for an editor. Use when someone has a recording of a person talking to camera (a talking head, a spoken explainer, a course lesson, an ad read, a podcast clip) and wants it more engaging to watch, wants b-roll, or wants motion graphics added to it.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "scripts/compare-timing.py",
+        "scripts/render.mjs",
+        "scripts/timing.test.mjs",
+        "scripts/transcribe.mjs",
+        "templates/b-roll.html"
+      ]
+    },
+    {
+      "id": "thumbnail-cover",
+      "title": "Thumbnail & Cover Video",
+      "description": "Resep merancang thumbnail YouTube dan cover TikTok/Shopee Video yang mengundang klik secara jujur: wajah 30–50%, teks hook 3–5 kata, dua warna dominan, satu elemen fokus, uji menyipit & uji ukuran kecil, brief sebelum generate, varian A/B. Pakai saat user minta thumbnail/cover untuk video yang akan diposting. Diadaptasi dengan kata sendiri dari youtube-thumbnail (jrpbone/Socmed-skill), youtube-thumbnail-design (DUT-MAKER, MIT), dan riset kemasan thumbnail (xbora/pbj).",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "tiktok-script",
+      "title": "🎬 TikTok Script — Short-Form Video Script Builder",
+      "description": "\"Use when the user says 'TikTok script', 'TikTok video', 'Reels script', 'Shorts script', 'short-form video', or wants to create a script for vertical short-form video content.\"",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "video-afiliasi-lokal",
+      "title": "Video Affiliate Lokal (Resep Baku Muse)",
+      "description": "Resep produksi video affiliate yang dipakai Muse sendiri dengan pipeline media lokal (media.generate_video), tanpa bergantung pada kredit Google Flow. Karakter bicara langsung di dalam klip pakai Bahasa Indonesia (suara natural, gerak bibir sinkron), caption karaoke dari timing Whisper atas ucapan asli. Pakai skill ini setiap kali membuat video affiliate untuk Bos Alto / kanal istrinya, terutama saat kredit Flow habis atau user minta \"generate sendiri\". JANGAN pakai voice-over gTTS — sudah ditolak user karena terdengar seperti robot.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "video-produk-melayang",
+      "title": "Video Produk Melayang (Cutout + Latar Terang + Teks text-fx)",
+      "description": "Resep video produk afiliasi film-kode lokal yang DISETUJUI Bos Alto (v5 Tas Kangaroo, 2026-12-10): foto produk asli dipotong background-nya (cutout), produk melayang di atas latar TERANG yang ganti warna tiap adegan, animasi teks text-fx beda efek tiap adegan, teks di area atas, CTA keranjang kiri bawah, tanpa harga. Pakai skill ini untuk video produk dari foto listing (Shopee/Tokopedia) — menggantikan pola lama foto-jadi-kartu dan latar gelap.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "video-prompt-enam-bagian",
+      "title": "Prompt Video Enam Bagian + Verifikasi Frame",
+      "description": "Tulis prompt generate video bawaan Muse dengan template enam bagian, sambung multi-segmen tanpa putus kontinuitas, dan verifikasi hasil per frame sebelum diserahkan ke user.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md"
+      ]
+    },
+    {
+      "id": "viral-reverse-engineering",
+      "title": "Viral Reverse-Engineering",
+      "description": ">-",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "references/deconstruction-framework.md",
+        "references/examples.md",
+        "references/replicability-and-application.md",
+        "references/sourcing-the-content.md",
+        "references/why-things-spread.md"
+      ]
+    },
+    {
+      "id": "youtube-storytelling",
+      "title": "YouTube Storytelling",
+      "description": "Plan, script, localize, and package YouTube long-form videos and Shorts using the Monkey Magic free storytelling course, without inventing facts. Use this skill whenever the user wants a YouTube script, vlog or Shorts structure, hook, title and thumbnail pack, beat sheet, retention plan, rasa map, video-model or avatar brief, a localized non-English script, or help turning a real incident into a story instead of an anecdote, even if they never say storytelling. Also use it to audit or repair an existing draft. For pure tutorials, news, or livestreams use light mode only. Never use it to fabricate events, emotions, numbers, or people.",
+      "mainFile": "SKILL.md",
+      "files": [
+        "SKILL.md",
+        "assets/beat-sheet.md",
+        "assets/intake.md",
+        "assets/rasa-map.md",
+        "assets/script-brief.md",
+        "assets/shorts-brief.md",
+        "assets/title-thumbnail-pack.md",
+        "examples/failing-draft.md",
+        "examples/worked-example.md",
+        "examples/worked-short.md",
+        "references/01-what-is-a-story.md",
+        "references/02-drama.md",
+        "references/03-conflict.md",
+        "references/04-plot-and-character.md",
+        "references/05-character-vlogs.md",
+        "references/06-rasa.md",
+        "references/07-three-act.md",
+        "references/08-motivation-structure.md",
+        "references/09-perfect-recipe.md",
+        "references/10-examples-dissection.md",
+        "references/11-shorts.md",
+        "references/12-truth.md",
+        "references/audit-checklist.md",
+        "references/edge-cases.md",
+        "references/glossary.md",
+        "references/llm-video-pipeline.md",
+        "references/provenance-and-inputs.md",
+        "references/safety-and-consent.md",
+        "references/script-templates.md",
+        "references/source-and-attribution.md",
+        "references/translation-guide.md",
+        "references/video-types.md"
+      ]
+    }
+  ]
+}

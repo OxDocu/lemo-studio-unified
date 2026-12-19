@@ -13,6 +13,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import { CaptionsPage } from './pages/CaptionsPage'
 import { AudioPage } from './pages/AudioPage'
 import { ClipperPage } from './pages/ClipperPage'
+import { SkillsPage } from './pages/SkillsPage'
 import './App.css'
 
 function App() {
@@ -46,6 +47,7 @@ function App() {
             <Route path="captions" element={<CaptionsPage />} />
             <Route path="audio" element={<AudioPage />} />
             <Route path="clipper" element={<ClipperPage />} />
+            <Route path="skills" element={<SkillsPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />
