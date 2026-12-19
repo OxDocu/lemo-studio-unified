@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Scissors, TriangleAlert } from 'lucide-react'
+import { FolderOpen, Scissors, TriangleAlert } from 'lucide-react'
 import { PageHeading } from '../components/PageHeading'
 import {
   clipperProbe,
@@ -8,6 +8,7 @@ import {
   type ReframeEngine,
   type RunClipperResult,
 } from '../lib/clipper'
+import { pickFile, pickFolder } from '../lib/filePicker'
 
 export function ClipperPage() {
   const [inputPath, setInputPath] = useState('')
@@ -20,6 +21,22 @@ export function ClipperPage() {
   const [result, setResult] = useState<RunClipperResult | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  async function handlePickVideo() {
+    const picked = await pickFile(
+      [{ name: 'Video', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi'] }],
+      { title: 'Pilih video yang mau dipotong', defaultPath: inputPath },
+    )
+    if (picked) setInputPath(picked)
+  }
+
+  async function handlePickFolder() {
+    const picked = await pickFolder({
+      title: 'Pilih folder hasil',
+      defaultPath: outputDir,
+    })
+    if (picked) setOutputDir(picked)
+  }
 
   async function handleProbe() {
     setBusy(true)
@@ -61,9 +78,9 @@ export function ClipperPage() {
   return (
     <div className="clipper-page">
       <PageHeading
-        eyebrow="CLIP-PRO, NOW INSIDE LEMO"
-        title="Clipper"
-        description="Cut a long 16:9 video into 9:16 Shorts with Whisper transcription, keyword segment picking, face-tracking reframe, hook overlay, and word-by-word subtitles from Clip-Pro."
+        eyebrow="CLIP-PRO, SEKARANG DI DALAM LEMO"
+        title="Potong Jadi Shorts"
+        description="Potong video panjang 16:9 jadi Shorts 9:16. Suara diubah jadi teks pakai Whisper, bagian paling menarik dipilih otomatis, wajah diikuti supaya tetap di tengah, lalu ditambah teks hook dan subtitle kata per kata."
       />
 
       {error && (
@@ -73,52 +90,76 @@ export function ClipperPage() {
       )}
 
       <section className="clipper-panel">
+        <div className="form-field">
+          <span>Video yang mau dipotong</span>
+          <div className="path-field">
+            <input
+              value={inputPath}
+              onChange={(event) => setInputPath(event.target.value)}
+              placeholder="C:\videos\long-video.mp4"
+              spellCheck={false}
+              aria-label="Video yang mau dipotong"
+            />
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handlePickVideo}
+              disabled={busy}
+            >
+              <FolderOpen size={15} /> Pilih video…
+            </button>
+          </div>
+        </div>
+        <div className="form-field">
+          <span>Folder hasil</span>
+          <div className="path-field">
+            <input
+              value={outputDir}
+              onChange={(event) => setOutputDir(event.target.value)}
+              placeholder="C:\videos\clips"
+              spellCheck={false}
+              aria-label="Folder hasil"
+            />
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handlePickFolder}
+              disabled={busy}
+            >
+              <FolderOpen size={15} /> Pilih folder…
+            </button>
+          </div>
+          <small>
+            Klip disimpan sebagai {'<video>_clip01.mp4'}, dan seterusnya.
+          </small>
+        </div>
         <label className="form-field">
-          <span>Input video path</span>
-          <input
-            value={inputPath}
-            onChange={(event) => setInputPath(event.target.value)}
-            placeholder="C:\videos\long-video.mp4"
-            spellCheck={false}
-          />
-        </label>
-        <label className="form-field">
-          <span>Output folder</span>
-          <input
-            value={outputDir}
-            onChange={(event) => setOutputDir(event.target.value)}
-            placeholder="C:\videos\clips"
-            spellCheck={false}
-          />
-          <small>Clips are written as {'<video>_clip01.mp4'}, and so on.</small>
-        </label>
-        <label className="form-field">
-          <span>Hook text (optional)</span>
+          <span>Teks hook (boleh kosong)</span>
           <input
             value={hookText}
             onChange={(event) => setHookText(event.target.value)}
-            placeholder="Leave empty to take the hook from the transcript"
+            placeholder="Kosongkan saja kalau mau diambil otomatis dari isi video"
             spellCheck={false}
           />
         </label>
 
         <div className="clipper-options">
           <label className="form-field">
-            <span>Reframe engine</span>
+            <span>Cara mengikuti wajah</span>
             <select
               value={engine}
               onChange={(event) =>
                 setEngine(event.target.value as ReframeEngine)
               }
             >
-              <option value="auto">Auto</option>
-              <option value="single">Single person</option>
-              <option value="dual">Two people</option>
-              <option value="multi">Multi (podcast)</option>
+              <option value="auto">Otomatis</option>
+              <option value="single">Satu orang</option>
+              <option value="dual">Dua orang</option>
+              <option value="multi">Banyak orang (podcast)</option>
             </select>
           </label>
           <label className="form-field">
-            <span>Clip duration (seconds)</span>
+            <span>Durasi tiap klip (detik)</span>
             <input
               type="number"
               min={5}
@@ -128,7 +169,7 @@ export function ClipperPage() {
             />
           </label>
           <label className="form-field">
-            <span>Max clips</span>
+            <span>Jumlah klip maksimal</span>
             <input
               type="number"
               min={1}
@@ -146,7 +187,7 @@ export function ClipperPage() {
             onClick={handleProbe}
             disabled={busy}
           >
-            Check dependencies
+            Cek kesiapan
           </button>
           <button
             type="button"
@@ -154,22 +195,24 @@ export function ClipperPage() {
             onClick={handleRun}
             disabled={busy || !inputPath.trim() || !outputDir.trim()}
           >
-            <Scissors size={15} /> {busy ? 'Working…' : 'Make clips'}
+            <Scissors size={15} /> {busy ? 'Lagi bekerja…' : 'Buat klip'}
           </button>
         </div>
 
         {probe && (
           <div className="clipper-result">
             <p>
-              <strong>{probe.ready ? 'Ready.' : 'Not ready yet.'}</strong>{' '}
-              Python {probe.python} · Whisper model {probe.whisperModel}
-              {probe.modelCached ? ' (cached)' : ' (downloads on first use)'}
+              <strong>{probe.ready ? 'Siap dipakai.' : 'Belum siap.'}</strong>{' '}
+              Python {probe.python} · Model Whisper {probe.whisperModel}
+              {probe.modelCached
+                ? ' (sudah terunduh)'
+                : ' (diunduh saat pertama dipakai)'}
             </p>
             {!probe.ready && (
               <p>
-                Missing: {probe.missing.join(', ')}. Install
-                sidecars/clip-pro/requirements.txt and FFmpeg, or set
-                LEMO_PYTHON to an interpreter that has them.
+                Yang masih kurang: {probe.missing.join(', ')}. Install
+                sidecars/clip-pro/requirements.txt dan FFmpeg, atau atur
+                LEMO_PYTHON ke Python yang sudah punya semuanya.
               </p>
             )}
           </div>
@@ -178,8 +221,8 @@ export function ClipperPage() {
         {result && (
           <div className="clipper-result">
             <p>
-              <strong>Done:</strong> {result.successClips}/{result.totalClips}{' '}
-              clips in {result.outputDir}
+              <strong>Selesai:</strong> {result.successClips}/
+              {result.totalClips} klip di {result.outputDir}
             </p>
             {result.clips.map((clip) => (
               <p key={clip.path}>

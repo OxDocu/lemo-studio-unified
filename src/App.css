@@ -1182,6 +1182,23 @@
   font-size: 9px;
 }
 
+/* Path input with a native file-picker button beside it */
+.path-field {
+  display: flex;
+  gap: 8px;
+}
+
+.path-field input {
+  flex: 1;
+  min-width: 0;
+}
+
+.path-field .button {
+  flex: none;
+  height: 38px;
+  white-space: nowrap;
+}
+
 .select-wrap {
   position: relative;
   display: block;

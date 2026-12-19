@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AudioLines, TriangleAlert } from 'lucide-react'
+import { AudioLines, FolderOpen, Save, TriangleAlert } from 'lucide-react'
 import { PageHeading } from '../components/PageHeading'
 import {
   listAudioPresets,
@@ -7,9 +7,19 @@ import {
   type AudioPresets,
   type ProcessAudioResult,
 } from '../lib/audio'
+import { pickFile, pickSavePath } from '../lib/filePicker'
 
 function formatDb(value: number | null, unit: string): string {
   return value === null ? '—' : `${value.toFixed(1)} ${unit}`
+}
+
+/** Suggest "<name>-processed.wav" next to the input file. */
+function suggestedOutputPath(inputPath: string): string {
+  const trimmed = inputPath.trim()
+  if (!trimmed) return ''
+  return /\.wav$/i.test(trimmed)
+    ? trimmed.replace(/\.wav$/i, '-processed.wav')
+    : `${trimmed}-processed.wav`
 }
 
 export function AudioPage() {
@@ -32,10 +42,29 @@ export function AudioPage() {
       .then(setPresets)
       .catch((loadError: unknown) => {
         setError(
-          `Could not load audio presets: ${loadError instanceof Error ? loadError.message : String(loadError)}`,
+          `Preset audio gagal dimuat: ${loadError instanceof Error ? loadError.message : String(loadError)}`,
         )
       })
   }, [])
+
+  async function handlePickInput() {
+    const picked = await pickFile([{ name: 'Audio WAV', extensions: ['wav'] }], {
+      title: 'Pilih file WAV yang mau dibersihkan',
+      defaultPath: inputPath,
+    })
+    if (picked) setInputPath(picked)
+  }
+
+  async function handlePickOutput() {
+    const picked = await pickSavePath(
+      [{ name: 'Audio WAV', extensions: ['wav'] }],
+      {
+        title: 'Simpan hasil sebagai',
+        defaultPath: outputPath.trim() || suggestedOutputPath(inputPath),
+      },
+    )
+    if (picked) setOutputPath(picked)
+  }
 
   async function handleProcess() {
     setBusy(true)
@@ -68,9 +97,9 @@ export function AudioPage() {
   return (
     <div className="audio-page">
       <PageHeading
-        eyebrow="VOICE AUDIO STUDIO, NOW INSIDE LEMO"
+        eyebrow="VOICE AUDIO STUDIO, SEKARANG DI DALAM LEMO"
         title="Audio"
-        description="Clean a voice-over WAV with hum removal, EQ and compressor presets, and loudness mastering from Voice Audio Studio."
+        description="Bersihkan rekaman suara WAV: hilangkan dengung, atur EQ dan kompresor, lalu ratakan keras suaranya pakai mastering."
       />
 
       {error && (
@@ -80,25 +109,47 @@ export function AudioPage() {
       )}
 
       <section className="audio-panel">
-        <label className="form-field">
-          <span>Input WAV path</span>
-          <input
-            value={inputPath}
-            onChange={(event) => setInputPath(event.target.value)}
-            placeholder="C:\recordings\voice.wav"
-            spellCheck={false}
-          />
-        </label>
-        <label className="form-field">
-          <span>Output WAV path</span>
-          <input
-            value={outputPath}
-            onChange={(event) => setOutputPath(event.target.value)}
-            placeholder="C:\recordings\voice-processed.wav"
-            spellCheck={false}
-          />
-          <small>The source file is never overwritten.</small>
-        </label>
+        <div className="form-field">
+          <span>File WAV yang mau dibersihkan</span>
+          <div className="path-field">
+            <input
+              value={inputPath}
+              onChange={(event) => setInputPath(event.target.value)}
+              placeholder="C:\recordings\voice.wav"
+              spellCheck={false}
+              aria-label="File WAV yang mau dibersihkan"
+            />
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handlePickInput}
+              disabled={busy}
+            >
+              <FolderOpen size={15} /> Pilih file WAV…
+            </button>
+          </div>
+        </div>
+        <div className="form-field">
+          <span>Simpan hasil sebagai</span>
+          <div className="path-field">
+            <input
+              value={outputPath}
+              onChange={(event) => setOutputPath(event.target.value)}
+              placeholder="C:\recordings\voice-processed.wav"
+              spellCheck={false}
+              aria-label="Simpan hasil sebagai"
+            />
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={handlePickOutput}
+              disabled={busy}
+            >
+              <Save size={15} /> Simpan sebagai…
+            </button>
+          </div>
+          <small>File aslinya tidak akan ditimpa.</small>
+        </div>
 
         <div className="audio-options">
           <label>
@@ -107,7 +158,7 @@ export function AudioPage() {
               checked={humRemoval}
               onChange={(event) => setHumRemoval(event.target.checked)}
             />{' '}
-            Hum removal (50–200 Hz)
+            Hilangkan dengung (50–200 Hz)
           </label>
           <label>
             <input
@@ -115,7 +166,7 @@ export function AudioPage() {
               checked={noiseReduction}
               onChange={(event) => setNoiseReduction(event.target.checked)}
             />{' '}
-            Noise reduction
+            Kurangi noise
           </label>
           <label>
             <input
@@ -123,7 +174,7 @@ export function AudioPage() {
               checked={breathReduction}
               onChange={(event) => setBreathReduction(event.target.checked)}
             />{' '}
-            Breath reduction
+            Kurangi suara napas
           </label>
           <label>
             <input
@@ -131,18 +182,18 @@ export function AudioPage() {
               checked={mastering}
               onChange={(event) => setMastering(event.target.checked)}
             />{' '}
-            Loudness mastering
+            Mastering keras suara
           </label>
         </div>
 
         <div className="audio-presets">
           <label className="form-field">
-            <span>EQ preset</span>
+            <span>Preset EQ</span>
             <select
               value={eqPreset}
               onChange={(event) => setEqPreset(event.target.value)}
             >
-              <option value="">None</option>
+              <option value="">Tidak pakai</option>
               {presets?.eqPresets.map((preset) => (
                 <option key={preset.key} value={preset.key}>
                   {preset.name}
@@ -151,12 +202,12 @@ export function AudioPage() {
             </select>
           </label>
           <label className="form-field">
-            <span>Compressor preset</span>
+            <span>Preset kompresor</span>
             <select
               value={compressorPreset}
               onChange={(event) => setCompressorPreset(event.target.value)}
             >
-              <option value="">None</option>
+              <option value="">Tidak pakai</option>
               {presets?.compressorPresets.map((preset) => (
                 <option key={preset.key} value={preset.key}>
                   {preset.name}
@@ -165,7 +216,7 @@ export function AudioPage() {
             </select>
           </label>
           <label className="form-field">
-            <span>Target loudness (LUFS)</span>
+            <span>Target keras suara (LUFS)</span>
             <input
               type="number"
               min={-70}
@@ -185,19 +236,19 @@ export function AudioPage() {
             onClick={handleProcess}
             disabled={busy || !inputPath.trim() || !outputPath.trim()}
           >
-            <AudioLines size={15} /> {busy ? 'Processing…' : 'Process audio'}
+            <AudioLines size={15} /> {busy ? 'Lagi memproses…' : 'Proses audio'}
           </button>
         </div>
 
         {result && (
           <div className="audio-result">
             <p>
-              <strong>Done:</strong> {result.outputPath}
+              <strong>Selesai:</strong> {result.outputPath}
             </p>
-            <p>Steps: {result.steps.join(' → ') || 'none'}</p>
+            <p>Langkah: {result.steps.join(' → ') || 'tidak ada'}</p>
             <p>
-              Loudness {formatDb(result.before.integrated_lufs, 'LUFS')} →{' '}
-              {formatDb(result.after.integrated_lufs, 'LUFS')} · True peak{' '}
+              Keras suara {formatDb(result.before.integrated_lufs, 'LUFS')} →{' '}
+              {formatDb(result.after.integrated_lufs, 'LUFS')} · Puncak{' '}
               {formatDb(result.before.true_peak_dbtp, 'dBTP')} →{' '}
               {formatDb(result.after.true_peak_dbtp, 'dBTP')} · Noise floor{' '}
               {formatDb(result.before.noise_floor_dbfs, 'dBFS')} →{' '}

@@ -68,7 +68,7 @@ const pageNames: Record<string, string> = {
   '/production/specification': 'Production specification',
   '/captions': 'Captions',
   '/audio': 'Audio',
-  '/clipper': 'Clipper',
+  '/clipper': 'Potong Jadi Shorts',
   '/skills': 'Skills',
   '/styles': 'Style library',
   '/settings': 'Settings & AI providers',
