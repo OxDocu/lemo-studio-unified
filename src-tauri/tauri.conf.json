@@ -35,9 +35,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": [
-      "nsis"
-    ],
+    "targets": ["nsis"],
     "icon": [
       "icons/icon.ico"
     ],
@@ -45,7 +43,9 @@
       "debugApplicationIdSuffix": ".debug"
     },
     "resources": {
-      "../resources/skills": "skills"
+      "../resources/skills": "skills",
+      "../sidecars/voice-audio": "sidecars/voice-audio",
+      "../sidecars/clip-pro": "sidecars/clip-pro"
     }
   }
 }

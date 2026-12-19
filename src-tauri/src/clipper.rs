@@ -10,8 +10,7 @@
 
 use serde::Deserialize;
 use std::io::Write;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const ENGINES: [&str; 4] = ["single", "dual", "multi", "auto"];
 
@@ -61,80 +60,31 @@ fn validate_request(request: &RunClipperRequest) -> Result<(), String> {
     Ok(())
 }
 
-/// Locate `sidecars/clip-pro/cli.py`: explicit env override first,
-/// then relative to the working directory and the executable (dev runs
-/// from the repo root or `src-tauri/`, bundled runs beside the app).
-fn sidecar_cli_path() -> Result<PathBuf, String> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(dir) = std::env::var("LEMO_CLIP_PRO_DIR") {
-        candidates.push(PathBuf::from(dir).join("cli.py"));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("sidecars/clip-pro/cli.py"));
-        candidates.push(cwd.join("../sidecars/clip-pro/cli.py"));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        let mut dir = exe.parent().map(|parent| parent.to_path_buf());
-        for _ in 0..4 {
-            if let Some(current) = dir {
-                candidates.push(current.join("sidecars/clip-pro/cli.py"));
-                dir = current.parent().map(|parent| parent.to_path_buf());
-            }
+fn run_sidecar(
+    app: &tauri::AppHandle,
+    command: &str,
+    request_json: Option<&str>,
+) -> Result<serde_json::Value, String> {
+    let cli = crate::python_sidecar::sidecar_cli_path(Some(app), "LEMO_CLIP_PRO_DIR", "sidecars/clip-pro")?;
+    let python = crate::python_sidecar::find_python()?;
+    let mut child = python
+        .command()
+        .arg(&cli)
+        .arg(command)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Could not start {}: {error}", python.label()))?;
+    if let Some(payload) = request_json {
+        if let Some(stdin) = child.stdin.as_mut() {
+            let _ = stdin.write_all(payload.as_bytes());
         }
     }
-    candidates
-        .into_iter()
-        .find(|candidate| candidate.is_file())
-        .ok_or_else(|| {
-            "Clipper sidecar not found (sidecars/clip-pro/cli.py). \
-             Set LEMO_CLIP_PRO_DIR to its folder."
-                .to_string()
-        })
-}
-
-fn python_candidates() -> Vec<String> {
-    let mut candidates = Vec::new();
-    if let Ok(python) = std::env::var("LEMO_PYTHON") {
-        candidates.push(python);
-    }
-    candidates.push("python3".to_string());
-    candidates.push("python".to_string());
-    candidates
-}
-
-fn run_sidecar(command: &str, request_json: Option<&str>) -> Result<serde_json::Value, String> {
-    let cli = sidecar_cli_path()?;
-    let mut last_error = String::new();
-    for python in python_candidates() {
-        let mut child = match Command::new(&python)
-            .arg(&cli)
-            .arg(command)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Ok(child) => child,
-            Err(error) => {
-                last_error = format!("{python}: {error}");
-                continue;
-            }
-        };
-        if let Some(payload) = request_json {
-            if let Some(stdin) = child.stdin.as_mut() {
-                let _ = stdin.write_all(payload.as_bytes());
-            }
-        }
-        let output = child
-            .wait_with_output()
-            .map_err(|error| format!("Clipper sidecar failed to finish: {error}"))?;
-        return parse_sidecar_response(&output.stdout, &output.stderr);
-    }
-    Err(format!(
-        "Python 3 was not found ({last_error}). Install Python 3 and the \
-         sidecar requirements (sidecars/clip-pro/requirements.txt), \
-         or set LEMO_PYTHON to the interpreter path."
-    ))
+    let output = child
+        .wait_with_output()
+        .map_err(|error| format!("Clipper sidecar failed to finish: {error}"))?;
+    parse_sidecar_response(&output.stdout, &output.stderr)
 }
 
 fn parse_sidecar_response(stdout: &[u8], stderr: &[u8]) -> Result<serde_json::Value, String> {
@@ -157,12 +107,15 @@ fn parse_sidecar_response(stdout: &[u8], stderr: &[u8]) -> Result<serde_json::Va
 }
 
 #[tauri::command]
-pub fn clipper_probe() -> Result<serde_json::Value, String> {
-    run_sidecar("probe", None)
+pub fn clipper_probe(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    run_sidecar(&app, "probe", None)
 }
 
 #[tauri::command]
-pub fn run_clipper(request: RunClipperRequest) -> Result<serde_json::Value, String> {
+pub fn run_clipper(
+    app: tauri::AppHandle,
+    request: RunClipperRequest,
+) -> Result<serde_json::Value, String> {
     validate_request(&request)?;
     let payload = serde_json::json!({
         "inputPath": request.input_path,
@@ -173,7 +126,7 @@ pub fn run_clipper(request: RunClipperRequest) -> Result<serde_json::Value, Stri
         "maxClips": request.max_clips,
     })
     .to_string();
-    run_sidecar("clip", Some(&payload))
+    run_sidecar(&app, "clip", Some(&payload))
 }
 
 #[cfg(test)]

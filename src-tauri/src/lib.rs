@@ -14,6 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager, State};
 pub mod background_removal;
 pub mod audio;
+pub mod python_sidecar;
 pub mod captions;
 pub mod clipper;
 pub mod skills;

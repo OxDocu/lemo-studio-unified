@@ -23,26 +23,72 @@ Commands:
 Errors are reported as {"ok": false, "error": "..."} with exit code 1.
 """
 
+import importlib.util
 import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 
-from audio_engine.analyzer import analyze_audio
-from audio_engine.audio_io import read_wav, validate_samples, write_wav
-from audio_engine.breath_reduction import reduce_breaths
-from audio_engine.compressor import compress
-from audio_engine.compressor_presets import load_compressor_presets
-from audio_engine.equalizer import apply_equalizer
-from audio_engine.eq_presets import load_eq_presets
-from audio_engine.hum_removal import remove_hum
-from audio_engine.mastering import (
-    integrated_loudness,
-    master_loudness,
-    measure_true_peak_dbtp,
-)
-from audio_engine.noise_reduction import reduce_noise
+# Import name -> pip package, checked before importing the engine so a
+# missing dependency becomes a clean JSON error (like the clipper
+# probe) instead of a raw traceback the app cannot explain.
+DEPENDENCIES = {
+    "numpy": "numpy",
+    "scipy": "scipy",
+    "soundfile": "soundfile",
+    "pyloudnorm": "pyloudnorm",
+}
+
+
+def _missing_dependencies():
+    missing = []
+    for module, package in DEPENDENCIES.items():
+        try:
+            found = importlib.util.find_spec(module) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            missing.append(package)
+    return missing
+
+
+def _dependency_error(missing):
+    return {
+        "ok": False,
+        "error": (
+            "Audio sidecar dependencies are not installed "
+            f"(missing: {', '.join(missing)}). Install them with: "
+            f'"{sys.executable}" -m pip install -r "{HERE / "requirements.txt"}"'
+        ),
+        "missing": missing,
+    }
+
+
+_MISSING = _missing_dependencies()
+if _MISSING:
+    print(json.dumps(_dependency_error(_MISSING)))
+    raise SystemExit(1)
+
+try:
+    from audio_engine.analyzer import analyze_audio
+    from audio_engine.audio_io import read_wav, validate_samples, write_wav
+    from audio_engine.breath_reduction import reduce_breaths
+    from audio_engine.compressor import compress
+    from audio_engine.compressor_presets import load_compressor_presets
+    from audio_engine.equalizer import apply_equalizer
+    from audio_engine.eq_presets import load_eq_presets
+    from audio_engine.hum_removal import remove_hum
+    from audio_engine.mastering import (
+        integrated_loudness,
+        master_loudness,
+        measure_true_peak_dbtp,
+    )
+    from audio_engine.noise_reduction import reduce_noise
+except ImportError as exc:  # e.g. a broken/partial install or DLL load failure
+    print(json.dumps(_dependency_error([str(exc)])))
+    raise SystemExit(1)
 
 
 def _metrics(samples, sample_rate):
