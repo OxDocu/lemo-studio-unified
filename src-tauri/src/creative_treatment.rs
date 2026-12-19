@@ -761,7 +761,7 @@ mod tests {
     use rusqlite::Connection;
 
     fn specification() -> crate::production_specification::ProductionSpecification {
-        generate_local(&GenerateSpecificationRequest {
+        let mut specification = generate_local(&GenerateSpecificationRequest {
             project_id: 7,
             project_name: "Existing Affiliate project".to_string(),
             product: ProductInformation {
@@ -800,7 +800,11 @@ mod tests {
                 music_mood: "None".to_string(),
             },
         })
-        .expect("generate local fixture specification")
+        .expect("generate local fixture specification");
+        // A saved specification carries an update timestamp; the local
+        // generator leaves it at 0 until it is persisted.
+        specification.metadata.updated_at_unix_ms = 1_700_000_000_000;
+        specification
     }
 
     fn reflow(treatment: &mut super::CreativeTreatment) {
