@@ -6,6 +6,9 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Galeri visual Mode Video di storyboard afiliasi: 21 mode (Klasik + 20
+  motion graphic) sebagai kartu contoh 9:16 dengan warna/pola asli
+  renderer + pratinjau besar mode terpilih, menggantikan dropdown nama.
 - Animasi Produk: video vertikal 1080×1920 dari foto produk afiliasi —
   animasi foto 2D per scene (zoom Ken Burns, geser 4 arah, putar pelan,
   diam), transisi antar foto, teks animasi terbakar otomatis, audio

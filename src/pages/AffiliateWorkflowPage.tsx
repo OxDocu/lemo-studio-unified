@@ -39,7 +39,8 @@ import {
   ttsVoiceOptions,
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
-import { MOTION_MODES, isMotionMode } from '../lib/motionModes'
+import { isMotionMode } from '../lib/motionModes'
+import VideoModeGallery from '../components/VideoModeGallery'
 import {
   isCutoutFileName,
   removePhotoBackground,
@@ -1470,23 +1471,11 @@ export function AffiliateWorkflowPage() {
             <span><Clapperboard size={15} /> {workflow.scenes.length} scenes</span>
             <span><Clock3 size={15} /> {formatSeconds(totalSceneDuration)} total</span>
             <span className="preview-ratio-badge">9:16 vertical</span>
-            <label className="affiliate-mode-picker">
-              <span>Video mode</span>
-              <select
-                onChange={(event) => setWorkflow((current) => ({ ...current, motionMode: event.target.value }))}
-                value={workflow.motionMode ?? 'classic'}
-              >
-                <optgroup label="Motion Graphic 2D">
-                  {MOTION_MODES.filter((mode) => mode.id !== 'classic').map((mode) => (
-                    <option key={mode.id} value={mode.id}>{mode.label}</option>
-                  ))}
-                </optgroup>
-                <optgroup label="Gaya Klasik">
-                  <option value="classic">Klasik — foto layar penuh</option>
-                </optgroup>
-              </select>
-            </label>
           </div>
+          <VideoModeGallery
+            onChange={(motionMode) => setWorkflow((current) => ({ ...current, motionMode }))}
+            value={workflow.motionMode ?? 'classic'}
+          />
           {isMotionMode(workflow.motionMode) && (totalSceneDuration < 15 || totalSceneDuration > 25) && (
             <div className="form-error" role="alert">
               Motion graphic modes need a total storyboard duration of 15–25 seconds (currently {totalSceneDuration}s). Adjust scene durations before rendering.
