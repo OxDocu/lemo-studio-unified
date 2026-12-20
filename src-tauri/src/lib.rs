@@ -439,7 +439,7 @@ struct ProductPhoto {
     content_type: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AffiliateAudioAsset {
     id: String,
@@ -447,10 +447,10 @@ struct AffiliateAudioAsset {
     content_type: String,
     size_bytes: u64,
     #[serde(default)]
-    duration_seconds: Option<u32>,
+    duration_seconds: Option<f64>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 struct AffiliateAudioSettings {
     voice_over: Option<AffiliateAudioAsset>,
@@ -5255,7 +5255,7 @@ mod tests {
             file_name: "voice.wav".to_string(),
             content_type: "audio/wav".to_string(),
             size_bytes: audio_bytes.len() as u64,
-            duration_seconds: Some(5),
+            duration_seconds: Some(5.0),
         };
         workflow.audio.voice_over = Some(audio_asset.clone());
         let image_bytes = b"\xff\xd8\xfftest image contents";
@@ -5694,7 +5694,7 @@ mod tests {
             file_name: "narasi.wav".to_string(),
             content_type: "audio/wav".to_string(),
             size_bytes: 10,
-            duration_seconds: Some(8),
+            duration_seconds: Some(8.0),
         });
         workflow.text_sync = Some(AffiliateTextSync {
             enabled: true,
