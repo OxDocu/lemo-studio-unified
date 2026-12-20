@@ -140,7 +140,7 @@ export function TextAnimationGallery() {
   const [width, setWidth] = useState(1080)
   const [height, setHeight] = useState(1920)
   const [fontSize, setFontSize] = useState(0) // 0 = otomatis
-  const [yPercent, setYPercent] = useState(78)
+  const [yPercent, setYPercent] = useState(58) // zona aman: teks selesai di atas garis 65%
   const [ass, setAss] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')

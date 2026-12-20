@@ -9,9 +9,10 @@
 //! karaoke `\kf`)
 //! sehingga hasilnya bisa dibakar FFmpeg/libass seperti ASS caption biasa.
 //!
-//! Posisi dasar: tengah horizontal, `y_percent` (bawaan 78%) dari tinggi
-//! kanvas — sepertiga bawah, wajar untuk video vertikal 1080x1920 dan
-//! tidak menabrak area tombol TikTok/Reels di paling bawah.
+//! Posisi dasar: tengah horizontal, `y_percent` (bawaan 58%) dari tinggi
+//! kanvas — aturan zona aman afiliasi (20 Des 2026): 35% terbawah kosong
+//! untuk kartu produk Shopee/TikTok, jadi teks 2 baris harus selesai di
+//! atas garis 65%; jangkar tengah 58% menyisakan ruang untuk itu.
 
 use serde::Serialize;
 
@@ -112,7 +113,8 @@ pub fn find_text_animation_preset(id: &str) -> Option<&'static TextAnimationPres
 }
 
 /// Opsi render animasi teks. `Default` = mulai 0 ms, durasi 3 detik,
-/// kanvas vertikal 1080x1920, posisi 78% dari atas.
+/// kanvas vertikal 1080x1920, posisi 58% dari atas (zona aman: di atas
+/// garis 65%, 35% terbawah kosong untuk kartu produk Shopee/TikTok).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TextAnimationOptions {
     pub start_ms: u32,
@@ -144,7 +146,7 @@ impl Default for TextAnimationOptions {
             canvas_width: 1080,
             canvas_height: 1920,
             font_size: None,
-            y_percent: 78.0,
+            y_percent: 58.0,
             x_percent: 50.0,
             align: 5,
             rotation_deg: 0.0,

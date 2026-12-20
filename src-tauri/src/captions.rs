@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn lists_text_animation_presets() {
         let presets = list_text_animation_presets();
-        assert_eq!(presets.len(), 14);
+        assert_eq!(presets.len(), 15);
         assert!(presets.iter().any(|preset| preset.id == "pop"));
         assert!(presets.iter().any(|preset| preset.id == "highlight-kata"));
     }
@@ -196,7 +196,7 @@ mod tests {
             1080,
             1920,
             None,
-            78.0,
+            58.0,
         )
         .expect("render succeeds");
         assert!(ass.contains("[Script Info]"));
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn rejects_bad_text_animation_input() {
         let render = |preset: &str, text: &str, duration_ms: u32, width: u32| {
-            render_text_animation_from_input(preset, text, 0, duration_ms, width, 1920, None, 78.0)
+            render_text_animation_from_input(preset, text, 0, duration_ms, width, 1920, None, 58.0)
         };
         assert!(render("tidak-ada", "halo", 3000, 1080).is_err());
         assert!(render("pop", "  ", 3000, 1080).is_err());

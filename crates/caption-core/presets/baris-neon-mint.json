@@ -8,5 +8,5 @@
   "box": null,
   "glow": { "color": "#5CFFC0", "radius": 12 },
   "emphasis": "none", "emphasis_scale": null,
-  "words_per_line": 3, "alignment": 2, "margin_v": 450, "margin_lr": 80
+  "words_per_line": 3, "alignment": 2, "margin_v": 700, "margin_lr": 160
 }

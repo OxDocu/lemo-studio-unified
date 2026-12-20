@@ -5141,10 +5141,12 @@ select:focus-visible {
 
 .caption-preview-line {
   position: absolute;
-  left: 6%;
-  right: 6%;
-  /* Presets use margin_v 450 on a 1920-tall canvas (~23% from the bottom). */
-  bottom: 17%;
+  /* Zona aman afiliasi: margin_lr 160/1080 ≈ 15% (rel kanan 14% bebas),
+     margin_v 700/1920 ≈ 36% dari bawah (teks selesai di atas garis 65%,
+     35% terbawah untuk kartu produk Shopee/TikTok). */
+  left: 15%;
+  right: 15%;
+  bottom: 36%;
   z-index: 1;
   display: block;
   text-align: center;

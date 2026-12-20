@@ -61,11 +61,13 @@ fn xfade_name(kind: &str) -> Option<&'static str> {
 }
 
 /// Posisi teks per scene -> persen vertikal titik tengah teks.
+/// "bawah" = 58% (bukan 78% lama): zona aman afiliasi, 35% terbawah
+/// kosong untuk kartu produk Shopee/TikTok, teks selesai di atas 65%.
 fn text_y_percent(position: &str) -> Option<f64> {
     match position {
         "atas" => Some(18.0),
         "tengah" => Some(50.0),
-        "bawah" => Some(78.0),
+        "bawah" => Some(58.0),
         _ => None,
     }
 }
@@ -85,7 +87,7 @@ pub struct ProductScene {
     /// Teks scene; kosong = tanpa teks.
     #[serde(default)]
     pub text: String,
-    /// Id preset animasi teks caption-core (14 preset).
+    /// Id preset animasi teks caption-core (15 preset).
     #[serde(default = "default_text_animation")]
     pub text_animation: String,
     /// "atas" | "tengah" | "bawah" (preset; kalah oleh text_x/text_y bebas).
@@ -669,7 +671,7 @@ fn prepare_text_burn_in(
                 font_size: Some(76),
                 y_percent: scene
                     .text_y
-                    .unwrap_or_else(|| text_y_percent(scene.text_position.trim()).unwrap_or(78.0)),
+                    .unwrap_or_else(|| text_y_percent(scene.text_position.trim()).unwrap_or(58.0)),
                 x_percent: scene.text_x.unwrap_or(50.0),
                 align: match scene.text_align.trim() {
                     "kiri" => 4,

@@ -89,6 +89,15 @@ function affiliatePreset(): SceneItem[] {
   ]
 }
 
+/**
+ * Y bawaan per posisi preset. "bawah" = 58% (bukan 78% lama): zona aman
+ * afiliasi — 35% terbawah kosong untuk kartu produk Shopee/TikTok,
+ * teks 2 baris selesai di atas garis 65%. Cerminan text_y_percent Rust.
+ */
+function defaultTextY(position: ProductScene['textPosition']): number {
+  return position === 'atas' ? 18 : position === 'tengah' ? 50 : 58
+}
+
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() || path
 }
@@ -382,21 +391,20 @@ export function ProductAnimationPage() {
                   }}
                   title="Klik / seret untuk menaruh teks di mana saja"
                 >
+                  {/* Panduan zona aman (samar, tidak menghalangi drag):
+                      bawah 35% kartu produk, rel kanan 14%, tab atas 8%. */}
+                  <div className="affiliate-safe-zone affiliate-safe-zone-bottom" aria-hidden="true"><span>Kartu produk 35% — kosongkan</span></div>
+                  <div className="affiliate-safe-zone affiliate-safe-zone-right" aria-hidden="true"><span>Rel kanan 14%</span></div>
+                  <div className="affiliate-safe-zone affiliate-safe-zone-top" aria-hidden="true"><span>Tab atas 8%</span></div>
                   <span
                     className={`ta-preview-text ta-preview-card ta-anim-${scene.textAnimation}`}
                     style={{
                       left: `${scene.textX ?? 50}%`,
                       right: 'auto',
-                      maxWidth: '86%',
+                      // 70% berpusat 50% = tepi kanan 85%, di kiri rel tombol 14%.
+                      maxWidth: '70%',
                       width: 'max-content',
-                      top: `${
-                        scene.textY ??
-                        (scene.textPosition === 'atas'
-                          ? 18
-                          : scene.textPosition === 'tengah'
-                            ? 50
-                            : 78)
-                      }%`,
+                      top: `${scene.textY ?? defaultTextY(scene.textPosition)}%`,
                       translate: '-50% -50%',
                       textAlign: scene.textAlign === 'kiri' ? 'left' : scene.textAlign === 'kanan' ? 'right' : 'center',
                       transform: `rotate(${scene.textRotation}deg) scale(${scene.textScale / 100})`,
@@ -412,9 +420,9 @@ export function ProductAnimationPage() {
                     <input aria-label="Posisi X angka" max={100} min={0} onChange={(e) => updateScene(index, { textX: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} type="number" value={scene.textX ?? 50} />
                   </label>
                   <label>
-                    <span>Posisi Y: {scene.textY ?? (scene.textPosition === 'atas' ? 18 : scene.textPosition === 'tengah' ? 50 : 78)}%</span>
-                    <input max={100} min={0} onChange={(e) => updateScene(index, { textY: Number(e.target.value) })} type="range" value={scene.textY ?? (scene.textPosition === 'atas' ? 18 : scene.textPosition === 'tengah' ? 50 : 78)} />
-                    <input aria-label="Posisi Y angka" max={100} min={0} onChange={(e) => updateScene(index, { textY: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} type="number" value={scene.textY ?? (scene.textPosition === 'atas' ? 18 : scene.textPosition === 'tengah' ? 50 : 78)} />
+                    <span>Posisi Y: {scene.textY ?? defaultTextY(scene.textPosition)}%</span>
+                    <input max={100} min={0} onChange={(e) => updateScene(index, { textY: Number(e.target.value) })} type="range" value={scene.textY ?? defaultTextY(scene.textPosition)} />
+                    <input aria-label="Posisi Y angka" max={100} min={0} onChange={(e) => updateScene(index, { textY: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} type="number" value={scene.textY ?? defaultTextY(scene.textPosition)} />
                   </label>
                   <label>
                     <span>Perataan</span>

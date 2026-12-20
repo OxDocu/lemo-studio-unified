@@ -82,7 +82,7 @@ fn pop_memakai_transform_skala_overshoot() {
     assert!(ass.contains("\\fscx40\\fscy40"), "{ass}");
     assert!(ass.contains("\\t(0,180,0.6,\\fscx112\\fscy112)"), "{ass}");
     assert!(ass.contains("\\t(180,320,\\fscx100\\fscy100)"), "{ass}");
-    assert!(ass.contains("\\pos(540,1498)"), "{ass}");
+    assert!(ass.contains("\\pos(540,1114)"), "{ass}"); // bawaan 58% zona aman
     assert!(ass.contains("\\fad(0,180)"), "{ass}");
     assert_eq!(dialogues(&ass).len(), 1);
     assert!(ass.contains("Dialogue: 0,0:00:00.00,0:00:03.00,Default"), "{ass}");
@@ -95,10 +95,10 @@ fn bounce_memakai_rangkaian_move_memantul() {
     // 4 segmen pantulan + 1 event diam penutup.
     assert_eq!(events.len(), 5, "{ass}");
     assert!(events.iter().all(|line| line.contains("\\move(")), "{ass}");
-    // Jatuh dari atas posisi akhir (1498) ke posisi akhir...
-    assert!(ass.contains("\\move(540,1325,540,1498,0,320)"), "{ass}");
+    // Jatuh dari atas posisi akhir (1114 = 58% zona aman) ke posisi akhir...
+    assert!(ass.contains("\\move(540,941,540,1114,0,320)"), "{ass}");
     // ...lalu memantul naik lagi (y mengecil) sebelum diam.
-    assert!(ass.contains("\\move(540,1498,540,1441,0,200)"), "{ass}");
+    assert!(ass.contains("\\move(540,1114,540,1057,0,200)"), "{ass}");
     // Event terakhir berakhir tepat di akhir durasi.
     assert!(events[4].contains(",0:00:03.00,Default"), "{ass}");
 }
@@ -140,8 +140,8 @@ fn zoom_in_memakai_skala_dan_alpha() {
 #[test]
 fn slide_up_memakai_move_dari_bawah_dan_fad() {
     let ass = render("slide-up");
-    // Dari y 1498+154=1652 naik ke 1498 dalam 500 ms, fade-in mengikuti.
-    assert!(ass.contains("\\move(540,1652,540,1498,0,500)"), "{ass}");
+    // Dari y 1114+154=1268 naik ke 1114 (58%) dalam 500 ms, fade-in mengikuti.
+    assert!(ass.contains("\\move(540,1268,540,1114,0,500)"), "{ass}");
     assert!(ass.contains("\\fad(500,180)"), "{ass}");
     assert_eq!(dialogues(&ass).len(), 1);
 }
@@ -229,7 +229,7 @@ fn input_tidak_valid_ditolak() {
 #[test]
 fn fade_memakai_fad_tanpa_gerakan() {
     let ass = render("fade");
-    assert!(ass.contains("\\pos(540,1498)\\fad(600,180)"), "{ass}");
+    assert!(ass.contains("\\pos(540,1114)\\fad(600,180)"), "{ass}");
     assert!(!ass.contains("\\move("), "{ass}");
     assert_eq!(dialogues(&ass).len(), 1);
 }
@@ -238,16 +238,16 @@ fn fade_memakai_fad_tanpa_gerakan() {
 fn geser_dari_kiri_dan_kanan_memakai_move_horizontal() {
     // Offset 45% lebar kanvas 1080 = 486 px dari tengah 540.
     let left = render("slide-left");
-    assert!(left.contains("\\move(54,1498,540,1498,0,500)"), "{left}");
+    assert!(left.contains("\\move(54,1114,540,1114,0,500)"), "{left}");
     let right = render("slide-right");
-    assert!(right.contains("\\move(1026,1498,540,1498,0,500)"), "{right}");
+    assert!(right.contains("\\move(1026,1114,540,1114,0,500)"), "{right}");
 }
 
 #[test]
 fn turun_dari_atas_memakai_move_vertikal_panjang() {
     let ass = render("drop-down");
-    // Offset 22% tinggi 1920 = 422 px di atas posisi akhir 1498.
-    assert!(ass.contains("\\move(540,1076,540,1498,0,550)"), "{ass}");
+    // Offset 22% tinggi 1920 = 422 px di atas posisi akhir 1114.
+    assert!(ass.contains("\\move(540,692,540,1114,0,550)"), "{ass}");
     assert_eq!(dialogues(&ass).len(), 1);
 }
 
@@ -316,7 +316,7 @@ fn linimasa_banyak_event_satu_dokumen() {
             options: TextAnimationOptions {
                 start_ms: 3000,
                 duration_ms: 3000,
-                y_percent: 78.0,
+                y_percent: 58.0, // posisi "bawah" zona aman
                 ..base
             },
         },

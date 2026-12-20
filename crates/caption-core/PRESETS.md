@@ -11,7 +11,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `fill`; emphasis_scale `null`
 - **Words per line**: 3
 - **Category**: `baris_bergaya`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Baris Kotak Hitam (id: `baris-kotak-hitam`)
 - **Font**: Poppins; file `Poppins-Bold.ttf`; size 64; bold `true`; italic `false`; uppercase `false`; letter_spacing 0
@@ -22,7 +22,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `none`; emphasis_scale `null`
 - **Words per line**: 3
 - **Category**: `baris_bergaya`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Baris Kotak Kuning (id: `baris-kotak-kuning`)
 - **Font**: Poppins; file `Poppins-Bold.ttf`; size 64; bold `true`; italic `false`; uppercase `false`; letter_spacing 0
@@ -33,7 +33,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `none`; emphasis_scale `null`
 - **Words per line**: 3
 - **Category**: `baris_bergaya`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Baris Neon Mint (id: `baris-neon-mint`)
 - **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 72; bold `false`; italic `false`; uppercase `true`; letter_spacing 2
@@ -44,7 +44,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `none`; emphasis_scale `null`
 - **Words per line**: 3
 - **Category**: `baris_bergaya`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Kata Anton Kuning (id: `kata-anton-kuning`)
 - **Font**: Anton; file `Anton-Regular.ttf`; size 98; bold `false`; italic `false`; uppercase `true`; letter_spacing 1
@@ -56,7 +56,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Animation**: `pop`
 - **Words per line**: 1
 - **Category**: `kata_per_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Kata Bangers (id: `kata-bangers`)
 - **Font**: Bangers; file `Bangers-Regular.ttf`; size 100; bold `false`; italic `false`; uppercase `true`; letter_spacing 1
@@ -67,7 +67,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `none`; emphasis_scale `null`
 - **Words per line**: 1
 - **Category**: `kata_per_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Kata Kotak Merah (id: `kata-kotak-merah`)
 - **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 88; bold `false`; italic `false`; uppercase `true`; letter_spacing 0
@@ -79,7 +79,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Animation**: `pop`
 - **Words per line**: 1
 - **Category**: `kata_per_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Kata Tebal Putih (id: `kata-tebal-putih`)
 - **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 96; bold `false`; italic `false`; uppercase `true`; letter_spacing 0
@@ -91,7 +91,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Animation**: `pop`
 - **Words per line**: 1
 - **Category**: `kata_per_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Tekan Besar (id: `tekan-besar`)
 - **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 76; bold `false`; italic `false`; uppercase `true`; letter_spacing 0
@@ -102,7 +102,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `scale_active`; emphasis_scale 118
 - **Words per line**: 2
 - **Category**: `penekanan_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Tekan Garis Bawah (id: `tekan-garis-bawah`)
 - **Font**: Anton; file `Anton-Regular.ttf`; size 92; bold `false`; italic `false`; uppercase `true`; letter_spacing 1
@@ -113,7 +113,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `underline_active`; emphasis_scale `null`
 - **Words per line**: 2
 - **Category**: `penekanan_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Tekan Ungu Kotak Gelap (id: `tekan-ungu-kotak-gelap`)
 - **Font**: Poppins; file `Poppins-Bold.ttf`; size 72; bold `true`; italic `false`; uppercase `false`; letter_spacing 0
@@ -124,7 +124,7 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `color_active`; emphasis_scale `null`
 - **Words per line**: 3
 - **Category**: `penekanan_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
 ## Tekan Warna Kuning (id: `tekan-warna-kuning`)
 - **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 78; bold `false`; italic `false`; uppercase `true`; letter_spacing 1
@@ -135,4 +135,4 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Emphasis**: `color_active`; emphasis_scale `null`
 - **Words per line**: 2
 - **Category**: `penekanan_kata`
-- **Layout**: alignment 2; margin_v 450; margin_lr 80
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)

@@ -411,9 +411,11 @@ fn kata_anton_kuning_style_and_pop_are_rendered() {
     assert_eq!(fields[16], "8");
     assert_eq!(fields[17], "7");
     assert_eq!(fields[18], "2");
-    assert_eq!(fields[19], "80");
-    assert_eq!(fields[20], "80");
-    assert_eq!(fields[21], "450");
+    // Zona aman afiliasi: margin_lr 160 (tepi kanan 85,2%, rel kanan 14%
+    // bebas), margin_v 700 (teks selesai 63,5%, di atas garis 65%).
+    assert_eq!(fields[19], "160");
+    assert_eq!(fields[20], "160");
+    assert_eq!(fields[21], "700");
 
     let expected_pop = r"{\fscx85\fscy85\t(0,90,\fscx108\fscy108)\t(90,160,\fscx100\fscy100)}";
     let events = dialogue_lines(&ass);

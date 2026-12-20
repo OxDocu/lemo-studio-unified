@@ -7,5 +7,5 @@
   "outline": 7, "shadow": 4, "blur": 0,
   "box": null, "glow": null,
   "emphasis": "color_active", "emphasis_scale": null,
-  "words_per_line": 2, "alignment": 2, "margin_v": 450, "margin_lr": 80
+  "words_per_line": 2, "alignment": 2, "margin_v": 700, "margin_lr": 160
 }

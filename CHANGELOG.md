@@ -45,6 +45,14 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   sebagai preset visual, di atas fondasi Lemo Studio.
 
 ### Diperbaiki
+- Zona aman afiliasi diterapkan ke semua jalur teks (bukan cuma
+  storyboard): posisi "Bawah (aman)" Animasi Produk + bawaan animasi
+  teks Caption pindah dari Y 78% ke 58% (teks selesai di atas garis
+  65%, 35% terbawah kosong untuk kartu produk Shopee/TikTok), panduan
+  zona samar di pratinjau Animasi Produk, lebar teks pratinjau dibatasi
+  agar tidak menembus rel tombol kanan 14%, dan 12 preset caption
+  kata-per-kata marginnya disesuaikan (margin_v 450→700, margin_lr
+  80→160) supaya caption tidak ketutup kartu produk.
 - Versi plugin dialog Tauri disinkronkan (Rust 2.8.4 = frontend 2.8.4).
 - Sidecar Audio/Clipper ikut bundle installer, error audio rapi,
   pencarian Python di Windows diperbaiki.

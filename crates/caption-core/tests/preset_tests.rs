@@ -151,8 +151,11 @@ fn kata_anton_kuning_keeps_customized_style_values() {
     assert_eq!(preset.emphasis_scale, None);
     assert_eq!(preset.words_per_line, 1);
     assert_eq!(preset.alignment, 2);
-    assert_eq!(preset.margin_v, 450);
-    assert_eq!(preset.margin_lr, 80);
+    // Zona aman afiliasi: margin_v 700/1920 = teks selesai di 63,5%
+    // (di atas garis 65%); margin_lr 160/1080 = tepi kanan 85,2%
+    // (di kiri rel tombol kanan 14%).
+    assert_eq!(preset.margin_v, 700);
+    assert_eq!(preset.margin_lr, 160);
     assert_eq!(preset.box_, None);
     assert_eq!(preset.glow, None);
 }

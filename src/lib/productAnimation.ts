@@ -47,7 +47,7 @@ export type TextPosition = 'atas' | 'tengah' | 'bawah'
 export const TEXT_POSITION_OPTIONS: { value: TextPosition; label: string }[] = [
   { value: 'atas', label: 'Atas' },
   { value: 'tengah', label: 'Tengah' },
-  { value: 'bawah', label: 'Bawah' },
+  { value: 'bawah', label: 'Bawah (aman)' },
 ]
 
 /**
