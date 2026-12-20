@@ -6,7 +6,8 @@
 //! default build needs no cmake/clang/whisper.cpp toolchain.
 
 use caption_core::{
-    builtin_presets, find_preset, group_words, parse_ffprobe_json, render_ass_with_preset,
+    builtin_presets, find_preset, find_text_animation_preset, group_words, parse_ffprobe_json,
+    plain_caption_preset, render_ass_with_preset,
     render_text_animation_ass as render_text_animation, setup_work_dir, text_animation_presets,
     CaptionAlignment, CaptionPosition, PresetOptions, TextAnimationOptions, TextAnimationPreset,
     VideoGeometry, Word, WorkDirGuard,
@@ -43,13 +44,57 @@ fn preset_summaries() -> Result<Vec<CaptionPresetSummary>, String> {
         .collect())
 }
 
+/// Saklar model caption / animasi teks dari UI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptionSwitches {
+    pub use_model: bool,
+    /// Id animasi teks bila saklar animasi menyala.
+    pub animation_id: Option<String>,
+}
+
+impl Default for CaptionSwitches {
+    fn default() -> Self {
+        Self {
+            use_model: true,
+            animation_id: None,
+        }
+    }
+}
+
+impl CaptionSwitches {
+    fn from_input(use_model: bool, use_animation: bool, animation_id: &str) -> Result<Self, String> {
+        let animation_id = if use_animation {
+            let id = animation_id.trim();
+            if find_text_animation_preset(id).is_none() {
+                return Err(format!(
+                    "Animasi teks \"{id}\" tidak dikenal. Pilih animasi dari galeri dulu."
+                ));
+            }
+            Some(id.to_string())
+        } else {
+            None
+        };
+        Ok(Self {
+            use_model,
+            animation_id,
+        })
+    }
+}
+
 fn render_ass_from_words_json(
     words_json: &str,
     preset_id: &str,
     width: u32,
     height: u32,
 ) -> Result<String, String> {
-    render_ass_placed_from_words_json(words_json, preset_id, width, height, None)
+    render_ass_placed_from_words_json(
+        words_json,
+        preset_id,
+        width,
+        height,
+        None,
+        &CaptionSwitches::default(),
+    )
 }
 
 /// Seperti `render_ass_from_words_json`, tetapi menghormati posisi bebas
@@ -60,6 +105,7 @@ fn render_ass_placed_from_words_json(
     width: u32,
     height: u32,
     position: Option<CaptionPosition>,
+    switches: &CaptionSwitches,
 ) -> Result<String, String> {
     if width == 0 || height == 0 {
         return Err("Lebar dan tinggi video harus lebih dari nol.".to_string());
@@ -82,14 +128,28 @@ fn render_ass_placed_from_words_json(
             word.text, word.start_ms, word.end_ms
         ));
     }
-    let preset = find_preset(preset_id)?;
-    let groups = group_words(&words, preset.words_per_line_enum()?);
+    // Model mati: preset terpilih tidak wajib ada, gaya polos yang dipakai.
+    let preset = if switches.use_model {
+        find_preset(preset_id)?
+    } else if preset_id.trim().is_empty() {
+        plain_caption_preset()
+    } else {
+        find_preset(preset_id)?
+    };
+    let effective_words_per_line = if switches.use_model {
+        preset.words_per_line_enum()?
+    } else {
+        plain_caption_preset().words_per_line_enum()?
+    };
+    let groups = group_words(&words, effective_words_per_line);
     Ok(render_ass_with_preset(
         &groups,
         &preset,
         VideoGeometry { width, height },
         &PresetOptions {
             caption_position: position,
+            use_model: switches.use_model,
+            text_animation: switches.animation_id.clone(),
             ..PresetOptions::default()
         },
     ))
@@ -221,6 +281,19 @@ pub struct CaptionRenderRequest {
     /// Skala ukuran font caption persen (50..=250).
     #[serde(default = "default_caption_scale_percent")]
     pub scale_percent: f64,
+    /// Saklar model caption; false = gaya polos.
+    #[serde(default = "default_true")]
+    pub use_model: bool,
+    /// Saklar animasi teks; true = animasi ikut terbakar ke MP4.
+    #[serde(default)]
+    pub use_animation: bool,
+    /// Id animasi teks terpilih (wajib dikenal bila use_animation).
+    #[serde(default)]
+    pub animation_id: String,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_caption_x_percent() -> f64 {
@@ -427,6 +500,7 @@ fn validate_caption_render_request(request: &CaptionRenderRequest) -> Result<(),
         &request.align,
         request.scale_percent,
     )?;
+    CaptionSwitches::from_input(request.use_model, request.use_animation, &request.animation_id)?;
     Ok(())
 }
 
@@ -604,12 +678,18 @@ pub fn render_caption_video_inner(
     let ffmpeg = find_tool("LEMO_FFMPEG", "ffmpeg", "FFmpeg")?;
     let ffprobe = find_tool("LEMO_FFPROBE", "ffprobe", "ffprobe")?;
     let probe = probe_with_ffprobe(&ffprobe, request.input_path.trim())?;
+    let switches = CaptionSwitches::from_input(
+        request.use_model,
+        request.use_animation,
+        &request.animation_id,
+    )?;
     let ass = render_ass_placed_from_words_json(
         &request.words_json,
         &request.preset_id,
         probe.width,
         probe.height,
         Some(position),
+        &switches,
     )?;
 
     let work_dir = WorkDirGuard::new("lemo-caption")?;
@@ -733,9 +813,20 @@ pub fn render_caption_ass_placed(
     y_percent: f64,
     align: String,
     scale_percent: f64,
+    use_model: bool,
+    use_animation: bool,
+    animation_id: String,
 ) -> Result<String, String> {
     let position = caption_position_from_input(x_percent, y_percent, &align, scale_percent)?;
-    render_ass_placed_from_words_json(&words_json, &preset_id, width, height, Some(position))
+    let switches = CaptionSwitches::from_input(use_model, use_animation, &animation_id)?;
+    render_ass_placed_from_words_json(
+        &words_json,
+        &preset_id,
+        width,
+        height,
+        Some(position),
+        &switches,
+    )
 }
 
 /// Render video hasil caption burn-in. Progress dikirim lewat event
@@ -851,6 +942,7 @@ mod tests {
             1080,
             1920,
             Some(position),
+            &super::CaptionSwitches::default(),
         )
         .expect("render placed succeeds");
         assert!(ass.contains("{\\an4\\pos(270,1344)}"), "{ass}");
@@ -859,6 +951,27 @@ mod tests {
             .find(|line| line.starts_with("Style: Default,"))
             .expect("style line");
         assert_eq!(style.split(',').nth(2), Some("144"), "{style}");
+    }
+
+    #[test]
+    fn saklar_kombinasi_render_ass() {
+        let position = caption_position_from_input(45.0, 58.0, "tengah", 100.0).unwrap();
+        // Keduanya: kotak merah + mesin tik per kata.
+        let switches = super::CaptionSwitches::from_input(true, true, "typewriter").unwrap();
+        let ass = render_ass_placed_from_words_json(
+            WORDS_JSON, "kata-kotak-merah", 1080, 1920, Some(position), &switches,
+        ).unwrap();
+        assert!(ass.contains("S|"), "{ass}");
+        assert!(ass.contains("SEPATU"), "{ass}");
+        // Animasi saja: gaya polos, preset boleh kosong.
+        let switches = super::CaptionSwitches::from_input(false, true, "pop").unwrap();
+        let ass = render_ass_placed_from_words_json(
+            WORDS_JSON, "", 1080, 1920, Some(position), &switches,
+        ).unwrap();
+        assert!(ass.contains("sepatu kotor langsung"), "{ass}");
+        // Animasi tidak dikenal ditolak; saklar mati tidak peduli id.
+        assert!(super::CaptionSwitches::from_input(true, true, "tidak-ada").is_err());
+        assert!(super::CaptionSwitches::from_input(true, false, "tidak-ada").is_ok());
     }
 
     #[test]
@@ -902,6 +1015,9 @@ mod tests {
             y_percent: 70.0,
             align: "kiri".to_string(),
             scale_percent: 150.0,
+            use_model: true,
+            use_animation: false,
+            animation_id: String::new(),
         }
     }
 

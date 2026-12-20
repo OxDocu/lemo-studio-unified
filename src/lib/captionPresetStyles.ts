@@ -128,6 +128,14 @@ export const CAPTION_PRESET_STYLES: Record<string, CaptionPresetStyle> = {
   },
 }
 
+// Gaya polos saat saklar model mati (plain_caption_preset di caption-core).
+CAPTION_PRESET_STYLES['polos'] = {
+  fontFamily: POPPINS_XB, fontWeight: 800, uppercase: false, letterSpacing: 0,
+  sizeScale: 0.75, textColor: '#FFFFFF', highlightColor: '#FFD400',
+  outlineColor: '#000000', outlineWidth: 1.5, shadowOffset: 1,
+  boxColor: null, glowColor: null, emphasis: 'none', emphasisScale: 1, pop: false,
+}
+
 const FALLBACK_STYLE: CaptionPresetStyle = {
   fontFamily: POPPINS, fontWeight: 700, uppercase: false, letterSpacing: 0,
   sizeScale: 0.8, textColor: '#FFFFFF', highlightColor: '#FFE14D',

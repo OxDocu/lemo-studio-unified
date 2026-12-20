@@ -81,6 +81,12 @@ export interface RenderCaptionVideoRequest extends CaptionPlacement {
   outputPath: string
   wordsJson: string
   presetId: string
+  /** Saklar model caption; false = gaya polos. */
+  useModel: boolean
+  /** Saklar animasi teks; true = animasi ikut terbakar ke MP4. */
+  useAnimation: boolean
+  /** Id animasi teks terpilih dari galeri. */
+  animationId: string
 }
 
 export interface RenderCaptionVideoResult {
@@ -106,6 +112,9 @@ export function renderCaptionAssPlaced(options: {
   presetId: string
   width: number
   height: number
+  useModel: boolean
+  useAnimation: boolean
+  animationId: string
 } & CaptionPlacement): Promise<string> {
   return invoke<string>('render_caption_ass_placed', { ...options })
 }

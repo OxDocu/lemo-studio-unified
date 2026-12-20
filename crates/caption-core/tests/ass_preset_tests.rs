@@ -703,3 +703,101 @@ fn golden_preset_tekan_warna_kuning() {
         "Dialogue: 1,0:00:01.00,0:00:01.50,Default,,0,0,0,,{\\c&H004DE1FF&}SATU DUA"
     );
 }
+
+
+// --- Saklar model caption / animasi teks (kombinasi render) ---
+
+fn saklar_options(use_model: bool, animation: Option<&str>) -> PresetOptions {
+    PresetOptions {
+        caption_position: Some(CaptionPosition {
+            x_percent: 45.0,
+            y_percent: 58.0,
+            alignment: CaptionAlignment::Tengah,
+            scale_percent: 100.0,
+        }),
+        use_model,
+        text_animation: animation.map(str::to_string),
+        ..PresetOptions::default()
+    }
+}
+
+#[test]
+fn saklar_keduanya_model_kotak_merah_mesin_tik_per_kata() {
+    // Pilihan user: Kata Kotak Merah (1 kata/baris) + Mesin Tik.
+    let preset = find_preset("kata-kotak-merah").unwrap();
+    let ass = render_ass_with_preset(
+        &words_3(),
+        &preset,
+        portrait(),
+        &saklar_options(true, Some("typewriter")),
+    );
+    // Gaya model tetap: kotak merah BorderStyle 3 + huruf besar.
+    assert!(ass.contains(",3,"), "kotak model harus tetap: {ass}");
+    assert!(ass.contains("SATU"), "{ass}");
+    // Mesin tik per kata: langkah ketik berkursor sebelum kata utuh.
+    assert!(ass.contains("S|"), "langkah ketik pertama: {ass}");
+    assert!(ass.contains("SAT|"), "{ass}");
+    // Posisi manual dihormati: x 45% dari 1080 = 486, y 58% dari 1920 = 1114.
+    assert!(ass.contains("\\pos(486,1114)"), "{ass}");
+    assert!(validate_ass(&ass).is_valid(), "{:?}\n{ass}", validate_ass(&ass).errors);
+}
+
+#[test]
+fn saklar_model_saja_tanpa_animasi_teks() {
+    let preset = find_preset("kata-kotak-merah").unwrap();
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(true, None));
+    assert!(ass.contains(",3,"), "{ass}");
+    assert!(!ass.contains("S|"), "tanpa langkah ketik: {ass}");
+}
+
+#[test]
+fn saklar_animasi_saja_gaya_polos() {
+    let preset = find_preset("kata-kotak-merah").unwrap();
+    let ass = render_ass_with_preset(
+        &words_3(),
+        &preset,
+        portrait(),
+        &saklar_options(false, Some("typewriter")),
+    );
+    // Polos: tanpa kotak (BorderStyle 1), tidak huruf besar paksa,
+    // 3 kata satu grup diketik sebagai kalimat.
+    assert!(!ass.contains(",3,22,"), "kotak merah tidak boleh ikut: {ass}");
+    assert!(ass.contains("satu dua tiga"), "{ass}");
+    assert!(ass.contains("satu d|") || ass.contains("satu du|"), "{ass}");
+    assert!(validate_ass(&ass).is_valid(), "{:?}\n{ass}", validate_ass(&ass).errors);
+}
+
+#[test]
+fn saklar_polos_tanpa_model_tanpa_animasi() {
+    let preset = find_preset("kata-kotak-merah").unwrap();
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(false, None));
+    assert!(ass.contains("satu dua tiga"), "{ass}");
+    assert!(!ass.contains("\\t("), "tanpa animasi: {ass}");
+    assert!(ass.contains("\\pos(486,1114)"), "{ass}");
+}
+
+#[test]
+fn saklar_semua_animasi_terwakili_ass() {
+    let preset = find_preset("tekan-warna-kuning").unwrap();
+    for id in [
+        "pop", "bounce", "typewriter", "zoom-in", "slide-up", "highlight-kata", "fade",
+        "slide-left", "slide-right", "drop-down", "wiggle", "pulse", "word-by-word",
+        "kinetik", "underline-grow",
+    ] {
+        let ass = render_ass_with_preset(
+            &words_3(),
+            &preset,
+            portrait(),
+            &saklar_options(true, Some(id)),
+        );
+        assert!(ass.contains("Dialogue:"), "{id}: {ass}");
+        assert!(validate_ass(&ass).is_valid(), "{id} ASS tidak valid: {:?}\n{ass}", validate_ass(&ass).errors);
+    }
+    // Penanda khas beberapa animasi.
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(true, Some("slide-up")));
+    assert!(ass.contains("\\move("), "{ass}");
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(true, Some("highlight-kata")));
+    assert!(ass.contains("\\kf"), "{ass}");
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(true, Some("underline-grow")));
+    assert!(ass.contains("\\clip("), "{ass}");
+}

@@ -40,3 +40,31 @@ Bukti: build lulus, oxlint 2 file berubah 0; screenshot mock Tauri
 panel langkah 3 setinggi 701px (< viewport 900), baris posisi 55px
 tanpa overflow horizontal; dua frame 0,9 dtk berselang md5 berbeda
 (animasi benar-benar jalan).
+
+Saklar model/animasi (visualisasi 49-saklar-kecil disetujui user):
+saklar kecil 34x19 sebaris judul MODEL CAPTION dan ANIMASI TEKS,
+ringkasan kombinasi satu baris, galeri terkait meredup + nonaktif saat
+saklar mati, pratinjau frame mengikuti kombinasi (termasuk teks
+bertahap mesin tik/per kata/kinetik/sorot mengikuti progres segmen
+atau siklus contoh). Render MP4 + ekspor .ass mengikuti kombinasi:
+model saja, animasi saja (gaya polos plain_caption_preset: Poppins
+ExtraBold putih outline hitam 3 kata/baris), keduanya (animasi teks
+dibakar per grup caption di atas gaya model; preset kata-per-kata +
+Mesin Tik = diketik per kata mengikuti timing kata, kotak model ikut
+memanjang), polos. Animasi gerak diterapkan pada kemunculan grup;
+animasi bertahap (mesin tik, muncul per kata, kinetik, sorot kata)
+dirender per grup utuh sehingga penekanan kata aktif model tidak ikut
+pada animasi itu (sorot kata memakai warna highlight model sebagai
+warna karaoke). Glow model ikut bergerak untuk animasi gerak, tidak
+ikut pada animasi bertahap selain mesin tik/per kata. Lebar garis
+bawah tumbuh perkiraan karakter, bukan pengukuran libass.
+
+Bukti: caption-core 142 tes (5 tes saklar baru: keduanya kotak merah
++ mesin tik per kata posisi X45/Y58, model saja, animasi saja polos,
+polos, 15 animasi ASS valid); burn-in nyata dummy 540x960 posisi user
+X45,3/Y62,2/skala67: keduanya frame PEG| -> PEGANGI| kotak merah di
+atas garis 65%, animasi saja polos+Pop, polos; semua ffprobe
+540x960 3,0 dtk audio masuk. Build frontend lulus; screenshot mock
+Tauri 1400x900 saklar terukur 34x19, klik saklar model mati terbukti
+galeri disabled + kombinasi aktif berubah Animasi saja, tanpa overflow
+horizontal.

@@ -440,3 +440,13 @@
     animation: none;
   }
 }
+
+/* Saklar animasi mati: galeri meredup, chip tidak bisa diklik. */
+.ta-panel-mini .ta-head .caption-mini-switch-wrap { margin-left: auto; }
+.ta-panel-disabled .ta-gallery,
+.ta-panel-disabled .ta-stage-caption,
+.ta-panel-disabled .ta-controls-details {
+  opacity: 0.38;
+  filter: saturate(0.55);
+}
+.ta-panel-disabled .ta-card { cursor: not-allowed; }

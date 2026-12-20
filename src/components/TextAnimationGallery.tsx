@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import { Check, Copy, Download, Sparkles, TriangleAlert } from 'lucide-react'
 import {
   listTextAnimationPresets,
@@ -138,9 +138,29 @@ function AnimatedText({ presetId, text, tick, animate, yPercent, large, phase = 
   )
 }
 
-export function TextAnimationGallery() {
+export interface TextAnimationGalleryProps {
+  /** Id animasi terpilih (controlled); kosong = state internal. */
+  selectedId?: string
+  onSelect?: (presetId: string) => void
+  /** Saklar animasi mati: galeri meredup dan tidak bisa diklik. */
+  disabled?: boolean
+  /** Konten kanan judul, mis. saklar kecil Pakai. */
+  headerRight?: ReactNode
+}
+
+export function TextAnimationGallery({
+  selectedId,
+  onSelect,
+  disabled = false,
+  headerRight,
+}: TextAnimationGalleryProps = {}) {
   const [presets, setPresets] = useState<TextAnimationPreset[]>(FALLBACK_PRESETS)
-  const [presetId, setPresetId] = useState(FALLBACK_PRESETS[0].id)
+  const [internalPresetId, setInternalPresetId] = useState(FALLBACK_PRESETS[0].id)
+  const presetId = selectedId ?? internalPresetId
+  const setPresetId = (id: string) => {
+    setInternalPresetId(id)
+    onSelect?.(id)
+  }
   const [text, setText] = useState(DEFAULT_TEXT)
   const [startSec, setStartSec] = useState(0)
   const [durationSec, setDurationSec] = useState(3)
@@ -162,7 +182,7 @@ export function TextAnimationGallery() {
       .then((loaded) => {
         if (loaded.length > 0) {
           setPresets(loaded)
-          setPresetId((current) =>
+          setInternalPresetId((current) =>
             loaded.some((preset) => preset.id === current) ? current : loaded[0].id,
           )
         }
@@ -232,13 +252,14 @@ export function TextAnimationGallery() {
   }
 
   return (
-    <section className="ta-panel ta-panel-mini">
+    <section className={`ta-panel ta-panel-mini${disabled ? ' ta-panel-disabled' : ''}`}>
       <div className="ta-head">
-        <h2>Animasi Teks — demo bergerak di tiap chip</h2>
+        <h2>Animasi Teks</h2>
         <p>
-          Tiap chip memutar contoh gerakannya sendiri. Klik untuk memilih; pengaturan
-          render .ass ada di bawah galeri.
+          Terpilih: <strong>{selectedPreset?.name ?? presetId}</strong> · demo bergerak di
+          tiap chip{disabled ? ' · saklar mati, animasi tidak ikut render' : ''}
         </p>
+        {headerRight}
       </div>
 
       {error && (
@@ -255,6 +276,7 @@ export function TextAnimationGallery() {
               key={preset.id}
               type="button"
               className={`ta-card${selected ? ' ta-card-selected' : ''}`}
+              disabled={disabled}
               onClick={() => setPresetId(preset.id)}
               aria-pressed={selected}
               title={preset.description}
@@ -288,7 +310,7 @@ export function TextAnimationGallery() {
         {selectedPreset ? ` · ${selectedPreset.description}` : ''}
       </p>
 
-      <details className="ta-controls-details">
+      <details className="ta-controls-details" aria-disabled={disabled}>
         <summary>Pengaturan render .ass — teks, waktu, kanvas</summary>
       <div className="ta-controls">
 
@@ -408,10 +430,9 @@ export function TextAnimationGallery() {
         )}
 
         <p className="ta-note">
-          Catatan: pratinjau di atas pendekatan CSS agar mirip hasil render; yang sebenarnya
-          adalah file .ass hasil render (tag animasi ASS standar), yang dibakar ke video
-          misalnya lewat FFmpeg/libass. Animasi ini belum otomatis menempel ke video di
-          dalam aplikasi.
+          Catatan: pratinjau di atas pendekatan CSS agar mirip hasil render. Bila saklar
+          Animasi Teks menyala, animasi terpilih ikut terbakar ke MP4 caption; pengaturan
+          di sini hanya untuk ekspor .ass animasi mandiri.
         </p>
       </div>
       </details>

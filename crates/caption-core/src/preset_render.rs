@@ -5,7 +5,9 @@
 //! Semua ukuran preset dalam piksel acuan sisi pendek 1080.
 
 use crate::model::{Group, WordsPerLine};
-use crate::preset::{Animation, Emphasis, StylePreset};
+use crate::preset::{
+    Animation, Emphasis, PresetBox, PresetCategory, PresetColors, PresetFont, StylePreset,
+};
 
 const POP_START_SCALE: u32 = 85;
 const POP_OVERSHOOT_SCALE: u32 = 108;
@@ -127,12 +129,68 @@ impl VideoGeometry {
 }
 
 /// Opsi tambahan untuk render preset.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone)]
 pub struct PresetOptions {
     /// Override `words_per_line` dari preset (None = pakai preset).
     pub words_per_line: Option<WordsPerLine>,
     /// Posisi anchor tengah caption; None mempertahankan alignment dan margin preset.
     pub caption_position: Option<CaptionPosition>,
+    /// Saklar model caption: false = gaya polos (lihat
+    /// [`plain_caption_preset`]), preset terpilih diabaikan gayanya.
+    pub use_model: bool,
+    /// Saklar animasi teks: id preset animasi (lihat
+    /// `text_animation::text_animation_presets`) yang dibakar ke tiap
+    /// grup caption; None = tanpa animasi teks.
+    pub text_animation: Option<String>,
+}
+
+impl Default for PresetOptions {
+    fn default() -> Self {
+        Self {
+            words_per_line: None,
+            caption_position: None,
+            use_model: true,
+            text_animation: None,
+        }
+    }
+}
+
+/// Gaya polos saat saklar model caption mati: Poppins ExtraBold putih
+/// outline hitam tipis, tanpa kotak/glow/penekanan, 3 kata per baris.
+/// Font-nya termasuk yang dibundel untuk burn-in.
+pub fn plain_caption_preset() -> StylePreset {
+    StylePreset {
+        id: "polos".into(),
+        name: "Polos".into(),
+        category: PresetCategory::BarisBergaya,
+        font: PresetFont {
+            family: "Poppins ExtraBold".into(),
+            file: "Poppins-ExtraBold.ttf".into(),
+            size: 72,
+            bold: false,
+            italic: false,
+            uppercase: false,
+            letter_spacing: 0,
+        },
+        colors: PresetColors {
+            text: "#FFFFFF".into(),
+            highlight: "#FFD400".into(),
+            outline: "#000000".into(),
+            shadow: "#000000A0".into(),
+        },
+        outline: 6,
+        shadow: 2,
+        blur: 0,
+        box_: None::<PresetBox>,
+        glow: None,
+        emphasis: Emphasis::None,
+        emphasis_scale: None,
+        animation: Animation::None,
+        words_per_line: 3,
+        alignment: 2,
+        margin_v: 700,
+        margin_lr: 160,
+    }
 }
 
 /// Karakter teks yang harus di-escape di ASS.
@@ -235,6 +293,7 @@ fn build_style_line(
     preset: &StylePreset,
     geom: &VideoGeometry,
     font_scale_percent: f64,
+    text_animation: Option<&str>,
 ) -> String {
     let scale = geom.scale();
     let font_size =
@@ -248,8 +307,19 @@ fn build_style_line(
         (f64::from(geom.height) * 0.08).round() as u32
     };
     let margin_lr = (f64::from(preset.margin_lr) * scale).round() as u32;
-    let primary = ass_color_from_hex(&preset.colors.text).unwrap_or("&H00FFFFFF&".into());
-    let secondary = primary.clone();
+    // Sorot Kata (karaoke \kf) mengisi dari SecondaryColour ke
+    // PrimaryColour: kata tersorot = warna highlight model, belum
+    // tersorot = warna teks model.
+    let (primary, secondary) = if text_animation == Some("highlight-kata") {
+        (
+            ass_color_from_hex(&preset.colors.highlight).unwrap_or("&H0000D4FF&".into()),
+            ass_color_from_hex(&preset.colors.text).unwrap_or("&H00FFFFFF&".into()),
+        )
+    } else {
+        let primary = ass_color_from_hex(&preset.colors.text).unwrap_or("&H00FFFFFF&".into());
+        let secondary = primary.clone();
+        (primary, secondary)
+    };
     let (border_style, outline_color, outline_thickness) = if let Some(b) = &preset.box_ {
         let c = ass_color_from_hex(&b.color).unwrap_or("&H00000000&".into());
         (3u32, c, (f64::from(b.padding) * scale).round() as u32)
@@ -288,18 +358,28 @@ fn box_vertical_padding_override(preset: &StylePreset, geom: &VideoGeometry) -> 
         .unwrap_or_default()
 }
 
-struct AssEventOverrides<'a> {
-    position: &'a str,
-    box_vertical_padding: &'a str,
-}
-
 /// Render ASS lengkap berdasarkan preset.
+///
+/// Saklar di [`PresetOptions`]: `use_model=false` memakai gaya polos,
+/// `text_animation=Some(id)` membakar animasi teks ke tiap grup caption
+/// (gaya model tetap dipakai). Animasi yang mengubah teks bertahap
+/// (mesin tik, muncul per kata, kinetik, sorot kata) dirender per grup
+/// utuh sehingga penekanan kata aktif model tidak ikut pada animasi itu;
+/// animasi gerak lain diterapkan pada kemunculan grup.
 pub fn render_ass_with_preset(
     groups: &[Group],
     preset: &StylePreset,
     geometry: VideoGeometry,
     options: &PresetOptions,
 ) -> String {
+    let plain;
+    let preset = if options.use_model {
+        preset
+    } else {
+        plain = plain_caption_preset();
+        &plain
+    };
+    let animation = options.text_animation.as_deref();
     let per_line = options.words_per_line.or(preset.words_per_line_enum().ok());
 
     let regrouped: Vec<Group> = match per_line {
@@ -330,47 +410,58 @@ pub fn render_ass_with_preset(
         .caption_position
         .map(|position| position.effective_scale_percent())
         .unwrap_or(100.0);
-    out.push_str(&build_style_line(preset, &geometry, font_scale_percent));
+    out.push_str(&build_style_line(
+        preset,
+        &geometry,
+        font_scale_percent,
+        animation,
+    ));
     out.push('\n');
     out.push_str("\n[Events]\n");
     out.push_str(
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
     );
 
-    let glow_layer = preset.glow.is_some();
-    let position_override = options
-        .caption_position
-        .map(|position| position.ass_override(&geometry))
-        .unwrap_or_default();
+    let anchor = caption_anchor(preset, &geometry, options, font_scale_percent);
     let box_vertical_padding = box_vertical_padding_override(preset, &geometry);
-    let event_overrides = AssEventOverrides {
-        position: &position_override,
+    let ctx = CaptionAnimCtx {
+        preset,
+        geometry: &geometry,
+        anchor,
+        font_scale_percent,
         box_vertical_padding: &box_vertical_padding,
+        static_prefix: options
+            .caption_position
+            .map(|position| position.ass_override(&geometry))
+            .unwrap_or_default(),
     };
 
     for group in &regrouped {
         if group.words.is_empty() {
             continue;
         }
+        // Animasi teks bertahap: satu grup utuh, teks berubah per langkah.
+        if let Some(id) = animation {
+            if matches!(id, "typewriter" | "word-by-word" | "kinetik" | "highlight-kata") {
+                render_group_text_animation(&mut out, id, group, &ctx);
+                continue;
+            }
+        }
         match preset.emphasis {
             Emphasis::None | Emphasis::Fill => {
-                if glow_layer {
-                    render_glow_events(&mut out, preset, group, &geometry, &event_overrides);
-                }
                 let text = match preset.emphasis {
                     Emphasis::Fill => build_fill_text(preset, group, &geometry),
                     _ => build_group_text(preset, group, None),
                 };
-                let pop = pop_tags(preset, group, group.start_ms(), group.end_ms());
-                out.push_str(&format!(
-                    "Dialogue: 1,{},{},Default,,0,0,0,,{}{}{}{}\n",
-                    timestamp(group.start_ms()),
-                    timestamp(group.end_ms()),
-                    pop,
-                    position_override,
-                    box_vertical_padding,
-                    text
-                ));
+                render_caption_event(
+                    &mut out,
+                    group,
+                    group.start_ms(),
+                    group.end_ms(),
+                    &text,
+                    animation,
+                    &ctx,
+                );
             }
             Emphasis::ColorActive | Emphasis::UnderlineActive | Emphasis::ScaleActive => {
                 for (i, _) in group.words.iter().enumerate() {
@@ -380,33 +471,415 @@ pub fn render_ass_with_preset(
                     } else {
                         group.words.last().unwrap().end_ms
                     };
-                    if glow_layer {
-                        render_glow_single(
-                            &mut out,
-                            preset,
-                            group,
-                            start,
-                            end,
-                            &geometry,
-                            &event_overrides,
-                        );
-                    }
-                    let pop = pop_tags(preset, group, start, end);
                     let text = build_group_text(preset, group, Some(i));
-                    out.push_str(&format!(
-                        "Dialogue: 1,{},{},Default,,0,0,0,,{}{}{}{}\n",
-                        timestamp(start),
-                        timestamp(end),
-                        pop,
-                        position_override,
-                        box_vertical_padding,
-                        text
-                    ));
+                    // Animasi gerak hanya pada kemunculan grup (kata
+                    // pertama); kata berikutnya diam di posisi akhir.
+                    let event_animation = if i == 0 { animation } else { None };
+                    render_caption_event(&mut out, group, start, end, &text, event_animation, &ctx);
                 }
             }
         }
     }
     out
+}
+
+/// Titik jangkar caption (piksel PlayRes + alignment ASS) untuk animasi.
+/// Dengan posisi bebas mengikuti pilihan pengguna persis; tanpa posisi
+/// bebas, tengah horizontal dan tengah vertikal teks di atas margin preset.
+fn caption_anchor(
+    preset: &StylePreset,
+    geometry: &VideoGeometry,
+    options: &PresetOptions,
+    font_scale_percent: f64,
+) -> (i64, i64, u8) {
+    if let Some(position) = options.caption_position {
+        let x = (position.x_percent * f64::from(geometry.width) / 100.0).round() as i64;
+        let y = (position.y_percent * f64::from(geometry.height) / 100.0).round() as i64;
+        return (x, y, position.alignment.ass_value());
+    }
+    let font_size = f64::from(preset.font.size) * geometry.scale() * font_scale_percent / 100.0;
+    let margin_v = if geometry.is_portrait() {
+        f64::from(preset.margin_v) * geometry.scale()
+    } else {
+        f64::from(geometry.height) * 0.08
+    };
+    let x = i64::from(geometry.width) / 2;
+    let y = (f64::from(geometry.height) - margin_v - font_size / 2.0).round() as i64;
+    (x, y, 5)
+}
+
+struct CaptionAnimCtx<'a> {
+    preset: &'a StylePreset,
+    geometry: &'a VideoGeometry,
+    anchor: (i64, i64, u8),
+    font_scale_percent: f64,
+    box_vertical_padding: &'a str,
+    /// Prefix posisi statis (kosong bila memakai margin preset).
+    static_prefix: String,
+}
+
+impl CaptionAnimCtx<'_> {
+    fn font_size_px(&self) -> f64 {
+        f64::from(self.preset.font.size) * self.geometry.scale() * self.font_scale_percent
+            / 100.0
+    }
+
+    fn dialogue(&self, out: &mut String, layer: u32, start: u32, end: u32, body: &str) {
+        if end <= start {
+            return;
+        }
+        out.push_str(&format!(
+            "Dialogue: {layer},{},{},Default,,0,0,0,,{body}\n",
+            timestamp(start),
+            timestamp(end)
+        ));
+    }
+
+    /// Layer glow model (bila ada) dengan prefix yang sama agar ikut bergerak.
+    fn glow(&self, out: &mut String, start: u32, end: u32, prefix: &str, group: &Group) {
+        let Some(g) = &self.preset.glow else { return };
+        let c = ass_color_from_hex(&g.color).unwrap_or("&H00000000&".into());
+        let r = (f64::from(g.radius) * self.geometry.scale()).round() as u32;
+        let text = build_group_text(self.preset, group, None);
+        let body = format!(
+            "{prefix}{{\\bord{r}\\blur{r}\\c{c}\\3c{c}}}{}{text}",
+            self.box_vertical_padding
+        );
+        self.dialogue(out, 0, start, end, &body);
+    }
+}
+
+/// Satu event caption (satu grup / satu kata aktif) dengan animasi gerak
+/// opsional. Tanpa animasi perilakunya sama seperti sebelumnya, termasuk
+/// pop bawaan preset kata-per-kata.
+fn render_caption_event(
+    out: &mut String,
+    group: &Group,
+    start: u32,
+    end: u32,
+    text: &str,
+    animation: Option<&str>,
+    ctx: &CaptionAnimCtx,
+) {
+    let duration = end.saturating_sub(start);
+    let Some(id) = animation else {
+        let pop = pop_tags(ctx.preset, group, start, end);
+        let prefix = format!("{pop}{}", ctx.static_prefix);
+        ctx.glow(out, start, end, &prefix, group);
+        let body = format!("{prefix}{}{text}", ctx.box_vertical_padding);
+        ctx.dialogue(out, 1, start, end, &body);
+        return;
+    };
+    for (offset_start, offset_end, prefix) in animation_prefixes(id, duration, ctx) {
+        let seg_start = start + offset_start;
+        let seg_end = start + offset_end;
+        ctx.glow(out, seg_start, seg_end, &prefix, group);
+        let body = format!("{prefix}{}{text}", ctx.box_vertical_padding);
+        ctx.dialogue(out, 1, seg_start, seg_end, &body);
+    }
+    if id == "underline-grow" {
+        render_underline_event(out, group, start, end, ctx);
+    }
+}
+
+/// Prefix tag animasi gerak sebagai segmen (offset mulai, offset selesai,
+/// prefix) relatif ke awal event. Kebanyakan satu segmen; Memantul
+/// dirangkai beberapa `\move` karena ASS hanya mendukung satu per event.
+/// Durasi intro dibatasi 45% durasi event agar caption pendek tetap
+/// sempat terbaca diam.
+fn animation_prefixes(id: &str, duration: u32, ctx: &CaptionAnimCtx) -> Vec<(u32, u32, String)> {
+    let (x, y, an) = ctx.anchor;
+    let intro = ((duration as f64 * 0.45) as u32).clamp(50, 600).min(duration.max(50));
+    let single = |tags: String| vec![(0, duration, tags)];
+    match id {
+        "pop" => {
+            let up = intro * 9 / 16;
+            single(format!(
+                "{{\\an{an}\\pos({x},{y})\\fscx40\\fscy40\\t(0,{up},0.6,\\fscx112\\fscy112)\\t({up},{intro},\\fscx100\\fscy100)}}"
+            ))
+        }
+        "zoom-in" => single(format!(
+            "{{\\an{an}\\pos({x},{y})\\fscx10\\fscy10\\alpha&HFF&\\t(0,{intro},0.7,\\fscx100\\fscy100\\alpha&H00&)}}"
+        )),
+        "fade" => single(format!("{{\\an{an}\\pos({x},{y})\\fad({intro},0)}}")),
+        "slide-up" => {
+            let offset = (f64::from(ctx.geometry.height) * 0.08).round() as i64;
+            single(format!(
+                "{{\\an{an}\\move({x},{},{x},{y},0,{intro})\\fad({intro},0)}}",
+                y + offset
+            ))
+        }
+        "slide-left" | "slide-right" => {
+            let offset = (f64::from(ctx.geometry.width) * 0.25).round() as i64;
+            let x_from = if id == "slide-left" { x - offset } else { x + offset };
+            single(format!(
+                "{{\\an{an}\\move({x_from},{y},{x},{y},0,{intro})\\fad({intro},0)}}"
+            ))
+        }
+        "drop-down" => {
+            let offset = (f64::from(ctx.geometry.height) * 0.22).round() as i64;
+            single(format!(
+                "{{\\an{an}\\move({x},{},{x},{y},0,{intro})\\fad({intro},0)}}",
+                y - offset
+            ))
+        }
+        "bounce" => {
+            let drop = (f64::from(ctx.geometry.height) * 0.09).round() as i64;
+            // (fraksi intro, y awal, y akhir) per segmen pantulan.
+            let segments: [(u32, i64, i64); 5] = [
+                (40, y - drop, y),
+                (25, y, y - drop / 3),
+                (20, y - drop / 3, y),
+                (15, y, y - drop / 8),
+                (0, y - drop / 8, y),
+            ];
+            let settle = (intro / 8).max(20);
+            let mut out = Vec::new();
+            let mut cursor = 0u32;
+            for (index, (percent, y_from, y_to)) in segments.iter().enumerate() {
+                let seg = if index + 1 == segments.len() {
+                    settle
+                } else {
+                    (intro * percent / 100).max(20)
+                };
+                let seg_end = if index + 1 == segments.len() {
+                    duration
+                } else {
+                    (cursor + seg).min(duration)
+                };
+                if seg_end > cursor {
+                    out.push((
+                        cursor,
+                        seg_end,
+                        format!("{{\\an{an}\\move({x},{y_from},{x},{y_to},0,{seg})}}"),
+                    ));
+                }
+                cursor = seg_end;
+                if cursor >= duration {
+                    break;
+                }
+            }
+            if out.is_empty() {
+                single(format!("{{\\an{an}\\pos({x},{y})}}"))
+            } else {
+                out
+            }
+        }
+        "wiggle" => {
+            let swing = 140u32;
+            let swings = ((duration * 3 / 5) / swing).clamp(2, 8);
+            let mut tags = format!("{{\\an{an}\\pos({x},{y})\\frz-4");
+            for index in 0..swings {
+                let from = index * swing;
+                let to = from + swing;
+                let amplitude = 4.0 * (1.0 - f64::from(index) / f64::from(swings + 1));
+                let angle = if index % 2 == 0 { amplitude } else { -amplitude };
+                tags.push_str(&format!("\\t({from},{to},\\frz{angle:.1})"));
+            }
+            let settle_from = swings * swing;
+            tags.push_str(&format!("\\t({settle_from},{},\\frz0)}}", settle_from + swing));
+            single(tags)
+        }
+        "pulse" => {
+            let beat = 420u32;
+            let beats = ((duration.saturating_sub(120)) / beat).clamp(1, 10);
+            let mut tags = format!("{{\\an{an}\\pos({x},{y})\\fscx100\\fscy100");
+            for index in 0..beats {
+                let from = index * beat;
+                let peak = from + beat / 2;
+                let to = from + beat;
+                tags.push_str(&format!(
+                    "\\t({from},{peak},\\fscx114\\fscy114)\\t({peak},{to},\\fscx100\\fscy100)"
+                ));
+            }
+            tags.push('}');
+            single(tags)
+        }
+        // underline-grow: teksnya sendiri fade masuk; garisnya event gambar.
+        "underline-grow" => single(format!("{{\\an{an}\\pos({x},{y})\\fad({intro},0)}}")),
+        // Id tidak dikenal: diam di posisi jangkar (validasi id di pemanggil).
+        _ => single(format!("{{\\an{an}\\pos({x},{y})}}")),
+    }
+}
+
+/// Garis kuning tumbuh di bawah teks grup (event gambar layer 2).
+/// Lebar teks diperkirakan dari karakter (libass tidak melaporkan lebar
+/// render); dibatasi margin kanvas.
+fn render_underline_event(
+    out: &mut String,
+    group: &Group,
+    start: u32,
+    end: u32,
+    ctx: &CaptionAnimCtx,
+) {
+    let (x, y, an) = ctx.anchor;
+    let font_size = ctx.font_size_px();
+    let text: String = group
+        .words
+        .iter()
+        .map(|word| {
+            if ctx.preset.font.uppercase {
+                word.text.to_uppercase()
+            } else {
+                word.text.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let estimate_em: f64 = text
+        .chars()
+        .map(|c| match c {
+            ' ' => 0.18,
+            c if c.is_ascii_digit() => 0.38,
+            c if c.is_uppercase() => 0.45,
+            c if c.is_alphabetic() => 0.30,
+            _ => 0.20,
+        })
+        .sum();
+    let max_width = f64::from(ctx.geometry.width) - 80.0;
+    let width = (estimate_em * font_size).clamp(60.0, max_width.max(60.0));
+    let height = (font_size * 0.14).clamp(5.0, 24.0);
+    let left = match an {
+        4 => x as f64,
+        6 => x as f64 - width,
+        _ => x as f64 - width / 2.0,
+    };
+    let top = y as f64 + font_size * 0.62;
+    let grow = ((end - start) / 2).clamp(80, 700);
+    let body = format!(
+        "{{\\an7\\pos({left:.0},{top:.0})\\p1\\bord0\\shad0\\1c&H0000D4FF&\\alpha&H00&\
+         \\clip({left:.0},{top:.0},{left:.0},{:.0})\
+         \\t(0,{grow},\\clip({left:.0},{top:.0},{:.0},{:.0}))}}\
+         m 0 0 l {width:.0} 0 l {width:.0} {height:.0} l 0 {height:.0}{{\\p0}}",
+        top + height,
+        left + width,
+        top + height
+    );
+    ctx.dialogue(out, 2, start, end, &body);
+}
+
+/// Animasi teks bertahap per grup utuh: mesin tik, muncul per kata,
+/// kinetik, sorot kata. Gaya model (font/warna/kotak/huruf besar) tetap
+/// dipakai; penekanan kata aktif model tidak ikut pada animasi ini.
+fn render_group_text_animation(
+    out: &mut String,
+    id: &str,
+    group: &Group,
+    ctx: &CaptionAnimCtx,
+) {
+    let (x, y, an) = ctx.anchor;
+    let start = group.start_ms();
+    let end = group.end_ms();
+    let duration = end.saturating_sub(start).max(1);
+    let words: Vec<String> = group
+        .words
+        .iter()
+        .map(|word| {
+            if ctx.preset.font.uppercase {
+                word.text.to_uppercase()
+            } else {
+                word.text.clone()
+            }
+        })
+        .collect();
+    let prefix = format!("{{\\an{an}\\pos({x},{y})}}");
+    let body = |text: &str| format!("{prefix}{}{text}", ctx.box_vertical_padding);
+
+    match id {
+        "typewriter" => {
+            // Ketik selama 65% durasi grup; grup 1 kata = ketik per kata
+            // mengikuti timing kata itu, sisanya kata utuh ditahan.
+            let full = words.join(" ");
+            let chars: Vec<char> = full.chars().collect();
+            let typing = (duration * 65 / 100).max(50).min(duration);
+            let steps = chars
+                .len()
+                .min(60)
+                .min((typing / 20).max(1) as usize)
+                .max(1);
+            let step_ms = (typing / steps as u32).max(1);
+            let mut cursor = start;
+            for step in 1..=steps {
+                let shown = (chars.len() * step).div_ceil(steps);
+                let partial: String = chars[..shown].iter().collect();
+                let is_last = step == steps;
+                let seg_end = if is_last { end } else { (cursor + step_ms).min(end) };
+                let text = if is_last {
+                    escape_text(&partial)
+                } else {
+                    format!("{}|", escape_text(&partial))
+                };
+                ctx.glow(out, cursor, seg_end, &prefix, group);
+                ctx.dialogue(out, 1, cursor, seg_end, &body(&text));
+                cursor = seg_end;
+                if cursor >= end {
+                    break;
+                }
+            }
+        }
+        "word-by-word" | "kinetik" => {
+            // Kata bertambah mengikuti waktu mulai kata aslinya.
+            let highlight =
+                ass_color_from_hex(&ctx.preset.colors.highlight).unwrap_or("&H0000D4FF&".into());
+            let text_color =
+                ass_color_from_hex(&ctx.preset.colors.text).unwrap_or("&H00FFFFFF&".into());
+            for index in 0..words.len() {
+                let seg_start = group.words[index].start_ms.max(start);
+                let seg_end = if index + 1 < words.len() {
+                    group.words[index + 1].start_ms
+                } else {
+                    end
+                };
+                if seg_end <= seg_start {
+                    continue;
+                }
+                let mut shown = escape_text(&words[..index].join(" "));
+                if index > 0 {
+                    shown.push(' ');
+                }
+                if id == "kinetik" {
+                    shown.push_str(&format!(
+                        "{{\\1c{highlight}}}{}{{\\1c{text_color}}}",
+                        escape_text(&words[index])
+                    ));
+                    let pop = ((seg_end - seg_start) as f64 * 0.6) as u32;
+                    let pop = pop.clamp(40, 220);
+                    let kinetik_prefix = format!(
+                        "{{\\an{an}\\pos({x},{y})\\fscx82\\fscy82\\t(0,{pop},0.55,\\fscx108\\fscy108)\\t({pop},{},\\fscx100\\fscy100)}}",
+                        pop + 120
+                    );
+                    let text = format!("{kinetik_prefix}{}{shown}", ctx.box_vertical_padding);
+                    ctx.dialogue(out, 1, seg_start, seg_end, &text);
+                } else {
+                    shown.push_str(&escape_text(&words[index]));
+                    ctx.glow(out, seg_start, seg_end, &prefix, group);
+                    ctx.dialogue(out, 1, seg_start, seg_end, &body(&shown));
+                }
+            }
+        }
+        "highlight-kata" => {
+            // Karaoke \kf mengikuti timing kata asli (jeda antar kata = \k).
+            let mut text = String::new();
+            let mut cumulative_cs = 0_i64;
+            let group_start = i64::from(start);
+            for (index, word) in group.words.iter().enumerate() {
+                let gap_cs = (i64::from(word.start_ms) - group_start).max(0) / 10 - cumulative_cs;
+                if gap_cs > 0 {
+                    text.push_str(&format!("{{\\k{gap_cs}}}"));
+                    cumulative_cs += gap_cs;
+                }
+                let end_cs = (i64::from(word.end_ms) - group_start).max(0) / 10;
+                let word_cs = (end_cs - cumulative_cs).max(1);
+                if index > 0 {
+                    text.push(' ');
+                }
+                text.push_str(&format!("{{\\kf{word_cs}}}{}", escape_text(&words[index])));
+                cumulative_cs += word_cs;
+            }
+            ctx.dialogue(out, 1, start, end, &body(&text));
+        }
+        _ => unreachable!("animasi bertahap tidak dikenal"),
+    }
 }
 
 fn build_fill_text(preset: &StylePreset, group: &Group, _geom: &VideoGeometry) -> String {
@@ -436,48 +909,3 @@ fn build_fill_text(preset: &StylePreset, group: &Group, _geom: &VideoGeometry) -
     out.trim_end().to_owned()
 }
 
-fn render_glow_events(
-    out: &mut String,
-    preset: &StylePreset,
-    group: &Group,
-    geometry: &VideoGeometry,
-    overrides: &AssEventOverrides<'_>,
-) {
-    let g = preset.glow.as_ref().unwrap();
-    let c = ass_color_from_hex(&g.color).unwrap_or("&H00000000&".into());
-    let r = (f64::from(g.radius) * geometry.scale()).round() as u32;
-    let text = build_group_text(preset, group, None);
-    let pop = pop_tags(preset, group, group.start_ms(), group.end_ms());
-    out.push_str(&format!(
-        "Dialogue: 0,{},{},Default,,0,0,0,,{}{}{{\\bord{r}\\blur{r}\\c{c}\\3c{c}}}{}{text}\n",
-        timestamp(group.start_ms()),
-        timestamp(group.end_ms()),
-        pop,
-        overrides.position,
-        overrides.box_vertical_padding,
-    ));
-}
-
-fn render_glow_single(
-    out: &mut String,
-    preset: &StylePreset,
-    group: &Group,
-    start: u32,
-    end: u32,
-    geometry: &VideoGeometry,
-    overrides: &AssEventOverrides<'_>,
-) {
-    let g = preset.glow.as_ref().unwrap();
-    let c = ass_color_from_hex(&g.color).unwrap_or("&H00000000&".into());
-    let r = (f64::from(g.radius) * geometry.scale()).round() as u32;
-    let text = build_group_text(preset, group, None);
-    let pop = pop_tags(preset, group, start, end);
-    out.push_str(&format!(
-        "Dialogue: 0,{},{},Default,,0,0,0,,{}{}{{\\bord{r}\\blur{r}\\c{c}\\3c{c}}}{}{text}\n",
-        timestamp(start),
-        timestamp(end),
-        pop,
-        overrides.position,
-        overrides.box_vertical_padding,
-    ));
-}

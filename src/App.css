@@ -6129,3 +6129,185 @@ a.simple-flow-card:hover {
 @media (max-width: 560px) {
   .caption-step3-mini .caption-placement-controls { grid-template-columns: 1fr; }
 }
+
+/* Saklar kecil model caption / animasi teks (visualisasi 49 disetujui
+   user): saklar 34x19 sebaris judul bagian, kombinasi satu baris kecil,
+   galeri terkait meredup saat saklar mati. */
+.caption-combination-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  color: #a39d94;
+}
+.caption-combination-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 9px;
+  border: 1px solid rgba(232, 228, 221, 0.16);
+  border-radius: 999px;
+}
+.caption-combination-active {
+  border-color: #e9ad7e;
+  background: #e9ad7e;
+  color: #211710;
+  font-weight: 650;
+}
+.caption-combination-row strong {
+  margin-left: auto;
+  color: #e9ad7e;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.caption-section-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.caption-section-row h4 {
+  margin: 0;
+  color: #f0ece5;
+  font-size: 12.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.caption-section-row > span {
+  color: #a39d94;
+  font-size: 10.5px;
+}
+.caption-mini-switch-wrap {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #cfc9bf;
+  font-size: 11px;
+}
+.caption-mini-switch {
+  position: relative;
+  width: 34px;
+  height: 19px;
+  padding: 0;
+  border: 1px solid rgba(232, 228, 221, 0.25);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+.caption-mini-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #cfc9bf;
+  transition: transform 140ms ease, background 140ms ease;
+}
+.caption-mini-switch-on {
+  border-color: #e9ad7e;
+  background: #e9ad7e;
+}
+.caption-mini-switch-on .caption-mini-switch-knob {
+  transform: translateX(15px);
+  background: #fff7ed;
+}
+.caption-mini-switch:focus-visible {
+  outline: 2px solid #e9ad7e;
+  outline-offset: 2px;
+}
+.caption-gallery-disabled {
+  opacity: 0.38;
+  filter: saturate(0.55);
+}
+.caption-gallery-disabled .caption-card,
+.caption-gallery-disabled .captions-chip {
+  cursor: not-allowed;
+}
+
+/* Pratinjau frame mengikuti animasi terpilih (pendekatan CSS). */
+.caption-preview-anim {
+  display: inline-block;
+  position: relative;
+}
+.caption-preview-anim-pop { animation: caption-anim-pop 900ms ease-out both; }
+.caption-preview-anim-zoom-in { animation: caption-anim-zoom 1100ms ease-out both; }
+.caption-preview-anim-fade { animation: caption-anim-fade 1100ms ease-out both; }
+.caption-preview-anim-slide-up { animation: caption-anim-slide-up 900ms ease-out both; }
+.caption-preview-anim-slide-left { animation: caption-anim-slide-left 900ms ease-out both; }
+.caption-preview-anim-slide-right { animation: caption-anim-slide-right 900ms ease-out both; }
+.caption-preview-anim-drop-down { animation: caption-anim-drop 900ms ease-out both; }
+.caption-preview-anim-bounce { animation: caption-anim-bounce 1200ms ease-out both; }
+.caption-preview-anim-wiggle { animation: caption-anim-wiggle 1300ms ease-in-out both; }
+.caption-preview-anim-pulse { animation: caption-anim-pulse 1500ms ease-in-out infinite; }
+.caption-preview-anim-underline-grow::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.18em;
+  height: 0.14em;
+  border-radius: 999px;
+  background: #ffd400;
+  transform-origin: left;
+  animation: caption-anim-underline 900ms ease-out both;
+}
+@keyframes caption-anim-pop {
+  0% { transform: scale(0.4); }
+  55% { transform: scale(1.12); }
+  100% { transform: scale(1); }
+}
+@keyframes caption-anim-zoom {
+  0% { transform: scale(0.2); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@keyframes caption-anim-fade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+@keyframes caption-anim-slide-up {
+  0% { transform: translateY(38px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes caption-anim-slide-left {
+  0% { transform: translateX(-70px); opacity: 0; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes caption-anim-slide-right {
+  0% { transform: translateX(70px); opacity: 0; }
+  100% { transform: translateX(0); opacity: 1; }
+}
+@keyframes caption-anim-drop {
+  0% { transform: translateY(-90px); opacity: 0; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+@keyframes caption-anim-bounce {
+  0% { transform: translateY(-70px); opacity: 0; }
+  45% { transform: translateY(0); opacity: 1; }
+  65% { transform: translateY(-22px); }
+  82% { transform: translateY(0); }
+  92% { transform: translateY(-8px); }
+  100% { transform: translateY(0); }
+}
+@keyframes caption-anim-wiggle {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-4deg); }
+  45% { transform: rotate(3.2deg); }
+  70% { transform: rotate(-2deg); }
+  88% { transform: rotate(1deg); }
+}
+@keyframes caption-anim-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.14); }
+}
+@keyframes caption-anim-underline {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caption-preview-anim { animation: none; }
+  .caption-preview-anim-underline-grow::after { animation: none; }
+}

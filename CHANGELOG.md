@@ -6,10 +6,21 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Diubah
+- Saklar kecil Pakai model caption / Pakai animasi teks (visualisasi 49
+  disetujui user): saklar 34x19 sebaris judul MODEL CAPTION dan ANIMASI
+  TEKS, ringkasan kombinasi satu baris (Model saja · Animasi saja ·
+  Keduanya · Polos), galeri terkait meredup/nonaktif saat saklar mati,
+  pratinjau frame mengikuti kombinasi. Render MP4 mengikuti saklar:
+  model saja = gaya preset, animasi saja = gerakan dengan gaya polos
+  (Poppins ExtraBold putih outline hitam, 3 kata/baris), keduanya =
+  gaya + gerakan terbakar jadi satu (animasi teks kini ikut render,
+  mis. Kata Kotak Merah + Mesin Tik diketik per kata mengikuti timing
+  kata), polos = caption polos. Ekspor .ass mengikuti kombinasi yang
+  sama; posisi manual/safe zone tetap.
 - Panel Posisi caption dibagi dua baris (permintaan user): baris 1
   judul Posisi + tombol Aman + perataan lega, baris 2 Geser X/Y/Skala
   dengan slider panjang dan kotak angka besar. Tidak lagi dijejalkan
-  satu baris kecil. Animasi teks belum digabung ke render MP4.
+  satu baris kecil.
 - Halaman Caption mini (visualisasi disetujui user): kartu model
   caption jadi strip chip 56px, 12 preset dalam 2 baris padat (gaya
   warna tetap kebaca, detail di tooltip), posisi caption satu baris

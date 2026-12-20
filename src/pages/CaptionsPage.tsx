@@ -163,6 +163,8 @@ interface CaptionPreviewProps {
   /** Overlay di frame video: posisi diatur pembungkusnya, bukan absolut. */
   inline?: boolean
   align?: CaptionAlign
+  /** Animasi Sorot Kata: kata aktif selalu warna highlight model. */
+  forceHighlight?: boolean
 }
 
 /**
@@ -178,6 +180,7 @@ function CaptionPreview({
   fontSizeCss,
   inline,
   align,
+  forceHighlight,
 }: CaptionPreviewProps) {
   const style = captionPresetStyle(preset.id)
   const perLine = Math.max(1, preset.wordsPerLine)
@@ -216,6 +219,7 @@ function CaptionPreview({
           wordStyle.color = style.highlightColor
         }
         if (isActive) {
+          if (forceHighlight) wordStyle.color = style.highlightColor
           if (
             style.emphasis === 'color_active' ||
             style.emphasis === 'underline_active' ||
@@ -286,10 +290,47 @@ function PlacementRow({ label, value, min, max, step = 0.5, unit, onChange }: Pl
   )
 }
 
+interface MiniSwitchProps {
+  checked: boolean
+  onChange: (checked: boolean) => void
+  label: string
+}
+
+/** Saklar kecil 34x19 sebaris judul bagian (visualisasi 49 disetujui user). */
+function MiniSwitch({ checked, onChange, label }: MiniSwitchProps) {
+  return (
+    <span className="caption-mini-switch-wrap">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        className={`caption-mini-switch${checked ? ' caption-mini-switch-on' : ''}`}
+        onClick={() => onChange(!checked)}
+      >
+        <span className="caption-mini-switch-knob" />
+      </button>
+      Pakai
+    </span>
+  )
+}
+
+const PLAIN_PRESET: CaptionPresetSummary = {
+  id: 'polos',
+  name: 'Polos',
+  category: 'baris_bergaya',
+  fontFamily: 'Poppins ExtraBold',
+  wordsPerLine: 3,
+}
+
 export function CaptionsPage() {
   // Preset & galeri
   const [presets, setPresets] = useState<CaptionPresetSummary[]>([])
   const [presetId, setPresetId] = useState('')
+  const [useModel, setUseModel] = useState(true)
+  const [useAnimation, setUseAnimation] = useState(true)
+  const [animationId, setAnimationId] = useState('pop')
+  const [animTick, setAnimTick] = useState(0)
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [previewText, setPreviewText] = useState(DEFAULT_PREVIEW_TEXT)
 
@@ -340,6 +381,20 @@ export function CaptionsPage() {
   const sampleActiveWord = useActiveWord(sampleWords.length, !reducedMotion)
 
   const selectedPreset = presets.find((preset) => preset.id === presetId)
+  const effectivePreset = useModel ? selectedPreset : PLAIN_PRESET
+  const combination = useModel && useAnimation
+    ? 'keduanya'
+    : useModel
+      ? 'model'
+      : useAnimation
+        ? 'animasi'
+        : 'polos'
+  const combinationLabel = {
+    keduanya: 'gaya + gerakan terbakar jadi satu',
+    model: 'gaya model saja, tanpa gerakan',
+    animasi: 'gerakan saja, gaya polos',
+    polos: 'caption polos tanpa gaya dan gerakan',
+  }[combination]
   const categories = useMemo(
     () => [...new Set(presets.map((preset) => preset.category))],
     [presets],
@@ -383,6 +438,72 @@ export function CaptionsPage() {
   }, [activeSegment, currentTime, frameSegment, sampleActiveWord])
 
   const wordsJson = useMemo(() => segmentsToWordsJson(segments), [segments])
+
+  const stagedAnimation = ['typewriter', 'word-by-word', 'kinetik', 'highlight-kata'].includes(
+    animationId,
+  )
+  useEffect(() => {
+    if (!useAnimation || !stagedAnimation || reducedMotion || activeSegment) return
+    const timer = window.setInterval(() => setAnimTick((value) => value + 1), 130)
+    return () => window.clearInterval(timer)
+  }, [useAnimation, stagedAnimation, reducedMotion, activeSegment])
+
+  // Pratinjau mengikuti saklar: teks bertahap untuk mesin tik/per kata/
+  // kinetik/sorot, mengikuti progres segmen yang diputar atau siklus contoh.
+  const previewChunk = useMemo(() => {
+    const perLine = Math.max(1, effectivePreset?.wordsPerLine ?? 3)
+    const start = Math.floor(frameActiveWord / perLine) * perLine
+    return {
+      words: frameWords.slice(start, start + perLine),
+      active: frameActiveWord - start,
+    }
+  }, [effectivePreset, frameWords, frameActiveWord])
+  const previewProgress = activeSegment
+    ? Math.min(
+        1,
+        Math.max(
+          0,
+          (currentTime - activeSegment.start) /
+            Math.max(0.1, activeSegment.end - activeSegment.start),
+        ),
+      )
+    : null
+  let previewWords = frameWords
+  let previewActive = frameActiveWord
+  if (useAnimation && stagedAnimation && previewChunk.words.length > 0) {
+    const chunkText = previewChunk.words.join(' ')
+    if (animationId === 'typewriter') {
+      const cycle = chunkText.length + 8
+      const shown =
+        previewProgress !== null
+          ? Math.max(1, Math.ceil(previewProgress * chunkText.length))
+          : Math.min(animTick % cycle, chunkText.length)
+      previewWords = [chunkText.slice(0, shown) + (shown < chunkText.length ? '|' : '')]
+      previewActive = 0
+    } else if (animationId === 'word-by-word' || animationId === 'kinetik') {
+      const shown =
+        previewProgress !== null
+          ? Math.max(1, Math.ceil(previewProgress * previewChunk.words.length))
+          : Math.min(
+              Math.floor(animTick / 4) % (previewChunk.words.length + 4),
+              previewChunk.words.length,
+            )
+      previewWords = previewChunk.words.slice(0, Math.max(1, shown))
+      previewActive = previewWords.length - 1
+    } else if (animationId === 'highlight-kata') {
+      previewWords = previewChunk.words
+      previewActive =
+        previewProgress !== null
+          ? Math.min(
+              previewChunk.words.length - 1,
+              Math.floor(previewProgress * previewChunk.words.length),
+            )
+          : Math.min(
+              Math.floor(animTick / 5) % (previewChunk.words.length + 2),
+              previewChunk.words.length - 1,
+            )
+    }
+  }
   const proposalCount = Object.keys(proposals).length
   const inCartZone = placement.yPercent > 65
   const currentStep = !videoPath ? 1 : segments.length === 0 ? 2 : renderResult || busy === 'render' ? 4 : 3
@@ -716,6 +837,9 @@ export function CaptionsPage() {
           outputPath: target,
           wordsJson,
           presetId,
+          useModel,
+          useAnimation,
+          animationId,
           ...placement,
         })
         setRenderResult(result)
@@ -736,6 +860,9 @@ export function CaptionsPage() {
         presetId,
         width: probe?.width || 1080,
         height: probe?.height || 1920,
+        useModel,
+        useAnimation,
+        animationId,
         ...placement,
       })
       const base = fileName(videoPath).replace(/\.[^.]+$/, '') || 'caption'
@@ -779,9 +906,9 @@ export function CaptionsPage() {
     },
     {
       number: 3,
-      title: 'Pilih Model Caption',
-      sub: selectedPreset ? selectedPreset.name : '12 preset + animasi teks',
-      done: Boolean(selectedPreset && segments.length > 0),
+      title: 'Pilih Gaya Caption',
+      sub: `${useModel ? (selectedPreset?.name ?? 'model') : 'Polos'}${useAnimation ? ' + animasi' : ''}`,
+      done: Boolean(effectivePreset && segments.length > 0),
     },
     {
       number: 4,
@@ -881,7 +1008,7 @@ export function CaptionsPage() {
               </>
             )}
 
-            {selectedPreset && (
+            {effectivePreset && (
               <div
                 className={`caption-drag${dragging ? ' caption-drag-active' : ''}${
                   inCartZone ? ' caption-drag-warning' : ''
@@ -908,15 +1035,23 @@ export function CaptionsPage() {
                 onPointerCancel={handleDragEnd}
                 onKeyDown={handleCaptionKeys}
               >
-                <CaptionPreview
-                  preset={selectedPreset}
-                  words={frameWords}
-                  activeWord={frameActiveWord}
-                  baseFontSize={30}
-                  fontSizeCss={`${(7.2 * placement.scalePercent) / 100}cqw`}
-                  inline
-                  align={placement.align}
-                />
+                <span
+                  key={`${useAnimation ? animationId : 'tanpa-animasi'}-${frameSegment?.id ?? 'contoh'}`}
+                  className={`caption-preview-anim${
+                    useAnimation ? ` caption-preview-anim-${animationId}` : ''
+                  }`}
+                >
+                  <CaptionPreview
+                    preset={effectivePreset}
+                    words={previewWords}
+                    activeWord={previewActive}
+                    baseFontSize={30}
+                    fontSizeCss={`${(7.2 * placement.scalePercent) / 100}cqw`}
+                    inline
+                    align={placement.align}
+                    forceHighlight={useAnimation && animationId === 'highlight-kata'}
+                  />
+                </span>
               </div>
             )}
           </div>
@@ -944,7 +1079,8 @@ export function CaptionsPage() {
 
           <p className="caption-preview-hint">
             Seret caption di frame ke mana saja. Posisi sekarang X {placement.xPercent}% · Y{' '}
-            {placement.yPercent}% · skala {placement.scalePercent}%.
+            {placement.yPercent}% · skala {placement.scalePercent}%. Pratinjau mengikuti
+            saklar: {combinationLabel}.
             {frameSegment
               ? ' Kata aktif menyala mengikuti suara.'
               : ' Ini teks contoh sampai transkrip dibuat.'}
@@ -1285,14 +1421,14 @@ export function CaptionsPage() {
             </div>
           </section>
 
-          {/* 3 · Pilih Model Caption */}
+          {/* 3 · Pilih gaya caption: saklar model + saklar animasi */}
           <section className="caption-step-panel caption-step3-mini" id="caption-step-3">
             <div className="captions-gallery-head">
               <div>
-                <h3>3 · Pilih model caption</h3>
+                <h3>3 · Pilih gaya caption</h3>
                 <p>
-                  Klik kartu untuk memilih. Pratinjaunya nempel di frame video sebelah kiri,
-                  kata aktif menyala mengikuti suara.
+                  Model dan animasi dipilih masing-masing. Nyalakan yang mau dipakai saja;
+                  pratinjau nempel di frame video sebelah kiri.
                 </p>
               </div>
               <label className="form-field captions-preview-text-field">
@@ -1306,14 +1442,51 @@ export function CaptionsPage() {
               </label>
             </div>
 
+            <div className="caption-combination-row">
+              <span>Kombinasi:</span>
+              {(
+                [
+                  { id: 'model', label: 'Model saja' },
+                  { id: 'animasi', label: 'Animasi saja' },
+                  { id: 'keduanya', label: 'Keduanya' },
+                  { id: 'polos', label: 'Polos' },
+                ] as const
+              ).map((item) => (
+                <span
+                  key={item.id}
+                  className={`caption-combination-chip${
+                    combination === item.id ? ' caption-combination-active' : ''
+                  }`}
+                >
+                  {combination === item.id ? <Check size={11} /> : null} {item.label}
+                </span>
+              ))}
+              <strong>Render: {combinationLabel}</strong>
+            </div>
+
+            <div className="caption-section-row">
+              <h4>Model Caption</h4>
+              <span>
+                {useModel
+                  ? `Terpilih: ${selectedPreset?.name ?? '—'}`
+                  : 'Saklar mati · gaya polos dipakai'}
+              </span>
+              <MiniSwitch
+                checked={useModel}
+                onChange={setUseModel}
+                label="Pakai model caption"
+              />
+            </div>
+
             <div
-              className="captions-category-filter"
+              className={`captions-category-filter${useModel ? '' : ' caption-gallery-disabled'}`}
               role="group"
               aria-label="Filter kategori preset"
             >
               <button
                 type="button"
                 className={`captions-chip${categoryFilter === 'all' ? ' captions-chip-active' : ''}`}
+                disabled={!useModel}
                 onClick={() => setCategoryFilter('all')}
               >
                 Semua
@@ -1325,6 +1498,7 @@ export function CaptionsPage() {
                   className={`captions-chip${
                     categoryFilter === category ? ' captions-chip-active' : ''
                   }`}
+                  disabled={!useModel}
                   onClick={() => setCategoryFilter(category)}
                 >
                   {CAPTION_CATEGORY_LABELS[category] ?? category}
@@ -1335,7 +1509,11 @@ export function CaptionsPage() {
             {presets.length === 0 ? (
               <p className="captions-gallery-empty">Memuat preset…</p>
             ) : (
-              <div className="captions-gallery caption-flow-gallery caption-mini-gallery">
+              <div
+                className={`captions-gallery caption-flow-gallery caption-mini-gallery${
+                  useModel ? '' : ' caption-gallery-disabled'
+                }`}
+              >
                 {visiblePresets.map((preset) => {
                   const selected = preset.id === presetId
                   return (
@@ -1343,6 +1521,7 @@ export function CaptionsPage() {
                       key={preset.id}
                       type="button"
                       className={`caption-card${selected ? ' caption-card-selected' : ''}`}
+                      disabled={!useModel}
                       onClick={() => setPresetId(preset.id)}
                       aria-pressed={selected}
                       title={`${preset.name} · ${CAPTION_CATEGORY_LABELS[preset.category] ?? preset.category} · ${preset.fontFamily} · ${preset.wordsPerLine} kata/baris`}
@@ -1368,7 +1547,7 @@ export function CaptionsPage() {
                 })}
               </div>
             )}
-            {selectedPreset && (
+            {useModel && selectedPreset && (
               <p className="caption-step-hint">
                 Terpilih: <strong>{selectedPreset.name}</strong> · {selectedPreset.fontFamily} ·{' '}
                 {CAPTION_CATEGORY_LABELS[selectedPreset.category] ?? selectedPreset.category}
@@ -1450,15 +1629,26 @@ export function CaptionsPage() {
                 </p>
               )}
             </div>
-            <TextAnimationGallery />
+            <TextAnimationGallery
+              selectedId={animationId}
+              onSelect={setAnimationId}
+              disabled={!useAnimation}
+              headerRight={
+                <MiniSwitch
+                  checked={useAnimation}
+                  onChange={setUseAnimation}
+                  label="Pakai animasi teks"
+                />
+              }
+            />
           </section>
 
           {/* 4 · Render MP4 */}
           <section className="caption-step-panel" id="caption-step-4">
             <h3>4 · Render MP4 dengan caption</h3>
             <p className="caption-step-hint">
-              Caption dibakar ke video dengan model dan posisi pilihanmu; audio asli
-              dipertahankan.
+              Caption dibakar ke video sesuai saklar ({combinationLabel}) dan posisi
+              pilihanmu; audio asli dipertahankan.
             </p>
             <div className="form-field">
               <span>Simpan hasil sebagai</span>
@@ -1509,7 +1699,7 @@ export function CaptionsPage() {
                 type="button"
                 className="button button-primary"
                 onClick={() => void handleRender()}
-                disabled={Boolean(busy) || !videoPath || segments.length === 0 || !presetId}
+                disabled={Boolean(busy) || !videoPath || segments.length === 0 || (useModel && !presetId)}
               >
                 <Captions size={15} />
                 {busy === 'render' ? 'Merender…' : 'Render MP4 + Caption'}
@@ -1518,7 +1708,7 @@ export function CaptionsPage() {
                 type="button"
                 className="button button-secondary"
                 onClick={() => void handleExportAss()}
-                disabled={Boolean(busy) || segments.length === 0 || !presetId}
+                disabled={Boolean(busy) || segments.length === 0 || (useModel && !presetId)}
               >
                 <Download size={15} />
                 {busy === 'ass' ? 'Membuat .ass…' : 'Ekspor File .ass Saja'}
