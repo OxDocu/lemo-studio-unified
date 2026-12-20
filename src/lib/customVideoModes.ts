@@ -263,7 +263,7 @@ export function defaultCustomDef(): CustomMotionModeDef {
     frameRadius: 100,
     shadowOpacity: 100,
     shadowBlur: 100,
-    bobAmount: 100,
+    bobAmount: 0, // foto diam secara default; user bisa menaikkan sendiri
     badgeText: '',
     badgeColor: null,
     badgeTextColor: '#ffffff',

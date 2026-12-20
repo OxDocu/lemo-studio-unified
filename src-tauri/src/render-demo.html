@@ -60,7 +60,7 @@
         const text = scene.onScreenText || scene.title || '';
         const inset = width * 0.07;
         const maxWidth = width * 0.79; // ends at 86%: clear of the right action rail (14%)
-        let fontSize = Math.round(width * (style === 'hook' ? 0.09 : 0.062));
+        let fontSize = Math.round(width * (style === 'hook' ? 0.082 : 0.062));
         let lines = [];
         // Shrink the font until the text fits in at most 3 lines.
         for (let size = fontSize; size >= width * 0.036; size -= 2) {
@@ -74,27 +74,18 @@
       }
 
       // ---------- camera ----------
-      function cameraFor(scene, index, progress) {
-        const p = easeInOut(progress);
-        switch (scene.cameraMovement) {
-          case 'zoom': {
-            // Alternate direction per scene so consecutive zooms feel different.
-            const inward = index % 2 === 0;
-            const scale = inward ? 1.02 + 0.14 * p : 1.16 - 0.14 * p;
-            return { scale, offsetX: 0, offsetY: 0 };
-          }
-          case 'pan': {
-            const dir = index % 2 === 0 ? 1 : -1;
-            return {
-              scale: 1.13,
-              offsetX: dir * (p - 0.5) * 0.09,
-              offsetY: (0.5 - p) * 0.03,
-            };
-          }
-          default: { // static: barely-there breathing drift so the frame is not dead
-            return { scale: 1.015 + 0.025 * p, offsetX: 0, offsetY: 0 };
-          }
-        }
+      // The product photo stays still within a scene (user direction):
+      // visual play comes from kinetic text + scene transitions, never
+      // zoom/pan on the photo. Legacy cameraMovement values are ignored.
+      function cameraFor() {
+        return { scale: 1, offsetX: 0, offsetY: 0 };
+      }
+
+      // Project photo size slider (percent, default 75 = a bit smaller
+      // than the original box so kinetic text clears the photo).
+      function photoScaleK() {
+        const v = data && typeof data.photoScale === 'number' ? data.photoScale : 75;
+        return Math.min(110, Math.max(55, v)) / 100;
       }
 
       function drawPhoto(image, width, height, camera, imageFit) {
@@ -109,15 +100,25 @@
           // Whole photo in an upper-center box: below the 8% top tab zone,
           // ending at 50% so the Shopee/TikTok product card (bottom 35%)
           // and the kinetic text below it never cover the product.
-          const boxW = width * 0.82;
-          const boxH = height * 0.40;
+          const boxW = width * 0.82 * photoScaleK();
+          const boxH = height * 0.40 * photoScaleK();
           const containFit = Math.min(boxW / image.width, boxH / image.height);
-          const scale = containFit * Math.min(camera.scale, 1.04);
-          const w = image.width * scale;
-          const h = image.height * scale;
-          const x = width * 0.43 - w / 2 + camera.offsetX * width * 0.35;
-          const y = height * 0.10 + (boxH - h) / 2 + camera.offsetY * height * 0.35;
+          const w = image.width * containFit;
+          const h = image.height * containFit;
+          const x = width * 0.43 - w / 2;
+          const y = height * 0.10 + (boxH - h) / 2;
+          const radius = Math.round(width * 0.028);
           context.save();
+          context.shadowColor = 'rgba(0,0,0,0.45)';
+          context.shadowBlur = width * 0.035;
+          context.shadowOffsetY = height * 0.008;
+          context.fillStyle = '#ffffff';
+          roundRect(x, y, w, h, radius);
+          context.fill();
+          context.restore();
+          context.save();
+          roundRect(x, y, w, h, radius);
+          context.clip();
           try { context.filter = 'saturate(1.06) contrast(1.03)'; } catch { /* older engines */ }
           context.drawImage(image, x, y, w, h);
           context.restore();
@@ -224,7 +225,7 @@
 
         if (style === 'hook') {
           // Big centered statement in the middle of the frame.
-          const centerY = height * 0.50; // block + underline end above the 65% line
+          const centerY = height * 0.515; // clears the still photo card above, ends above the 65% line
           const firstBaseline = centerY - blockHeight / 2 + fontSize * 0.85;
           context.textAlign = 'center';
           context.shadowColor = 'rgba(0,0,0,0.6)';
@@ -660,7 +661,7 @@
       // soft shadow; opaque photos get a sticker card (white frame + tilt).
       function drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h) {
         const isEnd = index === count - 1 && count > 1;
-        const sizeK = (mode.productSize ?? 100) / 100;
+        const sizeK = ((mode.productSize ?? 100) / 100) * photoScaleK();
         const stageH = h * (isEnd ? 0.26 : index === 0 ? 0.28 : 0.30) * sizeK;
         const stageW = w * (isEnd ? 0.52 : 0.74) * sizeK;
         const fit = Math.min(stageW / image.width, stageH / image.height);
@@ -668,16 +669,19 @@
         const ih = image.height * fit;
         const cx = w / 2;
         const cy = isEnd ? h * 0.24 : h * ((mode.productY ?? 32) / 100); // product upper-center, clear of bottom-35% card zone
+        // Built-in modes: photo stays still; only the scene transition
+        // moves it. Custom modes keep their user-edited enter/bob.
+        const stillPhoto = mode.bobAmount === undefined;
         const e = clamp(localTime / (0.55 / ((mode.enterSpeed ?? 100) / 100)), 0, 1);
         let scale = 1;
         let dx = 0;
         let dy = 0;
-        if (mode.enter === 'pop') scale = Math.max(0.01, easeOutBack(e));
-        else if (mode.enter === 'rise') { scale = 0.92 + 0.08 * easeOut(e); dy = (1 - easeOut(e)) * h * 0.05; }
-        else if (mode.enter === 'slide') { dx = (1 - easeOut(e)) * w * 0.38 * (index % 2 ? -1 : 1); }
-        else if (mode.enter === 'zoom') scale = 0.68 + 0.32 * easeOut(e);
-        const bobPhase = Math.sin(t * 4.4);
-        const bobK = (mode.bobAmount ?? 100) / 100;
+        if (!stillPhoto && mode.enter === 'pop') scale = Math.max(0.01, easeOutBack(e));
+        else if (!stillPhoto && mode.enter === 'rise') { scale = 0.92 + 0.08 * easeOut(e); dy = (1 - easeOut(e)) * h * 0.05; }
+        else if (!stillPhoto && mode.enter === 'slide') { dx = (1 - easeOut(e)) * w * 0.38 * (index % 2 ? -1 : 1); }
+        else if (!stillPhoto && mode.enter === 'zoom') scale = 0.68 + 0.32 * easeOut(e);
+        const bobPhase = stillPhoto ? 0 : Math.sin(t * 4.4);
+        const bobK = stillPhoto ? 0 : (mode.bobAmount ?? 0) / 100;
         const bob = bobPhase * h * 0.006 * bobK;
         const tilt = bobPhase * 1.3 * bobK;
         // Ground shadow, synced with the bob.
@@ -941,9 +945,12 @@
           drawMotionEndcard(scene, mode, localTime, scene.duration, t, w, h);
         } else if (index === 0) {
           drawChip(mode.badgeText || data.productName, mode, w * ((mode.badgeX ?? 43) / 100), h * ((mode.badgeY ?? 10) / 100), w, localTime, 0.05);
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.135 + h * ((mode.titleY ?? 0) / 100); // below top tab zone
+          // Hook kinetic text below the still photo (photo upper-center,
+          // text plays underneath), ending above the 65% line even at
+          // 3 lines. Free-position custom titles keep their own spot.
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.485 + h * ((mode.titleY ?? 0) / 100);
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
-          const headSize = Math.round(w * 0.088 * ((mode.titleSize ?? 100) / 100));
+          const headSize = Math.round(w * 0.078 * ((mode.titleSize ?? 100) / 100));
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink);
           if (mode.supportText) {
             context.save();
@@ -981,12 +988,15 @@
         // never show stale pixels from the previous frame at the edges.
         context.fillStyle = mode.bg[1];
         context.fillRect(0, 0, w, h);
-        if (index > 0 && mode.transition !== 'cut' && localTime < transitionLength) {
+        const sceneTransition = ['cut', 'fade', 'dissolve', 'slide', 'wipe', 'zoom', 'whip', 'glitch', 'spin', 'flash', 'iris', 'blur', 'drop'].includes(scene.transition)
+          ? scene.transition
+          : mode.transition;
+        if (index > 0 && sceneTransition !== 'cut' && localTime < transitionLength) {
           const amount = smooth(localTime / transitionLength);
           const previous = data.scenes[index - 1];
           const paintPrev = (alpha, fx) => drawMotionScene(previous, index - 1, previous.duration, t, mode, alpha, (fx && fx.dx) || 0, null, fx);
           const paintCurr = (alpha, fx) => drawMotionScene(scene, index, localTime, t, mode, alpha, (fx && fx.dx) || 0, null, fx);
-          paintTransition(mode.transition, amount, paintPrev, paintCurr, w, h, false);
+          paintTransition(sceneTransition, amount, paintPrev, paintCurr, w, h, false);
         } else {
           drawMotionScene(scene, index, localTime, t, mode, 1);
         }
@@ -1100,7 +1110,9 @@
           drawEndcard(scene, localTime, scene.duration, width, height);
         } else {
           drawShading(width, height, style);
-          drawBadge(width, height, localTime);
+          // Product-name badge only over a full-frame (cover) photo; in
+          // contain mode it would cover the listing photo's own header.
+          if (scene.imageFit === 'cover') drawBadge(width, height, localTime);
           drawMainText(sceneMeta[index], width, height, localTime, scene.duration, style, scene);
         }
         context.restore();

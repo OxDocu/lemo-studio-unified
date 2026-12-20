@@ -82,7 +82,6 @@ import {
   type AffiliateStage,
   type AffiliateWorkflow,
   type AffiliateWorkflowStep,
-  type CameraMovement,
   type NewAffiliateAudioUpload,
   type NewProductPhoto,
   type ProductBrief,
@@ -247,6 +246,20 @@ export function AffiliateWorkflowPage() {
   const geminiReady = hasGeminiApiKey()
   const [previewIndex, setPreviewIndex] = useState(0)
   const [showSafeZone, setShowSafeZone] = useState(true)
+  // Previous scene's photo layer, kept briefly so Next/Previous scene
+  // plays the incoming scene's transition (fade/slide/zoom/blur/...)
+  // instead of a hard cut. The photo itself stays still within a scene.
+  const [leavingPreview, setLeavingPreview] = useState<{
+    sceneId: string
+    src?: string
+    fit: 'contain' | 'cover'
+    transition: SceneTransition
+  } | null>(null)
+  useEffect(() => {
+    if (!leavingPreview) return
+    const timer = window.setTimeout(() => setLeavingPreview(null), 700)
+    return () => window.clearTimeout(timer)
+  }, [leavingPreview])
   const [rendering, setRendering] = useState(false)
   const [renderProgress, setRenderProgress] = useState<AffiliateRenderProgress | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -1135,7 +1148,7 @@ export function AffiliateWorkflowPage() {
           cameraMovement: 'static',
           onScreenText: '',
           narration: '',
-          transition: 'cut',
+          transition: 'fade',
         },
       ],
     }))
@@ -1164,6 +1177,25 @@ export function AffiliateWorkflowPage() {
 
   const currentScene = workflow.scenes[previewIndex]
   const currentPreview = currentScene ? imageUrls(previews, currentScene.imageId) : undefined
+  const photoScale = Math.min(110, Math.max(55, workflow.photoScale ?? 75))
+
+  function goToPreview(index: number) {
+    const target = Math.max(0, Math.min(workflow.scenes.length - 1, index))
+    if (target === previewIndex) return
+    const from = workflow.scenes[previewIndex]
+    const to = workflow.scenes[target]
+    if (from && to && to.transition !== 'cut') {
+      setLeavingPreview({
+        sceneId: from.id,
+        src: imageUrls(previews, from.imageId),
+        fit: from.imageFit ?? 'contain',
+        transition: to.transition,
+      })
+    } else {
+      setLeavingPreview(null)
+    }
+    setPreviewIndex(target)
+  }
   const validProjectRoute = Number.isSafeInteger(numericProjectId) && Boolean(numericProjectId)
 
   const waitingForProject = !isNew && validProjectRoute && !error && currentProjectId !== numericProjectId
@@ -1543,14 +1575,9 @@ export function AffiliateWorkflowPage() {
                       </select>
                     </label>
                     <label className="form-field affiliate-field">
-                      <span>Camera movement</span>
-                      <select
-                        onChange={(event) => editScene(scene.id, { cameraMovement: event.target.value as CameraMovement })}
-                        value={scene.cameraMovement}
-                      >
-                        <option value="static">Static</option>
-                        <option value="zoom">Zoom</option>
-                        <option value="pan">Pan</option>
+                      <span>Gerakan foto</span>
+                      <select disabled value="static">
+                        <option value="static">Diam — transisi saat ganti gambar</option>
                       </select>
                     </label>
                     <label className="form-field affiliate-field">
@@ -1628,14 +1655,25 @@ export function AffiliateWorkflowPage() {
             <div className="affiliate-preview-layout">
               <div className="affiliate-phone-wrap">
                 <span className="affiliate-preview-device-label">9:16 STORYBOARD PREVIEW</span>
-                <div className={`affiliate-phone-frame motion-${currentScene.cameraMovement} fit-${currentScene.imageFit ?? 'contain'}`} key={currentScene.id}>
+                <div
+                  className={`affiliate-phone-frame fit-${currentScene.imageFit ?? 'contain'}`}
+                  style={{ '--photo-scale': photoScale / 100 } as React.CSSProperties}
+                >
+                  {leavingPreview?.src && (
+                    <div aria-hidden="true" className={`affiliate-preview-photo-layer leaving transition-${leavingPreview.transition} fit-${leavingPreview.fit}`} key={`leaving-${leavingPreview.sceneId}`}>
+                      {leavingPreview.fit === 'contain' && (
+                        <img alt="" className="affiliate-preview-backdrop" src={leavingPreview.src} />
+                      )}
+                      <img alt="" className="affiliate-preview-photo" src={leavingPreview.src} />
+                    </div>
+                  )}
                   {currentPreview ? (
-                    <>
+                    <div className={`affiliate-preview-photo-layer entering transition-${currentScene.transition}`} key={currentScene.id}>
                       {(currentScene.imageFit ?? 'contain') === 'contain' && (
                         <img alt="" aria-hidden="true" className="affiliate-preview-backdrop" src={currentPreview} />
                       )}
                       <img alt={workflow.photos.find((photo) => photo.id === currentScene.imageId)?.fileName || 'Selected product'} className="affiliate-preview-photo" src={currentPreview} />
-                    </>
+                    </div>
                   ) : (
                     <div className="affiliate-preview-image-empty">
                       <ImagePlus size={27} />
@@ -1648,7 +1686,6 @@ export function AffiliateWorkflowPage() {
                     <strong>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => (
                       <span className={`kinetic-word${index === words.length - 1 ? ' kinetic-accent' : ''}`} key={`${index}-${word}`} style={{ animationDelay: `${index * 0.28}s` }}>{word}{index < words.length - 1 ? ' ' : ''}</span>
                     ))}</strong>
-                    {currentScene.narration && <small>{currentScene.narration}</small>}
                   </div>
                   {showSafeZone && (<>
                     <div className="affiliate-safe-zone affiliate-safe-zone-bottom" aria-hidden="true"><span>Kartu produk Shopee/TikTok 35% — kosongkan</span></div>
@@ -1665,20 +1702,38 @@ export function AffiliateWorkflowPage() {
                 <p>{currentScene.visualDescription}</p>
                 <div className="affiliate-preview-meta">
                   <span><Clock3 size={14} /> {formatSeconds(currentScene.duration)}</span>
-                  <span><Clapperboard size={14} /> {currentScene.cameraMovement}</span>
-                  <span>{currentScene.transition} transition</span>
+                  <span><Clapperboard size={14} /> Foto diam</span>
+                  <span>Transisi: {currentScene.transition}</span>
                 </div>
                 <div className="affiliate-preview-fit" role="group" aria-label="Cara foto mengisi layar">
                   <span>Foto:</span>
                   <button aria-pressed={(currentScene.imageFit ?? 'contain') === 'contain'} className={(currentScene.imageFit ?? 'contain') === 'contain' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'contain' })} type="button">Tampilkan utuh (latar blur)</button>
                   <button aria-pressed={currentScene.imageFit === 'cover'} className={currentScene.imageFit === 'cover' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'cover' })} type="button">Penuhi layar (crop)</button>
                 </div>
+                <label className="affiliate-photo-scale">
+                  <span>Ukuran foto: <strong>{photoScale}%</strong></span>
+                  <input
+                    aria-label="Ukuran foto produk"
+                    disabled={(currentScene.imageFit ?? 'contain') === 'cover'}
+                    max={110}
+                    min={55}
+                    onChange={(event) => {
+                      const value = Number(event.target.value)
+                      setWorkflow((current) => ({ ...current, photoScale: value }))
+                      setSaveMessage(null)
+                    }}
+                    step={1}
+                    type="range"
+                    value={photoScale}
+                  />
+                  <small>Kecilkan bila teks kinetik menabrak foto. Tersimpan di proyek, dipakai saat render.</small>
+                </label>
                 <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman (bawah 35%, rel kanan, tab atas)</label>
                 <div className="affiliate-preview-nav">
                   <button
                     className="button button-secondary"
                     disabled={previewIndex <= 0}
-                    onClick={() => setPreviewIndex((index) => Math.max(0, index - 1))}
+                    onClick={() => goToPreview(previewIndex - 1)}
                     type="button"
                   >
                     <ArrowLeft size={14} /> Previous scene
@@ -1686,7 +1741,7 @@ export function AffiliateWorkflowPage() {
                   <button
                     className="button button-primary"
                     disabled={previewIndex >= workflow.scenes.length - 1}
-                    onClick={() => setPreviewIndex((index) => Math.min(workflow.scenes.length - 1, index + 1))}
+                    onClick={() => goToPreview(previewIndex + 1)}
                     type="button"
                   >
                     Next scene <ArrowRight size={14} />
@@ -1699,7 +1754,7 @@ export function AffiliateWorkflowPage() {
                       aria-pressed={index === previewIndex}
                       className={index === previewIndex ? 'selected' : ''}
                       key={scene.id}
-                      onClick={() => setPreviewIndex(index)}
+                      onClick={() => goToPreview(index)}
                       type="button"
                     >
                       {index + 1}

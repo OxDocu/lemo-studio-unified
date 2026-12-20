@@ -6,6 +6,14 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Preview/render storyboard: teks pendukung kecil yang dobel dengan judul
+  kinetik dihilangkan; foto produk diam (tanpa zoom/pan, termasuk nilai
+  cameraMovement lama) dan transisi antar gambar/scene benar-benar jalan
+  di preview (layer masuk/keluar) + renderer klasik/motion mengikuti
+  pilihan transisi scene; slider Ukuran foto 55–110% (default 75%, lebih
+  kecil dari sebelumnya) di Preview, tersimpan di workflow proyek dan
+  dihormati renderer, foto tampil sebagai kartu sudut membulat +
+  bayangan lembut dengan napas ke teks kinetik di atas garis 65%.
 - Preview storyboard: foto produk utuh di tengah-atas (contain + latar
   blur, opsi crop per scene), teks kinetik per kata beranimasi, panduan
   zona aman di preview + renderer (bawah 35% kartu produk Shopee/TikTok,

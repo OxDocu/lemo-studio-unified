@@ -4370,24 +4370,88 @@ select:focus-visible {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
 }
 
-.affiliate-phone-frame > img.affiliate-preview-photo {
+/* Still product photo card, upper-center. Size follows the project's
+   photoScale slider (default 75% of the old box) so the kinetic text
+   below never touches the photo's own printed text. */
+.affiliate-preview-photo-layer {
   position: absolute;
-  /* Product whole (contain) upper-center, below the 8% top tab zone and
-     clear of the Shopee/TikTok product card (bottom 35%). */
-  top: 10%;
-  right: 7%;
-  left: 7%;
-  width: 86%;
-  height: 40%;
-  object-fit: contain;
-  object-position: center top;
+  inset: 0;
 }
 
-.affiliate-phone-frame.fit-cover > img.affiliate-preview-photo {
+.affiliate-preview-photo-layer > img.affiliate-preview-photo {
+  position: absolute;
+  top: 10%;
+  left: 50%;
+  width: auto;
+  height: auto;
+  max-width: calc(86% * var(--photo-scale, 0.75));
+  max-height: calc(40% * var(--photo-scale, 0.75));
+  border-radius: 12px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  object-fit: contain;
+  transform: translateX(-50%);
+}
+
+.affiliate-phone-frame.fit-cover .affiliate-preview-photo-layer.entering > img.affiliate-preview-photo,
+.affiliate-preview-photo-layer.fit-cover > img.affiliate-preview-photo {
   inset: 0;
   width: 100%;
   height: 100%;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
   object-fit: cover;
+  transform: none;
+}
+
+/* Scene-to-scene photo transitions in the preview: the incoming layer
+   plays the scene's transition, the outgoing layer fades/slides away.
+   Within a scene the photo does not move. */
+.affiliate-preview-photo-layer.entering { animation: affiliate-photo-in 0.65s ease both; }
+.affiliate-preview-photo-layer.leaving { animation: affiliate-photo-out 0.65s ease both; pointer-events: none; }
+.affiliate-preview-photo-layer.entering.transition-slide { animation-name: affiliate-photo-in-slide; }
+.affiliate-preview-photo-layer.leaving.transition-slide { animation-name: affiliate-photo-out-slide; }
+.affiliate-preview-photo-layer.entering.transition-zoom { animation-name: affiliate-photo-in-zoom; }
+.affiliate-preview-photo-layer.leaving.transition-zoom { animation-name: affiliate-photo-out-zoom; }
+.affiliate-preview-photo-layer.entering.transition-blur { animation-name: affiliate-photo-in-blur; }
+.affiliate-preview-photo-layer.leaving.transition-blur { animation-name: affiliate-photo-out-blur; }
+.affiliate-preview-photo-layer.entering.transition-wipe { animation-name: affiliate-photo-in-wipe; }
+.affiliate-preview-photo-layer.entering.transition-drop { animation-name: affiliate-photo-in-drop; }
+.affiliate-preview-photo-layer.leaving.transition-drop { animation-name: affiliate-photo-out-drop; }
+.affiliate-preview-photo-layer.entering.transition-spin { animation-name: affiliate-photo-in-spin; }
+.affiliate-preview-photo-layer.leaving.transition-spin { animation-name: affiliate-photo-out-spin; }
+.affiliate-preview-photo-layer.entering.transition-whip { animation-name: affiliate-photo-in-whip; }
+.affiliate-preview-photo-layer.leaving.transition-whip { animation-name: affiliate-photo-out-whip; }
+.affiliate-preview-photo-layer.entering.transition-glitch { animation-name: affiliate-photo-in-glitch; }
+.affiliate-preview-photo-layer.leaving.transition-glitch { animation-name: affiliate-photo-out-glitch; }
+.affiliate-preview-photo-layer.entering.transition-flash { animation-name: affiliate-photo-in-flash; }
+.affiliate-preview-photo-layer.entering.transition-iris { animation-name: affiliate-photo-in-iris; }
+.affiliate-preview-photo-layer.entering.transition-cut { animation: none; }
+
+@keyframes affiliate-photo-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes affiliate-photo-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes affiliate-photo-in-slide { from { opacity: 0.4; transform: translateX(38%); } to { opacity: 1; transform: translateX(0); } }
+@keyframes affiliate-photo-out-slide { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-22%); } }
+@keyframes affiliate-photo-in-zoom { from { opacity: 0; transform: scale(0.86); } to { opacity: 1; transform: scale(1); } }
+@keyframes affiliate-photo-out-zoom { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(1.14); } }
+@keyframes affiliate-photo-in-blur { from { opacity: 0; filter: blur(14px); } to { opacity: 1; filter: blur(0); } }
+@keyframes affiliate-photo-out-blur { from { opacity: 1; filter: blur(0); } to { opacity: 0; filter: blur(14px); } }
+@keyframes affiliate-photo-in-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes affiliate-photo-in-drop { from { opacity: 0; transform: translateY(-16%); } to { opacity: 1; transform: translateY(0); } }
+@keyframes affiliate-photo-out-drop { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(38%); } }
+@keyframes affiliate-photo-in-spin { from { opacity: 0; transform: rotate(4deg) scale(0.93); } to { opacity: 1; transform: rotate(0) scale(1); } }
+@keyframes affiliate-photo-out-spin { from { opacity: 1; transform: rotate(0) scale(1); } to { opacity: 0; transform: rotate(-5deg) scale(0.92); } }
+@keyframes affiliate-photo-in-whip { from { opacity: 0.3; transform: translateX(55%) scaleX(1.25); } to { opacity: 1; transform: translateX(0) scaleX(1); } }
+@keyframes affiliate-photo-out-whip { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(-55%) scaleX(1.25); } }
+@keyframes affiliate-photo-in-glitch { 0% { opacity: 0; transform: translateX(-9px); } 35% { opacity: 1; transform: translateX(7px); } 70% { transform: translateX(-4px); } 100% { opacity: 1; transform: translateX(0); } }
+@keyframes affiliate-photo-out-glitch { 0% { opacity: 1; transform: translateX(0); } 40% { opacity: 0.7; transform: translateX(8px); } 100% { opacity: 0; transform: translateX(-10px); } }
+@keyframes affiliate-photo-in-flash { 0% { opacity: 0; filter: brightness(2.4); } 45% { opacity: 1; filter: brightness(1.7); } 100% { opacity: 1; filter: brightness(1); } }
+@keyframes affiliate-photo-in-iris { from { clip-path: circle(8% at 50% 32%); } to { clip-path: circle(95% at 50% 32%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .affiliate-preview-photo-layer.entering,
+  .affiliate-preview-photo-layer.leaving { animation: none; }
 }
 
 .affiliate-preview-backdrop {
@@ -4474,24 +4538,6 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.motion-zoom > img.affiliate-preview-photo {
-  animation: affiliate-preview-zoom 4s ease-in-out infinite alternate;
-}
-
-.motion-pan > img.affiliate-preview-photo {
-  animation: affiliate-preview-pan 5s ease-in-out infinite alternate;
-}
-
-@keyframes affiliate-preview-zoom {
-  from { transform: scale(1); }
-  to { transform: scale(1.09); }
-}
-
-@keyframes affiliate-preview-pan {
-  from { transform: scale(1.06) translateX(-2%); }
-  to { transform: scale(1.06) translateX(2%); }
-}
-
 /* Animated scene text in the storyboard preview: loops per scene and
    restarts on scene change because the copy node is keyed by scene id. */
 .affiliate-preview-scene-copy > strong {
@@ -4544,10 +4590,7 @@ select:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .affiliate-preview-scene-copy > strong,
-  .affiliate-preview-scene-copy > small,
-  .motion-zoom > img.affiliate-preview-photo,
-  .motion-pan > img.affiliate-preview-photo {
+  .affiliate-preview-scene-copy > strong {
     animation: none;
   }
 }
@@ -4578,6 +4621,18 @@ select:focus-visible {
   background: #30261e;
   color: #edc39b;
 }
+
+.affiliate-photo-scale {
+  display: grid;
+  gap: 5px;
+  margin-top: 13px;
+  color: #a9a39a;
+  font-size: 10px;
+}
+
+.affiliate-photo-scale strong { color: #edc39b; }
+.affiliate-photo-scale input[type='range'] { width: 100%; accent-color: #c98f4e; }
+.affiliate-photo-scale small { color: #8d877d; font-size: 9px; line-height: 1.45; }
 
 .kinetic-word {
   display: inline-block;

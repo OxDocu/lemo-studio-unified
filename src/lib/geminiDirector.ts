@@ -502,7 +502,6 @@ const storyboardSchema: GeminiSchema = {
   required: ['scenes'],
 }
 
-const cameraMovements: CameraMovement[] = ['zoom', 'pan', 'static']
 const transitions: SceneTransition[] = ['cut', 'fade', 'dissolve', 'slide', 'wipe', 'zoom', 'whip', 'glitch', 'spin', 'flash', 'iris', 'blur', 'drop']
 
 /**
@@ -585,7 +584,7 @@ export async function generateStoryboardWithGemini(
     '- narration: potongan narasi untuk adegan itu; gabungan semua adegan harus sama dengan narasi penuh, tanpa mengubah kata-kata.',
     '- onScreenText: teks yang tampil di layar, maksimal 7 kata, boleh berbeda dari narasi (lebih ringkas dan memancing).',
     '- photoIndex: indeks foto yang paling cocok untuk adegan itu. Boleh mengulang foto bila perlu.',
-    '- cameraMovement: "zoom" untuk penekanan/detail, "pan" untuk adegan yang terasa bergerak/menjelajah, "static" untuk momen tenang atau CTA. Variasikan dengan alasan, jangan berurutan sama semua.',
+    '- cameraMovement: SELALU "static". Foto produk diam utuh di tengah-atas; permainan visualnya di teks kinetik dan transisi antar adegan, bukan gerakan kamera.',
     '- transition: "cut" untuk tempo cepat, "dissolve" untuk perpindahan halus, "fade" lembut, "zoom" untuk penekanan dramatis, "whip" untuk energi tinggi, "glitch" untuk kesan digital, "spin" untuk kesan playful, "flash" untuk kejutan, "iris" untuk fokus ke produk, "blur" untuk perpindahan lembut, "slide"/"wipe" untuk perpindahan bersih, "drop" untuk kesan santai. Variasikan, dan jangan pakai efek heboh (whip/glitch/spin/flash) di dua adegan berurutan.',
     '- style: gaya visual adegan — variasikan supaya video tidak monoton. Adegan pertama WAJIB "hook" (teks besar di tengah layar), adegan terakhir WAJIB "endcard" (layar penutup dengan tombol CTA), adegan manfaat/detail produk pakai "feature" (teks di dalam kartu), sisanya "standard".',
     '- onScreenText adegan terakhir (endcard): CTA singkat maksimal 5 kata yang menyebut keranjang di KIRI BAWAH layar, contoh "Klik keranjang kiri bawah!". Jangan menulis "keranjang kuning".',
@@ -594,7 +593,7 @@ export async function generateStoryboardWithGemini(
       ? [
           '',
           'CATATAN MODE MOTION GRAPHIC:',
-          '- Video ini dirender sebagai motion graphic 2D: foto produk melayang di atas latar grafis dan teks layar bergerak kata per kata. Gerakan kamera, transisi, dan efek visual diatur oleh template mode, jadi fokuskan keputusanmu pada isi dan urutan adegan.',
+          '- Video ini dirender sebagai motion graphic 2D: foto produk diam di atas latar grafis dan teks layar bergerak kata per kata. Transisi antar adegan mengikuti pilihan transition tiap adegan; fokuskan keputusanmu pada isi dan urutan adegan.',
           '- title: label adegan yang sangat singkat, maksimal 3 kata, karena akan tampil sebagai chip kecil di layar. Contoh: "D-Panthenol", "Tekstur Ringan", "Cara Pakai".',
           '- onScreenText: makin pendek makin kuat untuk tipografi kinetik — usahakan 3-5 kata.',
         ]
@@ -622,7 +621,7 @@ export async function generateStoryboardWithGemini(
       duration: durations[index],
       imageId: photo?.id ?? null,
       visualDescription: String(scene.visualDescription ?? '').trim(),
-      cameraMovement: cameraMovements.includes(scene.cameraMovement) ? scene.cameraMovement : 'zoom',
+      cameraMovement: 'static', // foto diam selalu, apa pun kata model
       onScreenText: String(scene.onScreenText ?? '').trim(),
       narration: String(scene.narration ?? '').trim(),
       transition: transitions.includes(scene.transition) ? scene.transition : 'cut',

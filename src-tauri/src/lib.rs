@@ -122,6 +122,9 @@ struct RenderDemoData {
     /// "custom". The renderer re-validates it before use.
     #[serde(skip_serializing_if = "Option::is_none")]
     custom_motion_mode: Option<CustomMotionMode>,
+    /// Product photo size percent (55-110, default 75) from the Preview
+    /// slider; the renderer clamps it again before use.
+    photo_scale: u16,
 }
 
 /// User-made video mode: palette + pattern + motion choices. Only values
@@ -514,6 +517,9 @@ struct AffiliateWorkflow {
     /// rendering does not depend on the device-local mode library.
     #[serde(default)]
     custom_motion_mode: Option<CustomMotionMode>,
+    /// Photo size percent from the Preview slider; 0 = unset (default 75).
+    #[serde(default)]
+    photo_scale: u16,
 }
 
 #[derive(Deserialize)]
@@ -767,6 +773,9 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
         {
             return Err("A script section exceeds the 3,000 character limit.".to_string());
         }
+    }
+    if workflow.photo_scale != 0 && !(55..=110).contains(&workflow.photo_scale) {
+        return Err("Photo size must be between 55% and 110%.".to_string());
     }
     if workflow.scenes.len() > 20 {
         return Err("A storyboard can contain at most 20 scenes.".to_string());
@@ -1940,6 +1949,11 @@ fn prepare_render_job(
             scenes: render_scenes,
             motion_mode,
             custom_motion_mode,
+            photo_scale: if workflow.photo_scale == 0 {
+                75
+            } else {
+                workflow.photo_scale.clamp(55, 110)
+            },
         };
         let data_json = serde_json::to_vec_pretty(&data)
             .map_err(|error| format!("Could not prepare render data: {error}"))?;
@@ -4666,6 +4680,7 @@ mod tests {
             status: "product".to_string(),
             motion_mode: "classic".to_string(),
             custom_motion_mode: None,
+            photo_scale: 75,
         }
     }
 

@@ -67,7 +67,6 @@ Belum commit/push. Parent yang push.
   dan bisa masuk zona aman; panduan preview yang memperingatkan.
 - Promo/misi kanan atas Shopee tidak dibuatkan zona sendiri; rel kanan
   + tab atas menutup area hindari utamanya.
-- Narasi kecil di preview masih tampil; di render tidak ada narasi visual.
 
 ## File push parent
 Baru: PREVIEW-FIX-NOTES.md.
@@ -79,3 +78,67 @@ src/components/TextAnimationGallery.tsx, src/components/textAnimation.css,
 src/lib/productAnimation.ts, src/lib/customVideoModes.ts,
 src/components/VideoModeGallery.tsx, src/components/videoModeGallery.css,
 CHANGELOG.md.
+
+## Batch foto diam + transisi + ukuran foto (screenshot ZEEGY lanjutan)
+- Teks pendukung kecil (narasi) di bawah judul kinetik dihilangkan dari
+  preview; renderer memang tidak pernah menggambar narasi. Data narasi
+  tetap ada di storyboard untuk VO/naskah.
+- Foto produk diam: generator lokal + prompt Gemini selalu `static`,
+  dropdown storyboard jadi "Diam — transisi saat ganti gambar", preview
+  tidak lagi menganimasikan zoom/pan, renderer klasik mengabaikan
+  cameraMovement lama (zoom/pan proyek lama tidak bergerak lagi), mode
+  motion bawaan tanpa enter/bob (mode custom tetap menghormati
+  enter/bob hasil edit user; default custom baru bob 0).
+- Transisi antar gambar: preview Next/Previous/picker memainkan layer
+  foto lama keluar + foto baru masuk sesuai transisi scene tujuan
+  (fade/dissolve/slide/wipe/zoom/whip/glitch/spin/flash/iris/blur/drop;
+  cut = potong langsung), 0,65 detik, hormati prefers-reduced-motion.
+  Renderer klasik sudah memakai transisi scene; renderer motion
+  sekarang juga mengikuti transisi scene (sebelumnya transisi bawaan
+  mode), mode hanya jadi fallback bila nilai scene tidak dikenal.
+- Slider Ukuran foto di Preview: 55–110%, default 75% dari kotak lama,
+  tersimpan `photoScale` di workflow (Rust: 0 = belum diatur -> 75,
+  validasi 55–110), diteruskan ke render.json, dihormati renderer
+  klasik (kotak contain) + motion (stage produk, dikali productSize
+  custom). Nonaktif saat foto mode crop (cover). Foto contain tampil
+  sebagai kartu sudut membulat + bayangan lembut di preview + klasik.
+- Teks kinetik tidak menabrak foto: terukur di preview dummy persegi
+  foto 11,2–40,3% tinggi, teks 48,2–62,6%, celah 7,9%, di atas garis
+  65% dan kiri rel kanan. Hook klasik font 0,082 + pusat 51,5%; hook
+  motion teks kinetik dipindah ke bawah foto (mulai 48,5%, font 0,078,
+  3 baris selesai ~63,4%). Badge nama produk klasik hanya tampil di
+  mode cover (contain: tidak menutup header foto listing).
+
+### Tes batch ini
+- `npm run build` lulus; oxlint file berubah 0 error (2 warning lama
+  exhaustive-deps/set-state di halaman yang sama).
+- Screenshot mock Tauri proyek dummy ZEEGY (foto persegi, narasi ada,
+  cameraMovement lama zoom/pan): teks kecil hilang, slider 75%,
+  foto kartu membulat lebih kecil, celah foto-teks 7,9%:
+  ~/workspace/lemo-ui-screenshots/22-foto-diam-transisi.png (dilihat).
+- Transisi preview terbukti: klik Next scene -> layer entering
+  `transition-slide` animation `affiliate-photo-in-slide` + layer
+  leaving `affiliate-photo-out-slide` (computed style + screenshot
+  tengah transisi). Slider 75->55 mengecilkan foto 51,7%->37,9% lebar
+  frame (terukur DOM).
+- Frame renderer nyata Chromium 540x960 (render.json dummy
+  photoScale 75): klasik hook/feature foto kartu diam + teks di bawah
+  celah jelas, frame tengah transisi slide; motion pastel-pop hook
+  teks di bawah foto, transisi slide mengikuti scene (bukan zoom
+  bawaan mode), feature bersih. Semua dilihat sendiri.
+
+### Batasan batch ini
+- Compile Tauri/Rust penuh + render MP4 menunggu CI/Windows user
+  (perubahan Rust hanya field photo_scale + validasi + clamp).
+- Mode custom lama dengan bob/enter tersimpan tetap bergerak sesuai
+  editan user; judul bebas custom tetap bisa menabrak foto/zona aman.
+- Slider ukuran tidak berlaku di mode crop (cover penuhi layar).
+- Transisi preview menganimasikan layer foto+latar blur; teks kinetik
+  restart per scene seperti sebelumnya.
+
+### File push parent (batch ini)
+Berubah: src/pages/AffiliateWorkflowPage.tsx, src/App.css,
+src/types/affiliate.ts, src/lib/affiliateGenerator.ts,
+src/lib/geminiDirector.ts, src/lib/customVideoModes.ts,
+src-tauri/src/lib.rs, src-tauri/src/render-demo.html,
+PREVIEW-FIX-NOTES.md, CHANGELOG.md.

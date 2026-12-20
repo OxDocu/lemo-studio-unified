@@ -76,7 +76,7 @@ export function generateDemoStoryboard(workflow: AffiliateWorkflow): StoryboardS
       visualDescription: image
         ? `Tampilkan foto produk “${image.fileName}” yang dipilih pengguna.`
         : 'Tambahkan foto produk untuk menjadi referensi visual adegan ini.',
-      cameraMovement: index % 3 === 0 ? 'static' : index % 3 === 1 ? 'zoom' : 'pan',
+      cameraMovement: 'static', // foto produk diam; permainan visual di teks kinetik + transisi antar scene
       onScreenText: narration,
       narration,
       transition: index === 0 ? 'cut' : index === count - 1 ? 'fade' : (['dissolve', 'zoom', 'slide', 'wipe', 'blur'] as const)[index % 5],
