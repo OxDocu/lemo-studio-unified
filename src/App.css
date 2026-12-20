@@ -6079,44 +6079,53 @@ a.simple-flow-card:hover {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Posisi dua baris (permintaan user): baris 1 judul+Aman+perataan,
+   baris 2 Geser X/Y/Skala lega, tidak lagi dijejalkan satu baris. */
 .caption-step3-mini .caption-placement {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+}
+.caption-step3-mini .caption-placement-head {
   display: flex;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 14px;
-  padding: 8px 12px;
 }
-.caption-step3-mini .caption-placement-head { gap: 8px; }
-.caption-step3-mini .caption-placement-head small { display: none; }
-.caption-step3-mini .caption-placement-head .button { padding: 4px 10px; font-size: 10.5px; }
+.caption-step3-mini .caption-placement-head strong { font-size: 13px; }
+.caption-step3-mini .caption-placement-head small { flex: 1; font-size: 10.5px; }
+.caption-step3-mini .caption-placement-head .button { padding: 7px 14px; font-size: 11.5px; }
+.caption-step3-mini .caption-align-group { display: flex; gap: 6px; margin-left: auto; }
+.caption-step3-mini .caption-align-group .captions-chip {
+  width: 42px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.caption-step3-mini .caption-placement-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
 .caption-step3-mini .caption-placement-row {
-  display: flex;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: 'label label' 'slider number';
+  gap: 5px 10px;
   align-items: center;
-  font-size: 10.5px;
+  font-size: 11.5px;
 }
-.caption-step3-mini .caption-placement-row input[type='range'] { width: 90px; }
-.caption-step3-mini .caption-placement-number input { width: 48px; height: 26px; padding: 0 5px; font-size: 10.5px; }
-.caption-step3-mini .caption-align-group { gap: 4px; }
-.caption-step3-mini .caption-warning { flex-basis: 100%; }
-/* Baris posisi benar-benar satu baris di kolom kanan yang sempit. */
-.caption-step3-mini .caption-placement { flex-wrap: nowrap; gap: 6px 10px; overflow-x: auto; }
-.caption-step3-mini .caption-placement-head strong { white-space: nowrap; }
-.caption-step3-mini .caption-placement-row { flex: 0 0 auto; gap: 4px; white-space: nowrap; }
-.caption-step3-mini .caption-placement-row input[type='range'] { width: 52px; }
-.caption-step3-mini .caption-placement-number input { width: 42px; }
-.caption-step3-mini .caption-align-group .captions-chip { padding: 3px 7px; }
-.caption-step3-mini .caption-warning { flex-basis: auto; }
-@media (max-width: 900px) {
-  .caption-step3-mini .caption-placement { flex-wrap: wrap; overflow-x: visible; }
+.caption-step3-mini .caption-placement-row > span:first-child { grid-area: label; }
+.caption-step3-mini .caption-placement-row input[type='range'] { grid-area: slider; width: 100%; }
+.caption-step3-mini .caption-placement-number { grid-area: number; }
+.caption-step3-mini .caption-placement-number input {
+  width: 64px;
+  height: 36px;
+  padding: 0 8px;
+  font-size: 12.5px;
 }
-.caption-step3-mini .caption-placement-head { display: contents; }
-.caption-step3-mini .caption-align-row > span:first-child { display: none; }
-.caption-step3-mini .caption-placement { gap: 6px; padding: 8px 10px; }
-.caption-step3-mini .caption-placement-row input[type='range'] { width: 40px; }
-.caption-step3-mini .caption-placement-number input { width: 38px; }
-.caption-step3-mini .caption-placement { gap: 4px; }
-.caption-step3-mini .caption-placement-row input[type='range'] { width: 32px; }
-.caption-step3-mini .caption-placement-head .button { padding: 4px 7px; }
-.caption-step3-mini .caption-placement-row input[type='range'] { width: 28px; }
-.caption-step3-mini .caption-placement-number input { width: 44px; }
+@media (max-width: 560px) {
+  .caption-step3-mini .caption-placement-controls { grid-template-columns: 1fr; }
+}

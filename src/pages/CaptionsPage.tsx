@@ -1389,7 +1389,31 @@ export function CaptionsPage() {
                 >
                   <RotateCcw size={13} /> Aman
                 </button>
+                <div className="caption-align-group" role="group" aria-label="Perataan caption">
+                  {(
+                    [
+                      { value: 'kiri', label: 'Kiri', Icon: AlignLeft },
+                      { value: 'tengah', label: 'Tengah', Icon: AlignCenter },
+                      { value: 'kanan', label: 'Kanan', Icon: AlignRight },
+                    ] as const
+                  ).map(({ value, label, Icon }) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={`captions-chip${
+                        placement.align === value ? ' captions-chip-active' : ''
+                      }`}
+                      aria-pressed={placement.align === value}
+                      aria-label={`Perataan ${label}`}
+                      title={`Perataan ${label}`}
+                      onClick={() => setPlacement((prev) => ({ ...prev, align: value }))}
+                    >
+                      <Icon size={13} />
+                    </button>
+                  ))}
+                </div>
               </div>
+              <div className="caption-placement-controls">
               <PlacementRow
                 label="Geser X"
                 value={placement.xPercent}
@@ -1417,32 +1441,6 @@ export function CaptionsPage() {
                   setPlacement((prev) => ({ ...prev, scalePercent: Math.round(scalePercent) }))
                 }
               />
-              <div className="caption-placement-row caption-align-row">
-                <span>Perataan</span>
-                <div className="caption-align-group" role="group" aria-label="Perataan caption">
-                  {(
-                    [
-                      { value: 'kiri', label: 'Kiri', Icon: AlignLeft },
-                      { value: 'tengah', label: 'Tengah', Icon: AlignCenter },
-                      { value: 'kanan', label: 'Kanan', Icon: AlignRight },
-                    ] as const
-                  ).map(({ value, label, Icon }) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={`captions-chip${
-                        placement.align === value ? ' captions-chip-active' : ''
-                      }`}
-                      aria-pressed={placement.align === value}
-                      aria-label={`Perataan ${label}`}
-                      title={`Perataan ${label}`}
-                      onClick={() => setPlacement((prev) => ({ ...prev, align: value }))}
-                    >
-                      <Icon size={13} />
-                    </button>
-                  ))}
-                </div>
-                <span />
               </div>
               {inCartZone && (
                 <p className="caption-warning" role="alert">

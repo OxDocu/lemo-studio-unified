@@ -6,6 +6,10 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Diubah
+- Panel Posisi caption dibagi dua baris (permintaan user): baris 1
+  judul Posisi + tombol Aman + perataan lega, baris 2 Geser X/Y/Skala
+  dengan slider panjang dan kotak angka besar. Tidak lagi dijejalkan
+  satu baris kecil. Animasi teks belum digabung ke render MP4.
 - Halaman Caption mini (visualisasi disetujui user): kartu model
   caption jadi strip chip 56px, 12 preset dalam 2 baris padat (gaya
   warna tetap kebaca, detail di tooltip), posisi caption satu baris
