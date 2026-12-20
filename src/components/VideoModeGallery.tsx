@@ -138,7 +138,7 @@ function ModeStage({
           borderWidth: def?.productFrame === 'none' ? 0 : undefined,
           borderRadius: def?.productFrame === 'circle' ? '50%' : def ? `${12 * (def.frameRadius / 100)}%` : undefined,
           width: def ? `${46 * (def.productSize / 100)}%` : undefined,
-          marginTop: def ? `${(def.productY - 56) * 1.6}%` : undefined,
+          marginTop: def ? `${(def.productY - 32) * 1.6}%` : undefined,
           boxShadow: def
             ? `0 ${8 * (def.shadowBlur / 100)}px ${18 * (def.shadowBlur / 100)}px rgba(0,0,0,${0.22 * (def.shadowOpacity / 100)})`
             : undefined,
@@ -488,7 +488,7 @@ export default function VideoModeGallery({
               <legend>Produk &amp; bingkai</legend>
               <div className="video-mode-editor-sliders">
                 <SliderField label="Ukuran produk" max={130} min={50} onChange={(v) => set({ productSize: v })} value={editor.def.productSize} />
-                <SliderField label="Posisi produk Y" max={78} min={30} onChange={(v) => set({ productY: v })} value={editor.def.productY} />
+                <SliderField label="Posisi produk Y" max={78} min={20} onChange={(v) => set({ productY: v })} value={editor.def.productY} />
                 <SliderField label="Kelengkungan bingkai" max={300} min={0} onChange={(v) => set({ frameRadius: v })} value={editor.def.frameRadius} />
                 <SliderField label="Kekuatan bayangan" max={100} min={0} onChange={(v) => set({ shadowOpacity: v })} value={editor.def.shadowOpacity} />
                 <SliderField label="Blur bayangan" max={300} min={0} onChange={(v) => set({ shadowBlur: v })} value={editor.def.shadowBlur} />

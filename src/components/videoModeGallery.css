@@ -67,13 +67,13 @@
   align-items: center;
   justify-content: center;
   gap: 7%;
-  padding: 10% 8%;
+  padding: 10% 16% 37% 8%; /* text clear of right rail + bottom-35% card zone */
   box-sizing: border-box;
 }
 .video-mode-stage-large { aspect-ratio: 9 / 16; width: 100%; }
 .video-mode-stage-badge {
   position: absolute;
-  top: 6%;
+  top: 10%;
   left: 8%;
   color: #fff;
   font-size: 0.5em;
@@ -129,7 +129,7 @@
   position: relative;
   color: #fff;
   text-shadow: 0 2px 8px rgba(0,0,0,0.65);
-  margin-bottom: 12%;
+  margin-bottom: 38%; /* above bottom-35% product-card zone */
   padding: 0 8%;
 }
 .video-mode-preview { margin: 0; }
@@ -207,7 +207,7 @@
 .video-mode-stage-text-draggable { cursor: grab; touch-action: none; }
 .video-mode-stage-text-draggable:active { cursor: grabbing; }
 .video-mode-stage-support { font-weight: 600; text-align: center; }
-.video-mode-stage-arrow { position: absolute; left: 5%; bottom: 6%; font-size: 1.1em; font-weight: 900; }
-.video-mode-stage-progress { position: absolute; left: 0; bottom: 0; height: 4px; width: 62%; }
+.video-mode-stage-arrow { position: absolute; left: 5%; bottom: 37%; font-size: 1.1em; font-weight: 900; }
+.video-mode-stage-progress { position: absolute; left: 0; bottom: 35%; height: 4px; width: 62%; }
 .video-mode-stage-confetti { position: absolute; inset: 0; pointer-events: none; }
 .video-mode-stage-confetti i { position: absolute; border-radius: 2px; opacity: 0.65; }

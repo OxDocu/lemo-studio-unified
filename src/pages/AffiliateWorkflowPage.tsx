@@ -1650,7 +1650,11 @@ export function AffiliateWorkflowPage() {
                     ))}</strong>
                     {currentScene.narration && <small>{currentScene.narration}</small>}
                   </div>
-                  {showSafeZone && <div className="affiliate-safe-zone" aria-hidden="true"><span>Zona keranjang TikTok — kosongkan</span></div>}
+                  {showSafeZone && (<>
+                    <div className="affiliate-safe-zone affiliate-safe-zone-bottom" aria-hidden="true"><span>Kartu produk Shopee/TikTok 35% — kosongkan</span></div>
+                    <div className="affiliate-safe-zone affiliate-safe-zone-right" aria-hidden="true"><span>Rel tombol kanan 14%</span></div>
+                    <div className="affiliate-safe-zone affiliate-safe-zone-top" aria-hidden="true"><span>Tab atas 8%</span></div>
+                  </>)}
                   <span className="affiliate-preview-duration">{currentScene.duration}s</span>
                 </div>
                 <span className="affiliate-preview-no-render">Storyboard preview only · MP4 rendering is a separate step</span>
@@ -1669,7 +1673,7 @@ export function AffiliateWorkflowPage() {
                   <button aria-pressed={(currentScene.imageFit ?? 'contain') === 'contain'} className={(currentScene.imageFit ?? 'contain') === 'contain' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'contain' })} type="button">Tampilkan utuh (latar blur)</button>
                   <button aria-pressed={currentScene.imageFit === 'cover'} className={currentScene.imageFit === 'cover' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'cover' })} type="button">Penuhi layar (crop)</button>
                 </div>
-                <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman bawah</label>
+                <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman (bawah 35%, rel kanan, tab atas)</label>
                 <div className="affiliate-preview-nav">
                   <button
                     className="button button-secondary"

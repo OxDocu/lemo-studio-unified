@@ -58,8 +58,8 @@
 
       function layoutSceneText(scene, width, height, style) {
         const text = scene.onScreenText || scene.title || '';
-        const inset = width * 0.085;
-        const maxWidth = width - inset * 2;
+        const inset = width * 0.07;
+        const maxWidth = width * 0.79; // ends at 86%: clear of the right action rail (14%)
         let fontSize = Math.round(width * (style === 'hook' ? 0.09 : 0.062));
         let lines = [];
         // Shrink the font until the text fits in at most 3 lines.
@@ -106,12 +106,17 @@
           try { context.filter = 'blur(42px) brightness(0.72) saturate(1.15)'; } catch { /* older engines */ }
           context.drawImage(image, (width - image.width * coverFit) / 2, (height - image.height * coverFit) / 2, image.width * coverFit, image.height * coverFit);
           context.restore();
-          const containFit = Math.min(width / image.width, height / image.height);
+          // Whole photo in an upper-center box: below the 8% top tab zone,
+          // ending at 50% so the Shopee/TikTok product card (bottom 35%)
+          // and the kinetic text below it never cover the product.
+          const boxW = width * 0.82;
+          const boxH = height * 0.40;
+          const containFit = Math.min(boxW / image.width, boxH / image.height);
           const scale = containFit * Math.min(camera.scale, 1.04);
           const w = image.width * scale;
           const h = image.height * scale;
-          const x = (width - w) / 2 + camera.offsetX * width * 0.35;
-          const y = (height - h) / 2 + camera.offsetY * height * 0.35;
+          const x = width * 0.43 - w / 2 + camera.offsetX * width * 0.35;
+          const y = height * 0.10 + (boxH - h) / 2 + camera.offsetY * height * 0.35;
           context.save();
           try { context.filter = 'saturate(1.06) contrast(1.03)'; } catch { /* older engines */ }
           context.drawImage(image, x, y, w, h);
@@ -181,10 +186,10 @@
         context.font = `700 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
         const textWidth = context.measureText(data.productName).width;
         const padX = fontSize * 0.85;
-        const pillW = Math.min(textWidth + padX * 2, width * 0.84);
+        const pillW = Math.min(textWidth + padX * 2, width * 0.76);
         const pillH = fontSize * 2;
         const x = width * 0.06;
-        const y = height * 0.045 - (1 - enter) * height * 0.012;
+        const y = height * 0.095 - (1 - enter) * height * 0.012; // below top tab zone (8%)
         context.globalAlpha = enter;
         context.fillStyle = 'rgba(8,10,14,0.62)';
         roundRect(x, y, pillW, pillH, pillH / 2);
@@ -219,7 +224,7 @@
 
         if (style === 'hook') {
           // Big centered statement in the middle of the frame.
-          const centerY = height * 0.54;
+          const centerY = height * 0.50; // block + underline end above the 65% line
           const firstBaseline = centerY - blockHeight / 2 + fontSize * 0.85;
           context.textAlign = 'center';
           context.shadowColor = 'rgba(0,0,0,0.6)';
@@ -230,7 +235,7 @@
             const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
             context.save();
             context.globalAlpha = alpha * lineEnter;
-            context.fillText(line, width / 2, firstBaseline + i * lineHeight + rise * (1 - lineEnter));
+            context.fillText(line, width * 0.43, firstBaseline + i * lineHeight + rise * (1 - lineEnter));
             context.restore();
           });
           // Accent underline that grows with the entrance.
@@ -238,7 +243,7 @@
           const barW = width * 0.3 * enter;
           const barH = Math.max(5, width * 0.009);
           context.fillStyle = ACCENT;
-          roundRect(width / 2 - barW / 2, centerY + blockHeight / 2 + height * 0.028, barW, barH, barH / 2);
+          roundRect(width * 0.43 - barW / 2, centerY + blockHeight / 2 + height * 0.028, barW, barH, barH / 2);
           context.fill();
           context.restore();
           return;
@@ -251,9 +256,9 @@
           const titleSize = Math.round(width * 0.027);
           const titleGap = scene.title ? titleSize * 1.7 : 0;
           const cardX = inset - padX * 0.6;
-          const cardW = width - inset * 2 + padX * 1.2;
+          const cardW = meta.maxWidth + padX * 1.2; // clear of right action rail
           const cardH = padY * 2 + titleGap + blockHeight;
-          const cardY = height * 0.75 - cardH + rise; // above TikTok cart safe zone (bottom 25%)
+          const cardY = height * 0.648 - cardH + rise; // ends above product-card zone (bottom 35%)
           context.fillStyle = 'rgba(8,10,14,0.68)';
           roundRect(cardX, cardY, cardW, cardH, Math.round(width * 0.02));
           context.fill();
@@ -286,7 +291,7 @@
         }
 
         // standard: bottom-left block with a growing accent bar.
-        const baseY = height * 0.75 - blockHeight; // last line ends above bottom-25% cart safe zone
+        const baseY = height * 0.645 - blockHeight; // last line ends above bottom-35% product-card zone
         context.textAlign = 'left';
         const barW = Math.max(4, width * 0.008);
         const barH = blockHeight * enter;
@@ -326,7 +331,7 @@
         const name = data.productName || scene.title || '';
         const nameSize = Math.round(width * 0.088);
         context.font = `800 ${nameSize}px 'Segoe UI', Arial, sans-serif`;
-        const nameLines = wrapLines(name, width * 0.84, 2);
+        const nameLines = wrapLines(name, width * 0.76, 2);
         const nameHeight = nameLines.length * nameSize * 1.18;
         context.textAlign = 'center';
         context.textBaseline = 'alphabetic';
@@ -334,9 +339,9 @@
         context.shadowBlur = nameSize * 0.3;
         context.shadowOffsetY = nameSize * 0.05;
         context.fillStyle = INK;
-        const nameTop = height * 0.4 - nameHeight / 2;
+        const nameTop = height * 0.34 - nameHeight / 2;
         nameLines.forEach((line, i) => {
-          context.fillText(line, width / 2, nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
+          context.fillText(line, width * 0.43, nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
         });
 
         // The scene text becomes a CTA pill "button".
@@ -344,11 +349,11 @@
         if (cta) {
           const ctaSize = Math.round(width * 0.04);
           context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
-          const textWidth = Math.min(context.measureText(cta).width, width * 0.8);
+          const textWidth = Math.min(context.measureText(cta).width, width * 0.68);
           const pillW = textWidth + ctaSize * 2.2;
           const pillH = ctaSize * 2.15;
-          const pillX = width / 2 - pillW / 2;
-          const pillY = nameTop + nameHeight + height * 0.05 + rise;
+          const pillX = width * 0.43 - pillW / 2;
+          const pillY = nameTop + nameHeight + height * 0.04 + rise;
           const pillEnter = easeOut((localTime - 0.18) / 0.5);
           context.save();
           context.globalAlpha = alpha * pillEnter;
@@ -361,7 +366,7 @@
           context.shadowColor = 'transparent';
           context.fillStyle = '#1a1409';
           context.textBaseline = 'middle';
-          context.fillText(cta, width / 2, pillY + pillH / 2 + 1, width * 0.8);
+          context.fillText(cta, width * 0.43, pillY + pillH / 2 + 1, width * 0.68);
           context.restore();
         }
 
@@ -371,7 +376,7 @@
         if (arrowEnter > 0) {
           const bob = Math.sin(localTime * 4.2) * height * 0.006;
           const tipX = width * 0.075;
-          const tipY = height * 0.73 + bob; // points toward cart, stays above safe zone
+          const tipY = height * 0.63 + bob; // points toward cart, stays above product-card zone
           const len = width * 0.06;
           context.save();
           context.globalAlpha = alpha * arrowEnter;
@@ -401,9 +406,9 @@
         const h = Math.max(3, height * 0.0035);
         context.save();
         context.fillStyle = 'rgba(255,255,255,0.22)';
-        context.fillRect(0, height * 0.75 - h, width, h); // progress above cart safe zone
+        context.fillRect(0, height * 0.65 - h, width, h); // progress above product-card zone (bottom 35%)
         context.fillStyle = ACCENT;
-        context.fillRect(0, height * 0.75 - h, width * p, h);
+        context.fillRect(0, height * 0.65 - h, width * p, h);
         context.restore();
       }
 
@@ -466,7 +471,7 @@
           patternScale: num(raw.patternScale, 100, 40, 250),
           patternSpeed: num(raw.patternSpeed, 100, 0, 300),
           productSize: num(raw.productSize, 100, 50, 130),
-          productY: num(raw.productY, 56, 30, 78),
+          productY: num(raw.productY, 32, 20, 78),
           productFrame: ['sticker', 'none', 'rounded', 'circle'].includes(raw.productFrame) ? raw.productFrame : 'sticker',
           frameColor: col(raw.frameColor, '#ffffff'),
           frameRadius: num(raw.frameRadius, 100, 0, 300),
@@ -477,15 +482,15 @@
           badgeColor: optCol(raw.badgeColor),
           badgeTextColor: col(raw.badgeTextColor, '#ffffff'),
           badgeSize: num(raw.badgeSize, 100, 50, 200),
-          badgeX: num(raw.badgeX, 50, 0, 100),
-          badgeY: num(raw.badgeY, 8, 3, 25),
+          badgeX: num(raw.badgeX, 43, 0, 100),
+          badgeY: num(raw.badgeY, 10, 3, 25),
           titleColor: optCol(raw.titleColor),
           titleSize: num(raw.titleSize, 100, 50, 180),
           titleWeight: num(raw.titleWeight, 800, 400, 900),
           titleAlign: ['center', 'left', 'right'].includes(raw.titleAlign) ? raw.titleAlign : 'center',
           titleY: num(raw.titleY, 0, -12, 12),
           titleFree: raw.titleFree === true,
-          titleX: num(raw.titleX, 50, 0, 100),
+          titleX: num(raw.titleX, 43, 0, 100),
           titleYAbs: num(raw.titleYAbs, 18, 0, 100),
           titleRotation: num(raw.titleRotation, 0, -45, 45),
           supportText: txt(raw.supportText, 60),
@@ -494,7 +499,7 @@
           ctaColor: optCol(raw.ctaColor),
           ctaTextColor: col(raw.ctaTextColor, '#ffffff'),
           ctaSize: num(raw.ctaSize, 100, 50, 200),
-          ctaY: num(raw.ctaY, 66, 30, 95),
+          ctaY: num(raw.ctaY, 60, 30, 95),
           ctaPulse: raw.ctaPulse !== false,
           showArrow: raw.showArrow !== false,
           arrowColor: optCol(raw.arrowColor),
@@ -656,13 +661,13 @@
       function drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h) {
         const isEnd = index === count - 1 && count > 1;
         const sizeK = (mode.productSize ?? 100) / 100;
-        const stageH = h * (isEnd ? 0.33 : 0.42) * sizeK;
+        const stageH = h * (isEnd ? 0.26 : index === 0 ? 0.28 : 0.30) * sizeK;
         const stageW = w * (isEnd ? 0.52 : 0.74) * sizeK;
         const fit = Math.min(stageW / image.width, stageH / image.height);
         const iw = image.width * fit;
         const ih = image.height * fit;
         const cx = w / 2;
-        const cy = isEnd ? h * 0.315 : h * ((mode.productY ?? 36) / 100); // product upper-center, text below it
+        const cy = isEnd ? h * 0.24 : h * ((mode.productY ?? 32) / 100); // product upper-center, clear of bottom-35% card zone
         const e = clamp(localTime / (0.55 / ((mode.enterSpeed ?? 100) / 100)), 0, 1);
         let scale = 1;
         let dx = 0;
@@ -749,7 +754,7 @@
 
       // Kinetic headline: each word animates in with a stagger.
       function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color) {
-        const lines = kineticLines(text, w * 0.86, fontSize, mode.titleWeight ?? 800);
+        const lines = kineticLines(text, w * 0.76, fontSize, mode.titleWeight ?? 800); // clear of right rail (14%)
         if (!lines.length) return 0;
         const lineHeight = fontSize * 1.22;
         const spaceW = context.measureText(' ').width;
@@ -764,7 +769,7 @@
         lines.forEach((words, li) => {
           const widths = words.map((word) => context.measureText(word).width);
           const total = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
-          let x = mode.titleAlign === 'left' ? w * 0.07 : mode.titleAlign === 'right' ? w * 0.93 - total : centerX - total / 2;
+          let x = mode.titleAlign === 'left' ? w * 0.06 : mode.titleAlign === 'right' ? w * 0.84 - total : centerX - total / 2;
           const baseY = topY + fontSize * 0.92 + li * lineHeight;
           words.forEach((word, wi) => {
             const delay = wordIndex * 0.07 / ((mode.textSpeed ?? 100) / 100);
@@ -826,8 +831,8 @@
       function drawMotionEndcard(scene, mode, localTime, sceneDur, t, w, h) {
         // Product name as the hero line.
         const name = data.productName || scene.title || '';
-        const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.50 + h * ((mode.titleY ?? 0) / 100);
-        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
+        const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.40 + h * ((mode.titleY ?? 0) / 100);
+        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
         drawKineticText(name, mode, titleCx, titleTop, w, localTime, Math.round(w * 0.082 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         if (mode.supportText) {
           context.save();
@@ -835,7 +840,7 @@
           context.font = `600 ${Math.round(w * 0.036 * ((mode.supportSize ?? 100) / 100))}px 'Segoe UI', Arial, sans-serif`;
           context.fillStyle = mode.supportColor ?? mode.ink;
           context.textAlign = 'center';
-          context.fillText(mode.supportText, titleCx, titleTop + w * 0.16, w * 0.86);
+          context.fillText(mode.supportText, titleCx, titleTop + w * 0.16, w * 0.76);
           context.restore();
         }
         const cta = (scene.onScreenText || '').trim();
@@ -844,20 +849,20 @@
           const p = easeOutBack(clamp((localTime - 0.25) / 0.45, 0, 1));
           if (p > 0) {
             const ctaSize = Math.round(w * 0.042 * ((mode.ctaSize ?? 100) / 100));
-            const ctaY = h * ((mode.ctaY ?? 66) / 100);
+            const ctaY = h * ((mode.ctaY ?? 60) / 100); // pill ends above the 65% line
             context.save();
             context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
-            const tw = Math.min(context.measureText(cta).width, w * 0.78);
+            const tw = Math.min(context.measureText(cta).width, w * 0.68);
             const pillW = (tw + ctaSize * 2.3) * Math.max(0.01, p) * pulse;
             const pillH = ctaSize * 2.2 * Math.max(0.01, p) * pulse;
             context.globalAlpha = clamp(p * 1.7, 0, 1);
             context.fillStyle = mode.ctaColor ?? mode.accent;
-            roundRect(w / 2 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
+            roundRect(w * 0.43 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
             context.fill();
             context.fillStyle = mode.ctaTextColor ?? '#ffffff';
             context.textAlign = 'center';
             context.textBaseline = 'middle';
-            context.fillText(cta, w / 2, ctaY + 1, w * 0.78);
+            context.fillText(cta, w * 0.43, ctaY + 1, w * 0.68);
             context.restore();
           }
           // Arrow to the bottom-left corner, where TikTok's cart button sits.
@@ -865,7 +870,7 @@
           if (arrowP > 0) {
             const bob = Math.sin(t * 4.2) * h * 0.006;
             const tipX = w * 0.075;
-            const tipY = h * 0.73 + bob;
+            const tipY = h * 0.63 + bob; // above product-card zone
             const len = w * 0.06;
             context.save();
             context.globalAlpha = arrowP;
@@ -891,7 +896,7 @@
             const fx = ((i * 137) % 100) / 100 * w;
             const fy = 260 + ((i * 89) % 300);
             const speed = 60 + (i * 31) % 60;
-            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * 0.72); // confetti stays out of cart safe zone
+            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * 0.62); // confetti stays out of product-card zone
             context.save();
             context.globalAlpha = 0.55;
             context.fillStyle = colors[i % colors.length];
@@ -935,9 +940,9 @@
         if (isEnd) {
           drawMotionEndcard(scene, mode, localTime, scene.duration, t, w, h);
         } else if (index === 0) {
-          drawChip(mode.badgeText || data.productName, mode, w * ((mode.badgeX ?? 50) / 100), h * ((mode.badgeY ?? 8) / 100), w, localTime, 0.05);
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.115 + h * ((mode.titleY ?? 0) / 100);
-          const headCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
+          drawChip(mode.badgeText || data.productName, mode, w * ((mode.badgeX ?? 43) / 100), h * ((mode.badgeY ?? 10) / 100), w, localTime, 0.05);
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.135 + h * ((mode.titleY ?? 0) / 100); // below top tab zone
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
           const headSize = Math.round(w * 0.088 * ((mode.titleSize ?? 100) / 100));
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink);
           if (mode.supportText) {
@@ -946,16 +951,16 @@
             context.font = `600 ${Math.round(w * 0.036 * ((mode.supportSize ?? 100) / 100))}px 'Segoe UI', Arial, sans-serif`;
             context.fillStyle = mode.supportColor ?? mode.ink;
             context.textAlign = 'center';
-            context.fillText(mode.supportText, headCx, headTop + headSize * 2.6, w * 0.86);
+            context.fillText(mode.supportText, headCx, headTop + headSize * 2.6, w * 0.76);
             context.restore();
           }
         } else {
           if (scene.title && scene.title !== scene.onScreenText) {
-            drawChip(scene.title, mode, w * ((mode.badgeX ?? 50) / 100), h * 0.62, w, localTime, 0.1);
+            drawChip(scene.title, mode, w * ((mode.badgeX ?? 43) / 100), h * 0.485, w, localTime, 0.1);
           }
-          const headTop = mode.titleFree ? h * (Math.min(mode.titleYAbs ?? 18, 68) / 100) : h * 0.665 + h * ((mode.titleY ?? 0) / 100);
-          const headCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.066 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.51 + h * ((mode.titleY ?? 0) / 100); // kinetic text ends above the 65% line
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         }
         context.restore();
       }
@@ -991,9 +996,9 @@
           const bh = Math.max(3, h * 0.0035);
           context.save();
           context.fillStyle = mode.dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.15)';
-          context.fillRect(0, h * 0.75 - bh, w, bh);
+          context.fillRect(0, h * 0.65 - bh, w, bh); // above product-card zone (bottom 35%)
           context.fillStyle = mode.progressColor ?? mode.accent;
-          context.fillRect(0, h * 0.75 - bh, w * p, bh);
+          context.fillRect(0, h * 0.65 - bh, w * p, bh);
           context.restore();
         }
       }

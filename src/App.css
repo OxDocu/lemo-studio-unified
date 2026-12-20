@@ -4372,12 +4372,13 @@ select:focus-visible {
 
 .affiliate-phone-frame > img.affiliate-preview-photo {
   position: absolute;
-  /* Product sits upper-center, whole (contain); lower area is for kinetic text. */
-  top: 4%;
-  right: 5%;
-  left: 5%;
-  width: 90%;
-  height: 58%;
+  /* Product whole (contain) upper-center, below the 8% top tab zone and
+     clear of the Shopee/TikTok product card (bottom 35%). */
+  top: 10%;
+  right: 7%;
+  left: 7%;
+  width: 86%;
+  height: 40%;
   object-fit: contain;
   object-position: center top;
 }
@@ -4420,17 +4421,18 @@ select:focus-visible {
 
 .affiliate-preview-gradient {
   position: absolute;
-  inset: 34% 0 0;
+  inset: 42% 0 0;
   background: linear-gradient(transparent, rgba(7, 7, 8, 0.91));
   pointer-events: none;
 }
 
 .affiliate-preview-scene-copy {
   position: absolute;
-  /* Safe margins: clear of TikTok's right action rail and bottom caption/CTA zone. */
-  right: 52px;
-  bottom: 27%; /* kinetic text sits above bottom-25% TikTok cart safe zone */
-  left: 15px;
+  /* Safe margins: clear of the right action rail (14%) and the Shopee/
+     TikTok product card (bottom 35%); text ends above the 65% line. */
+  right: 16%;
+  bottom: 37%;
+  left: 6%;
   display: grid;
   gap: 8px;
 }
@@ -4461,8 +4463,8 @@ select:focus-visible {
 
 .affiliate-preview-duration {
   position: absolute;
-  top: 9px;
-  right: 9px;
+  top: 9.5%;
+  left: 6%;
   padding: 5px 7px;
   border: 1px solid rgba(236, 222, 205, 0.24);
   border-radius: 4px;
@@ -5502,24 +5504,50 @@ a.simple-flow-card:hover {
   color: #1d1712;
 }
 
+/* Safe-zone guides from a real Shopee Video screenshot: product card
+   covers the bottom ~35%, the action rail the right 14% from 45% down,
+   and the top tabs ~8%. Important text stays out; free placement may
+   enter, the guide just warns. */
 .affiliate-safe-zone {
   position: absolute;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  height: 25%;
-  border-top: 1px dashed rgba(255, 212, 0, 0.65);
   background: repeating-linear-gradient(45deg, rgba(255,212,0,0.05) 0 8px, transparent 8px 16px);
   pointer-events: none;
 }
 .affiliate-safe-zone > span {
   position: absolute;
-  top: 5px;
-  left: 8px;
-  color: rgba(255, 212, 0, 0.8);
+  color: rgba(255, 212, 0, 0.85);
   font-size: 7px;
   letter-spacing: 0.4px;
+  white-space: nowrap;
 }
+.affiliate-safe-zone-bottom {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 35%;
+  border-top: 1px dashed rgba(255, 212, 0, 0.65);
+}
+.affiliate-safe-zone-bottom > span { top: 5px; left: 8px; }
+.affiliate-safe-zone-right {
+  top: 45%;
+  right: 0;
+  bottom: 0;
+  width: 14%;
+  border-left: 1px dashed rgba(255, 212, 0, 0.45);
+}
+.affiliate-safe-zone-right > span {
+  top: 6px;
+  right: 3px;
+  writing-mode: vertical-rl;
+}
+.affiliate-safe-zone-top {
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 8%;
+  border-bottom: 1px dashed rgba(255, 212, 0, 0.45);
+}
+.affiliate-safe-zone-top > span { bottom: 3px; left: 8px; }
 .affiliate-safe-toggle {
   display: flex;
   gap: 7px;

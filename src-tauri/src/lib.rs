@@ -234,13 +234,13 @@ fn default_pattern_opacity() -> i32 { 100 }
 fn default_pattern_scale() -> i32 { 100 }
 fn default_pattern_speed() -> i32 { 100 }
 fn default_product_size() -> i32 { 100 }
-fn default_product_y() -> i32 { 56 }
+fn default_product_y() -> i32 { 32 }
 fn default_frame_radius() -> i32 { 100 }
 fn default_shadow_opacity() -> i32 { 100 }
 fn default_shadow_blur() -> i32 { 100 }
 fn default_bob_amount() -> i32 { 100 }
 fn default_badge_size() -> i32 { 100 }
-fn default_badge_y() -> i32 { 8 }
+fn default_badge_y() -> i32 { 10 }
 fn default_title_size() -> i32 { 100 }
 fn default_title_weight() -> i32 { 800 }
 fn default_title_y() -> i32 { 0 }
@@ -254,11 +254,11 @@ fn default_frame_color() -> String { "#ffffff".to_string() }
 fn default_white() -> String { "#ffffff".to_string() }
 fn default_product_frame() -> String { "sticker".to_string() }
 fn default_title_align() -> String { "center".to_string() }
-fn default_badge_x() -> i32 { 50 }
-fn default_title_x() -> i32 { 50 }
+fn default_badge_x() -> i32 { 43 }
+fn default_title_x() -> i32 { 43 }
 fn default_title_y_abs() -> i32 { 18 }
 fn default_title_rotation() -> i32 { 0 }
-fn default_cta_y() -> i32 { 66 }
+fn default_cta_y() -> i32 { 60 }
 fn default_true() -> bool { true }
 
 fn is_hex_color(value: &str) -> bool {
@@ -327,7 +327,7 @@ fn validated_custom_motion_mode(mode: &CustomMotionMode) -> Option<CustomMotionM
         pattern_scale: mode.pattern_scale.clamp(40, 250),
         pattern_speed: mode.pattern_speed.clamp(0, 300),
         product_size: mode.product_size.clamp(50, 130),
-        product_y: mode.product_y.clamp(30, 78),
+        product_y: mode.product_y.clamp(20, 78),
         frame_radius: mode.frame_radius.clamp(0, 300),
         shadow_opacity: mode.shadow_opacity.clamp(0, 100),
         shadow_blur: mode.shadow_blur.clamp(0, 300),

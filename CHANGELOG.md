@@ -8,8 +8,9 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ### Ditambah
 - Preview storyboard: foto produk utuh di tengah-atas (contain + latar
   blur, opsi crop per scene), teks kinetik per kata beranimasi, panduan
-  zona aman bawah 25% (keranjang TikTok) di preview + renderer, preset
-  animasi teks Kinetik (ke-15).
+  zona aman di preview + renderer (bawah 35% kartu produk Shopee/TikTok,
+  rel tombol kanan 14% dari 45% ke bawah, tab atas 8%; teks penting
+  selesai di atas garis 65%), preset animasi teks Kinetik (ke-15).
 - Mode video custom: buat/edit/hapus mode sendiri di galeri Mode Video —
   semua komponen editable (gradien+arah, pola+opacity/ukuran/kecepatan,
   produk/bingkai/bayangan, badge teks+warna+posisi, judul warna/ukuran/
