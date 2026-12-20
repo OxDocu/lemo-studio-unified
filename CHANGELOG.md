@@ -6,6 +6,17 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Caption alur baru 4 langkah: 1 Masukkan Video ready (info
+  durasi/resolusi/FPS/audio), 2 Transkrip & Perbaiki (Whisper per
+  segmen+kata, editor klik lompat, Perbaiki dengan AI review
+  sebelum–sesudah, segmen manual untuk video tanpa suara), 3 Pilih
+  Model Caption (galeri 12 preset, pratinjau nempel frame video,
+  panduan safe zone), 4 Render MP4 caption terbakar (audio asli
+  dipertahankan, progress, Buka Folder Output) plus ekspor .ass/.srt
+  sampingan. Penempatan teks caption manual: seret di pratinjau ke
+  mana saja + slider X/Y presisi, perataan kiri/tengah/kanan, skala
+  50–250%; default aman X45/Y58 di atas garis 65%, peringatan bila
+  masuk zona keranjang.
 - Potong Jadi Shorts alur transkrip dulu: 1 Transkrip Audio (Whisper
   per segmen+kata, tersimpan bisa dilanjut), 2 Perbaiki Teks sambil
   mendengarkan (pemutar nempel, kecepatan 0,5–1,25×, ulang segmen,

@@ -1,4 +1,5 @@
-import { invoke } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 
 export interface CaptionPresetSummary {
   id: string
@@ -49,4 +50,83 @@ export function renderTextAnimationAss(
   options: TextAnimationRenderOptions,
 ): Promise<string> {
   return invoke<string>('render_text_animation_ass', { ...options })
+}
+
+// --- Alur Caption 4 langkah: video jadi -> transkrip -> model -> MP4 ------
+
+/** Perataan caption terhadap titik jangkar xPercent. */
+export type CaptionAlign = 'kiri' | 'tengah' | 'kanan'
+
+export interface CaptionVideoProbe {
+  durationSeconds: number
+  width: number
+  height: number
+  fps: number
+  hasAudio: boolean
+}
+
+/** Penempatan manual caption di frame, semua persen dari ukuran frame. */
+export interface CaptionPlacement {
+  /** Titik jangkar horizontal: tepi kiri / tengah / tepi kanan teks. */
+  xPercent: number
+  /** Titik tengah vertikal teks. Di atas 65 masuk zona keranjang produk. */
+  yPercent: number
+  align: CaptionAlign
+  /** Skala ukuran font preset, 50-250 (%). */
+  scalePercent: number
+}
+
+export interface RenderCaptionVideoRequest extends CaptionPlacement {
+  inputPath: string
+  outputPath: string
+  wordsJson: string
+  presetId: string
+}
+
+export interface RenderCaptionVideoResult {
+  ok: boolean
+  outputPath: string
+  durationSeconds: number
+  width: number
+  height: number
+  hasAudio: boolean
+}
+
+export interface CaptionRenderProgress {
+  percent: number
+}
+
+export function probeCaptionVideo(path: string): Promise<CaptionVideoProbe> {
+  return invoke<CaptionVideoProbe>('probe_caption_video', { path })
+}
+
+/** Render .ass dengan penempatan manual (untuk ekspor file sampingan). */
+export function renderCaptionAssPlaced(options: {
+  wordsJson: string
+  presetId: string
+  width: number
+  height: number
+} & CaptionPlacement): Promise<string> {
+  return invoke<string>('render_caption_ass_placed', { ...options })
+}
+
+/** Bakar caption ke video jadi MP4; progress lewat event di bawah. */
+export function renderCaptionVideo(
+  request: RenderCaptionVideoRequest,
+): Promise<RenderCaptionVideoResult> {
+  return invoke<RenderCaptionVideoResult>('render_caption_video', { request })
+}
+
+export function openCaptionOutputFolder(outputPath: string): Promise<void> {
+  return invoke<void>('open_caption_output_folder', { outputPath })
+}
+
+/** Dengarkan progress render MP4. Di luar Tauri tidak melakukan apa-apa. */
+export async function onCaptionRenderProgress(
+  handler: (progress: CaptionRenderProgress) => void,
+): Promise<() => void> {
+  if (!isTauri()) return () => {}
+  return listen<CaptionRenderProgress>('caption-render-progress', (event) => {
+    handler(event.payload)
+  })
 }

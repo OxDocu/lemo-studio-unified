@@ -1,7 +1,8 @@
 use caption_core::model::{Group, Word, WordsPerLine};
 use caption_core::preset::{find_preset, Animation, Emphasis};
 use caption_core::preset_render::{
-    ass_color_from_hex, render_ass_with_preset, CaptionPosition, PresetOptions, VideoGeometry,
+    ass_color_from_hex, render_ass_with_preset, CaptionAlignment, CaptionPosition, PresetOptions,
+    VideoGeometry,
 };
 use caption_core::validate_ass;
 
@@ -355,6 +356,8 @@ fn custom_position_applies_to_glow_and_primary_events_at_playres_resolution() {
         caption_position: Some(CaptionPosition {
             x_percent: 25.0,
             y_percent: 75.0,
+            alignment: CaptionAlignment::Tengah,
+            scale_percent: 100.0,
         }),
         ..PresetOptions::default()
     };
@@ -370,6 +373,98 @@ fn custom_position_applies_to_glow_and_primary_events_at_playres_resolution() {
     assert!(dialogues
         .iter()
         .all(|line| line.contains("{\\an5\\pos(180,960)}")));
+}
+
+fn style_font_size(ass: &str) -> u32 {
+    let style = ass
+        .lines()
+        .find(|line| line.starts_with("Style: Default,"))
+        .expect("baris Style ada");
+    style
+        .split(',')
+        .nth(2)
+        .expect("kolom Fontsize ada")
+        .parse()
+        .expect("Fontsize berupa angka")
+}
+
+#[test]
+fn manual_position_left_align_and_scale_enlarges_font() {
+    // Posisi manual: x 25% dari 1080 = 270, y 70% dari 1920 = 1344,
+    // rata kiri -> \an4, skala 150% -> font preset 96 jadi 144.
+    let preset = find_preset("kata-tebal-putih").unwrap();
+    let position = CaptionPosition {
+        x_percent: 25.0,
+        y_percent: 70.0,
+        alignment: CaptionAlignment::parse("kiri").unwrap(),
+        scale_percent: 150.0,
+    };
+    position.validate().expect("posisi manual valid");
+    let options = PresetOptions {
+        caption_position: Some(position),
+        ..PresetOptions::default()
+    };
+
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &options);
+    let dialogues = dialogue_lines(&ass);
+    assert!(!dialogues.is_empty());
+    assert!(
+        dialogues
+            .iter()
+            .all(|line| line.contains("{\\an4\\pos(270,1344)}")),
+        "semua event harus rata kiri di (270,1344): {dialogues:?}"
+    );
+
+    let baseline =
+        render_ass_with_preset(&words_3(), &preset, portrait(), &PresetOptions::default());
+    assert_eq!(style_font_size(&baseline), 96);
+    assert_eq!(style_font_size(&ass), 144);
+    assert!(style_font_size(&ass) > style_font_size(&baseline));
+}
+
+#[test]
+fn alignment_names_map_to_ass_anchor_values() {
+    assert_eq!(CaptionAlignment::parse("kiri").unwrap().ass_value(), 4);
+    assert_eq!(CaptionAlignment::parse("tengah").unwrap().ass_value(), 5);
+    assert_eq!(CaptionAlignment::parse("kanan").unwrap().ass_value(), 6);
+    assert!(CaptionAlignment::parse("atas").is_err());
+    assert!(CaptionAlignment::parse("").is_err());
+
+    // Rata kanan menghasilkan \an6 di event.
+    let preset = find_preset("kata-tebal-putih").unwrap();
+    let options = PresetOptions {
+        caption_position: Some(CaptionPosition {
+            x_percent: 90.0,
+            y_percent: 70.0,
+            alignment: CaptionAlignment::Kanan,
+            scale_percent: 100.0,
+        }),
+        ..PresetOptions::default()
+    };
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &options);
+    assert!(dialogue_lines(&ass)
+        .iter()
+        .all(|line| line.contains("{\\an6\\pos(972,1344)}")));
+}
+
+#[test]
+fn caption_position_validate_rejects_bad_scale() {
+    let base = CaptionPosition::default();
+    assert!(base.validate().is_ok());
+    for scale in [49.0, 250.1, f64::NAN, f64::INFINITY] {
+        let position = CaptionPosition {
+            scale_percent: scale,
+            ..base
+        };
+        assert!(position.validate().is_err(), "skala {scale} harus ditolak");
+    }
+    for scale in [50.0, 250.0] {
+        let position = CaptionPosition {
+            scale_percent: scale,
+            ..base
+        };
+        assert!(position.validate().is_ok(), "skala {scale} harus diterima");
+    }
 }
 
 #[test]

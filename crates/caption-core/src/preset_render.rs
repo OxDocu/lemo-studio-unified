@@ -13,11 +13,63 @@ const POP_UP_MS: u32 = 90;
 const POP_TOTAL_MS: u32 = 160;
 const POP_MIN_DURATION_MS: u32 = 40;
 
-/// Posisi anchor tengah caption sebagai persentase dari PlayRes.
+/// Perataan horizontal caption terhadap titik jangkar posisinya.
+///
+/// Baris tengah vertikal ASS: kiri = `\an4` (jangkar di tepi kiri teks),
+/// tengah = `\an5` (jangkar di tengah teks), kanan = `\an6` (jangkar di
+/// tepi kanan teks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CaptionAlignment {
+    Kiri,
+    #[default]
+    Tengah,
+    Kanan,
+}
+
+impl CaptionAlignment {
+    /// Parse nama perataan dari UI: "kiri" | "tengah" | "kanan".
+    pub fn parse(value: &str) -> Result<Self, String> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "kiri" => Ok(Self::Kiri),
+            "tengah" => Ok(Self::Tengah),
+            "kanan" => Ok(Self::Kanan),
+            other => Err(format!(
+                "perataan caption harus \"kiri\", \"tengah\", atau \"kanan\", dapat \"{other}\""
+            )),
+        }
+    }
+
+    /// Nilai alignment ASS untuk `\an<n>`.
+    pub fn ass_value(self) -> u8 {
+        match self {
+            Self::Kiri => 4,
+            Self::Tengah => 5,
+            Self::Kanan => 6,
+        }
+    }
+}
+
+/// Posisi bebas caption sebagai persentase dari PlayRes, beserta perataan
+/// terhadap titik jangkar dan skala ukuran font terhadap preset.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CaptionPosition {
     pub x_percent: f64,
     pub y_percent: f64,
+    pub alignment: CaptionAlignment,
+    /// Skala ukuran font style dalam persen (50..=250); 100 = ukuran preset.
+    pub scale_percent: f64,
+}
+
+impl Default for CaptionPosition {
+    fn default() -> Self {
+        Self {
+            x_percent: 50.0,
+            // 58% = zona aman afiliasi (teks selesai di atas kartu produk).
+            y_percent: 58.0,
+            alignment: CaptionAlignment::Tengah,
+            scale_percent: 100.0,
+        }
+    }
 }
 
 impl CaptionPosition {
@@ -31,13 +83,29 @@ impl CaptionPosition {
                 "posisi caption harus berupa persentase finite dalam rentang 0..=100".into(),
             );
         }
+        if !self.scale_percent.is_finite() || !(50.0..=250.0).contains(&self.scale_percent) {
+            return Err(format!(
+                "skala caption harus 50..=250 persen, dapat {}",
+                self.scale_percent
+            ));
+        }
         Ok(())
+    }
+
+    /// Skala aman untuk render: pemanggil seharusnya `validate()` dulu,
+    /// tetapi render tidak boleh menghasilkan ukuran font 0/absurd.
+    fn effective_scale_percent(self) -> f64 {
+        if self.scale_percent.is_finite() {
+            self.scale_percent.clamp(50.0, 250.0)
+        } else {
+            100.0
+        }
     }
 
     fn ass_override(self, geometry: &VideoGeometry) -> String {
         let x = (self.x_percent * f64::from(geometry.width) / 100.0).round() as u32;
         let y = (self.y_percent * f64::from(geometry.height) / 100.0).round() as u32;
-        format!("{{\\an5\\pos({x},{y})}}")
+        format!("{{\\an{}\\pos({x},{y})}}", self.alignment.ass_value())
     }
 }
 
@@ -161,9 +229,17 @@ fn build_group_text(preset: &StylePreset, group: &Group, active: Option<usize>) 
 }
 
 /// Gaya global dari preset (dipakai di baris Style).
-fn build_style_line(preset: &StylePreset, geom: &VideoGeometry) -> String {
+/// `font_scale_percent` mengalikan ukuran font preset (100 = apa adanya);
+/// outline/shadow/margin tetap mengikuti skala geometri saja.
+fn build_style_line(
+    preset: &StylePreset,
+    geom: &VideoGeometry,
+    font_scale_percent: f64,
+) -> String {
     let scale = geom.scale();
-    let font_size = (f64::from(preset.font.size) * scale).round() as u32;
+    let font_size =
+        (f64::from(preset.font.size) * scale * font_scale_percent / 100.0).round() as u32;
+    let font_size = font_size.max(1);
     let outline = (f64::from(preset.outline) * scale).round() as u32;
     let shadow = (f64::from(preset.shadow) * scale).round() as u32;
     let margin_v = if geom.is_portrait() {
@@ -250,7 +326,11 @@ pub fn render_ass_with_preset(
     out.push_str("ScaledBorderAndShadow: yes\n\n");
     out.push_str("[V4+ Styles]\n");
     out.push_str("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n");
-    out.push_str(&build_style_line(preset, &geometry));
+    let font_scale_percent = options
+        .caption_position
+        .map(|position| position.effective_scale_percent())
+        .unwrap_or(100.0);
+    out.push_str(&build_style_line(preset, &geometry, font_scale_percent));
     out.push('\n');
     out.push_str("\n[Events]\n");
     out.push_str(

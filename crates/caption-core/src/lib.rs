@@ -26,7 +26,8 @@ pub use preset::{
     PresetColors, PresetFont, PresetGlow, StylePreset,
 };
 pub use preset_render::{
-    ass_color_from_hex, render_ass_with_preset, CaptionPosition, PresetOptions, VideoGeometry,
+    ass_color_from_hex, render_ass_with_preset, CaptionAlignment, CaptionPosition, PresetOptions,
+    VideoGeometry,
 };
 pub use text_animation::{
     find_text_animation_preset, render_text_animation_ass, render_text_animation_timeline_ass,
