@@ -804,7 +804,7 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
             || asset.size_bytes > 50 * 1024 * 1024
             || asset
                 .duration_seconds
-                .is_some_and(|duration| duration == 0 || duration > 1200)
+                .is_some_and(|duration| !duration.is_finite() || duration <= 0.0 || duration > 1200.0)
             || audio_extension(&asset.content_type).is_none()
             || !is_matching_audio_extension(&asset.file_name, &asset.content_type)
             || !audio_ids.insert(asset.id.as_str())
