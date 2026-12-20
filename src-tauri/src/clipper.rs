@@ -106,6 +106,24 @@ fn parse_sidecar_response(stdout: &[u8], stderr: &[u8]) -> Result<serde_json::Va
     }
 }
 
+/// Word-level transcription of one saved audio file (the affiliate
+/// voice-over) through the same faster-whisper sidecar. The caller is
+/// responsible for passing a path the app itself registered; arbitrary
+/// user paths never reach this function.
+pub fn transcribe_audio_path(
+    app: &tauri::AppHandle,
+    input_path: &std::path::Path,
+    initial_prompt: &str,
+) -> Result<serde_json::Value, String> {
+    let payload = serde_json::json!({
+        "inputPath": input_path.to_string_lossy(),
+        "initialPrompt": initial_prompt.chars().take(800).collect::<String>(),
+        "language": "id",
+    })
+    .to_string();
+    run_sidecar(app, "transcribe", Some(&payload))
+}
+
 #[tauri::command]
 pub fn clipper_probe(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
     run_sidecar(&app, "probe", None)

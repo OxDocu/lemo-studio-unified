@@ -75,12 +75,48 @@ export interface StoryboardScene {
   imageFit?: SceneImageFit
 }
 
+export type TextSyncSource = 'whisper' | 'estimate'
+
+export interface TextSyncWord {
+  /** On-screen word exactly as written in the storyboard. */
+  text: string
+  /** Seconds from the start of the voice-over file. */
+  start: number
+  end: number
+  /** True when this word was aligned to a heard/script word; false when
+   * its time was interpolated between neighbouring words. */
+  matched: boolean
+}
+
+export interface TextSyncScene {
+  sceneId: string
+  /** Speech span for this scene, seconds from the voice-over start. */
+  start: number
+  end: number
+  words: TextSyncWord[]
+}
+
+export interface AffiliateTextSync {
+  enabled: boolean
+  source: TextSyncSource
+  voiceOverAssetId: string
+  model?: string
+  language?: string
+  matchedWords: number
+  totalWords: number
+  scenes: TextSyncScene[]
+  createdAt: number
+}
+
 export interface AffiliateWorkflow {
   product: ProductBrief
   photos: ProductPhoto[]
   script: AdScript | null
   scenes: StoryboardScene[]
   audio: AffiliateAudioSettings
+  /** Word timings that make the kinetic text follow the voice-over.
+   * Cleared whenever the voice-over or scene narration/text changes. */
+  textSync?: AffiliateTextSync | null
   motionMode?: string
   /** Product photo size in percent of the original box (55-110).
    * Default 100 (user-approved size); a project that already set its

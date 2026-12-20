@@ -206,7 +206,39 @@
         context.restore();
       }
 
-      function drawMainText(meta, width, height, localTime, sceneDuration, style, scene) {
+      // Classic-renderer lines drawn word by word so voice-synced words can
+      // dim before they are spoken and light up (accent + slight scale)
+      // while they are spoken. Without syncWords this is the old stagger.
+      function drawClassicLines(lines, centerX, baselineForLine, alpha, lineEnterFor, scene, globalTime) {
+        const spaceW = context.measureText(' ').width;
+        let wordIndex = 0;
+        lines.forEach((line, i) => {
+          const words = line.split(/\s+/).filter(Boolean);
+          const widths = words.map((word) => context.measureText(word).width);
+          const total = widths.reduce((a, b) => a + b, 0) + spaceW * Math.max(0, words.length - 1);
+          let x = centerX - total / 2;
+          const baseline = baselineForLine(i);
+          words.forEach((word, wi) => {
+            const sync = syncWordState(scene.syncWords, wordIndex, globalTime);
+            wordIndex += 1;
+            context.save();
+            context.globalAlpha = alpha * lineEnterFor(i) * (sync && sync.phase === 'future' ? 0.28 : 1);
+            context.fillStyle = sync && sync.phase === 'active' ? '#ffd400' : INK;
+            context.textAlign = 'left';
+            if (sync && sync.phase === 'active') {
+              context.translate(x + widths[wi] / 2, baseline);
+              context.scale(1.08, 1.08);
+              context.fillText(word, -widths[wi] / 2, 0);
+            } else {
+              context.fillText(word, x, baseline);
+            }
+            context.restore();
+            x += widths[wi] + spaceW;
+          });
+        });
+      }
+
+      function drawMainText(meta, width, height, localTime, sceneDuration, style, scene, globalTime = localTime) {
         if (!meta.lines.length) return;
         const enter = easeOut(localTime / 0.5);
         const exitStart = Math.max(0.55, sceneDuration - 0.32);
@@ -232,13 +264,9 @@
           context.shadowBlur = fontSize * 0.3;
           context.shadowOffsetY = fontSize * 0.05;
           context.fillStyle = INK;
-          lines.forEach((line, i) => {
-            const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
-            context.save();
-            context.globalAlpha = alpha * lineEnter;
-            context.fillText(line, width * 0.45, firstBaseline + i * lineHeight + rise * (1 - lineEnter));
-            context.restore();
-          });
+          drawClassicLines(lines, width * 0.45,
+            (i) => firstBaseline + i * lineHeight + rise * (1 - easeOut((localTime - i * 0.07) / 0.5)),
+            alpha, (i) => easeOut((localTime - i * 0.07) / 0.5), scene, globalTime);
           // Accent underline that grows with the entrance.
           context.shadowColor = 'transparent';
           const barW = width * 0.3 * enter;
@@ -281,13 +309,9 @@
           context.fillStyle = INK;
           context.textAlign = 'center';
           const firstBaseline = cardY + padY + titleGap + fontSize * 0.92;
-          lines.forEach((line, i) => {
-            const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
-            context.save();
-            context.globalAlpha = alpha * lineEnter;
-            context.fillText(line, width * 0.45, firstBaseline + i * lineHeight);
-            context.restore();
-          });
+          drawClassicLines(lines, width * 0.45,
+            (i) => firstBaseline + i * lineHeight,
+            alpha, (i) => easeOut((localTime - i * 0.07) / 0.5), scene, globalTime);
           context.restore();
           return;
         }
@@ -306,18 +330,13 @@
         context.shadowBlur = fontSize * 0.32;
         context.shadowOffsetY = fontSize * 0.05;
         context.fillStyle = INK;
-        lines.forEach((line, i) => {
-          // Slight per-line stagger.
-          const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
-          context.save();
-          context.globalAlpha = alpha * lineEnter;
-          context.fillText(line, width * 0.45, baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (lineEnter - enter)));
-          context.restore();
-        });
+        drawClassicLines(lines, width * 0.45,
+          (i) => baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (easeOut((localTime - i * 0.07) / 0.5) - enter)),
+          alpha, (i) => easeOut((localTime - i * 0.07) / 0.5), scene, globalTime);
         context.restore();
       }
 
-      function drawEndcard(scene, localTime, sceneDuration, width, height) {
+      function drawEndcard(scene, localTime, sceneDuration, width, height, globalTime = localTime) {
         const enter = easeOut(localTime / 0.55);
         const exitStart = Math.max(0.55, sceneDuration - 0.32);
         const exit = localTime > exitStart ? 1 - smooth((localTime - exitStart) / 0.32) : 1;
@@ -369,7 +388,26 @@
           context.shadowColor = 'transparent';
           context.fillStyle = '#1a1409';
           context.textBaseline = 'middle';
-          context.fillText(cta, width * 0.45, pillY + pillH / 2 + 1, width * 0.68);
+          if (Array.isArray(scene.syncWords) && scene.syncWords.length) {
+            const words = cta.split(/\s+/).filter(Boolean);
+            const spaceW = context.measureText(' ').width;
+            const widths = words.map((word) => context.measureText(word).width);
+            const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
+            const fit = totalW > width * 0.68 ? (width * 0.68) / totalW : 1;
+            let x = width * 0.45 - (totalW * fit) / 2;
+            context.textAlign = 'left';
+            words.forEach((word, index) => {
+              const sync = syncWordState(scene.syncWords, index, globalTime);
+              context.save();
+              context.globalAlpha = alpha * pillEnter * (sync && sync.phase === 'future' ? 0.45 : 1);
+              context.fillStyle = sync && sync.phase === 'active' ? '#b45309' : '#1a1409';
+              context.fillText(word, x, pillY + pillH / 2 + 1, widths[index] * fit);
+              context.restore();
+              x += (widths[index] + spaceW) * fit;
+            });
+          } else {
+            context.fillText(cta, width * 0.45, pillY + pillH / 2 + 1, width * 0.68);
+          }
           context.restore();
         }
 
@@ -758,8 +796,22 @@
         return lines.slice(0, 3);
       }
 
-      // Kinetic headline: each word animates in with a stagger.
-      function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color) {
+      // Voice-synced word state at global render time t. syncWords carry
+      // absolute times (voice-over offset included) from text sync.
+      function syncWordState(syncWords, index, t) {
+        if (!Array.isArray(syncWords) || !syncWords[index]) return null;
+        const word = syncWords[index];
+        if (!Number.isFinite(word.start) || !Number.isFinite(word.end)) return null;
+        if (t < word.start) return { phase: 'future', progress: 0 };
+        if (t <= word.end) {
+          return { phase: 'active', progress: clamp((t - word.start) / Math.max(0.05, word.end - word.start), 0, 1) };
+        }
+        return { phase: 'past', progress: 1 };
+      }
+
+      // Kinetic headline: each word animates in with a stagger, or follows
+      // the voice-over word timings when syncWords are present.
+      function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color, syncWords = null, globalTime = null) {
         const lines = kineticLines(text, w * 0.78, fontSize, mode.titleWeight ?? 800); // safe area left 6% / right 16%
         if (!lines.length) return 0;
         const lineHeight = fontSize * 1.22;
@@ -778,30 +830,38 @@
           let x = mode.titleAlign === 'left' ? w * 0.06 : mode.titleAlign === 'right' ? w * 0.84 - total : centerX - total / 2; // center = safe-area center (45%) unless custom free position
           const baseY = topY + fontSize * 0.92 + li * lineHeight;
           words.forEach((word, wi) => {
+            const sync = syncWordState(syncWords, wordIndex, globalTime ?? localTime);
             const delay = wordIndex * 0.07 / ((mode.textSpeed ?? 100) / 100);
             wordIndex += 1;
-            const lt = localTime - delay;
+            // Synced words pop in when spoken; unsynced keep the stagger.
+            const lt = sync
+              ? (sync.phase === 'future' ? -1 : sync.phase === 'active' ? sync.progress * 0.38 : 1)
+              : localTime - delay;
+            const wordColor = sync && sync.phase === 'active' ? (mode.accent2 ?? '#ffd400') : color;
+            const dim = sync && sync.phase === 'future' ? 0.28 : 1;
             context.save();
             if (mode.textFx === 'type') {
-              const reveal = clamp(lt / 0.3, 0, 1);
-              context.globalAlpha = reveal;
+              const reveal = sync ? (sync.phase === 'future' ? 1 : clamp(lt / 0.3, 0, 1)) : clamp(lt / 0.3, 0, 1);
+              context.globalAlpha = reveal * dim;
               context.beginPath();
               context.rect(x - 4, baseY - fontSize, (widths[wi] + 8) * reveal, fontSize * 1.5);
               context.clip();
-              context.fillStyle = color;
+              context.fillStyle = wordColor;
               context.fillText(word, x, baseY);
             } else if (mode.textFx === 'slide') {
-              const p = easeOut(clamp(lt / 0.4, 0, 1));
-              context.globalAlpha = p;
+              const p = sync && sync.phase === 'future' ? 1 : easeOut(clamp(lt / 0.4, 0, 1));
+              context.globalAlpha = p * dim;
               context.translate(0, (1 - p) * fontSize * 0.45);
-              context.fillStyle = color;
+              context.fillStyle = wordColor;
               context.fillText(word, x, baseY);
             } else { // pop
-              const p = easeOutBack(clamp(lt / 0.38, 0, 1));
-              context.globalAlpha = clamp(p * 1.6, 0, 1);
+              const p = sync && sync.phase === 'future'
+                ? 0.92
+                : easeOutBack(clamp(lt / 0.38, 0, 1)) * (sync && sync.phase === 'active' ? 1.08 : 1);
+              context.globalAlpha = clamp(p * 1.6, 0, 1) * dim;
               context.translate(x + widths[wi] / 2, baseY);
               context.scale(Math.max(0.01, p), Math.max(0.01, p));
-              context.fillStyle = color;
+              context.fillStyle = wordColor;
               context.fillText(word, -widths[wi] / 2, 0);
             }
             context.restore();
@@ -866,9 +926,31 @@
             roundRect(w * 0.45 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
             context.fill();
             context.fillStyle = mode.ctaTextColor ?? '#ffffff';
-            context.textAlign = 'center';
             context.textBaseline = 'middle';
-            context.fillText(cta, w * 0.45, ctaY + 1, w * 0.68);
+            if (Array.isArray(scene.syncWords) && scene.syncWords.length) {
+              // CTA words light up as they are spoken.
+              const words = cta.split(/\s+/).filter(Boolean);
+              const spaceW = context.measureText(' ').width;
+              const widths = words.map((word) => context.measureText(word).width);
+              const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
+              const fit = totalW > w * 0.68 ? (w * 0.68) / totalW : 1;
+              let x = w * 0.45 - (totalW * fit) / 2;
+              context.textAlign = 'left';
+              words.forEach((word, index) => {
+                const sync = syncWordState(scene.syncWords, index, t);
+                context.save();
+                context.globalAlpha = clamp(p * 1.7, 0, 1) * (sync && sync.phase === 'future' ? 0.45 : 1);
+                context.fillStyle = sync && sync.phase === 'active'
+                  ? (mode.accent2 ?? '#ffd400')
+                  : (mode.ctaTextColor ?? '#ffffff');
+                context.fillText(word, x, ctaY + 1, widths[index] * fit);
+                context.restore();
+                x += (widths[index] + spaceW) * fit;
+              });
+            } else {
+              context.textAlign = 'center';
+              context.fillText(cta, w * 0.45, ctaY + 1, w * 0.68);
+            }
             context.restore();
           }
           // Arrow to the bottom-left corner, where TikTok's cart button sits.
@@ -953,7 +1035,7 @@
           const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.485 + h * ((mode.titleY ?? 0) / 100);
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
           const headSize = Math.round(w * 0.078 * ((mode.titleSize ?? 100) / 100));
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink);
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink, scene.syncWords, t);
           if (mode.supportText) {
             context.save();
             context.globalAlpha = easeOut(clamp((localTime - 0.35) / 0.4, 0, 1));
@@ -969,7 +1051,7 @@
           }
           const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.51 + h * ((mode.titleY ?? 0) / 100); // kinetic text ends above the 65% line
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink, scene.syncWords, t);
         }
         context.restore();
       }
@@ -1084,7 +1166,7 @@
       }
 
       // ---------- scene ----------
-      function drawScene(scene, index, progress, localTime, alpha = 1, offsetX = 0, fx = null) {
+      function drawScene(scene, index, progress, localTime, alpha = 1, offsetX = 0, fx = null, globalTime = localTime) {
         const width = canvas.width;
         const height = canvas.height;
         context.save();
@@ -1109,13 +1191,13 @@
         if (image) drawPhoto(image, width, height, cameraFor(scene, index, progress), scene.imageFit);
         const style = sceneStyle(scene, index, data.scenes.length);
         if (style === 'endcard') {
-          drawEndcard(scene, localTime, scene.duration, width, height);
+          drawEndcard(scene, localTime, scene.duration, width, height, globalTime);
         } else {
           drawShading(width, height, style);
           // Product-name badge only over a full-frame (cover) photo; in
           // contain mode it would cover the listing photo's own header.
           if (scene.imageFit === 'cover') drawBadge(width, height, localTime);
-          drawMainText(sceneMeta[index], width, height, localTime, scene.duration, style, scene);
+          drawMainText(sceneMeta[index], width, height, localTime, scene.duration, style, scene, globalTime);
         }
         context.restore();
       }
@@ -1141,11 +1223,11 @@
         if (index > 0 && scene.transition !== 'cut' && localTime < transitionLength) {
           const amount = smooth(localTime / transitionLength);
           const previous = data.scenes[index - 1];
-          const paintPrev = (alpha, fx) => drawScene(previous, index - 1, 1, previous.duration, alpha, (fx && fx.dx) || 0, fx);
-          const paintCurr = (alpha, fx) => drawScene(scene, index, progress, localTime, alpha, (fx && fx.dx) || 0, fx);
+          const paintPrev = (alpha, fx) => drawScene(previous, index - 1, 1, previous.duration, alpha, (fx && fx.dx) || 0, fx, t);
+          const paintCurr = (alpha, fx) => drawScene(scene, index, progress, localTime, alpha, (fx && fx.dx) || 0, fx, t);
           paintTransition(scene.transition, amount, paintPrev, paintCurr, canvas.width, canvas.height, true);
         } else {
-          drawScene(scene, index, progress, localTime);
+          drawScene(scene, index, progress, localTime, 1, 0, null, t);
         }
         drawProgress(t, canvas.width, canvas.height);
       }

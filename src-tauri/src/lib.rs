@@ -69,7 +69,7 @@ impl Drop for ActiveRender {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AffiliateRenderResult {
     output_path: String,
@@ -77,7 +77,8 @@ struct AffiliateRenderResult {
     width: u16,
     height: u16,
     fps: u16,
-    duration_seconds: u32,
+    /// Fractional when text sync moved the scene boundaries to the voice.
+    duration_seconds: f64,
     has_audio: bool,
     created_at: u64,
 }
@@ -115,7 +116,7 @@ struct MotionGraphicsRenderProgress {
 #[serde(rename_all = "camelCase")]
 struct RenderDemoData {
     product_name: String,
-    duration_seconds: u32,
+    duration_seconds: f64,
     scenes: Vec<RenderDemoScene>,
     motion_mode: String,
     /// Validated custom mode definition, present only when motion_mode is
@@ -374,7 +375,8 @@ fn validated_custom_motion_mode(mode: &CustomMotionMode) -> Option<CustomMotionM
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RenderDemoScene {
-    duration: u16,
+    /// Fractional when text sync moved this scene's boundary to a speech pause.
+    duration: f64,
     image: String,
     title: String,
     on_screen_text: String,
@@ -384,6 +386,10 @@ struct RenderDemoScene {
     /// "contain" (whole photo over a blurred backdrop, default) or
     /// "cover" (crop-fill). Validated before it reaches the renderer.
     image_fit: String,
+    /// Absolute render-time word timings for the kinetic text, present
+    /// only when text sync is active for the current voice-over.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    sync_words: Vec<TextSyncWord>,
 }
 
 struct AudioRenderTrack {
@@ -472,6 +478,50 @@ impl Default for AffiliateAudioSettings {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct TextSyncWord {
+    text: String,
+    start: f64,
+    end: f64,
+    #[serde(default)]
+    matched: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct TextSyncScene {
+    scene_id: String,
+    start: f64,
+    end: f64,
+    #[serde(default)]
+    words: Vec<TextSyncWord>,
+}
+
+/// Word timings that make the kinetic text follow the voice-over.
+/// `source` is "whisper" (heard word times) or "estimate" (proportional
+/// fallback, labelled as such in the UI).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct AffiliateTextSync {
+    #[serde(default = "default_true")]
+    enabled: bool,
+    source: String,
+    voice_over_asset_id: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    matched_words: u32,
+    #[serde(default)]
+    total_words: u32,
+    #[serde(default)]
+    scenes: Vec<TextSyncScene>,
+    #[serde(default)]
+    created_at: u64,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 struct AdScript {
@@ -501,7 +551,7 @@ struct StoryboardScene {
     image_fit: String,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AffiliateWorkflow {
     product: ProductBrief,
@@ -510,6 +560,9 @@ struct AffiliateWorkflow {
     scenes: Vec<StoryboardScene>,
     #[serde(default)]
     audio: AffiliateAudioSettings,
+    /// Kinetic-text word timings synced to the voice-over, if computed.
+    #[serde(default)]
+    text_sync: Option<AffiliateTextSync>,
     status: String,
     #[serde(default)]
     motion_mode: String,
@@ -797,6 +850,37 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
                 .is_some_and(|image_id| !photo_ids.contains(image_id.as_str()))
         {
             return Err("A storyboard scene contains invalid data.".to_string());
+        }
+    }
+    if let Some(sync) = &workflow.text_sync {
+        let valid_time = |value: f64| value.is_finite() && (0.0..=43_200.0).contains(&value);
+        if !matches!(sync.source.as_str(), "whisper" | "estimate")
+            || !is_safe_id(&sync.voice_over_asset_id)
+            || sync.scenes.len() > 20
+            || sync.matched_words > 10_000
+            || sync.total_words > 10_000
+            || sync.model.as_ref().is_some_and(|v| v.chars().count() > 80)
+            || sync.language.as_ref().is_some_and(|v| v.chars().count() > 20)
+        {
+            return Err("Data sinkron teks tidak valid.".to_string());
+        }
+        for scene in &sync.scenes {
+            if !scene_ids.contains(scene.scene_id.as_str())
+                || !valid_time(scene.start)
+                || !valid_time(scene.end)
+                || scene.end < scene.start
+                || scene.words.len() > 500
+                || scene.words.iter().any(|word| {
+                    word.text.is_empty()
+                        || word.text.chars().count() > 80
+                        || word.text.chars().any(|c| c.is_control())
+                        || !valid_time(word.start)
+                        || !valid_time(word.end)
+                        || word.end < word.start
+                })
+            {
+                return Err("Data sinkron teks tidak valid.".to_string());
+            }
         }
     }
     Ok(())
@@ -1742,6 +1826,67 @@ fn prepare_audio_track(
     })
 }
 
+/// Scene durations + absolute word timings from stored text sync, or None
+/// when sync is disabled/stale (different voice-over or scene set). Mirrors
+/// `syncSceneTimings` in src/lib/textSync.ts: boundaries sit in the pause
+/// between scenes, the last scene holds briefly after the final word.
+fn synced_scene_timings(
+    workflow: &AffiliateWorkflow,
+) -> Option<(Vec<f64>, Vec<Vec<TextSyncWord>>, f64)> {
+    let sync = workflow.text_sync.as_ref()?;
+    let voice_over = workflow.audio.voice_over.as_ref()?;
+    if !sync.enabled
+        || sync.voice_over_asset_id != voice_over.id
+        || sync.scenes.len() != workflow.scenes.len()
+        || sync
+            .scenes
+            .iter()
+            .zip(&workflow.scenes)
+            .any(|(synced, scene)| synced.scene_id != scene.id)
+    {
+        return None;
+    }
+    let offset = f64::from(workflow.audio.voice_over_start_offset_ms) / 1000.0;
+    let mut boundaries = vec![0.0_f64];
+    for index in 1..sync.scenes.len() {
+        let previous = &sync.scenes[index - 1];
+        let current = &sync.scenes[index];
+        let gap = (current.start - previous.end).max(0.0);
+        let boundary = previous.end + gap.mul_add(0.5, 0.0).min(0.35) + offset;
+        boundaries.push(boundary.max(boundaries[index - 1] + 0.4));
+    }
+    let total = (boundaries[boundaries.len() - 1] + 0.4)
+        .max(sync.scenes.last().map_or(0.0, |scene| scene.end) + offset + 0.45);
+    if !total.is_finite() || total <= 0.0 || total > 1200.0 {
+        return None;
+    }
+    let durations = boundaries
+        .iter()
+        .enumerate()
+        .map(|(index, start)| {
+            let end = boundaries.get(index + 1).copied().unwrap_or(total);
+            (end - start).max(0.4)
+        })
+        .collect();
+    let words = sync
+        .scenes
+        .iter()
+        .map(|scene| {
+            scene
+                .words
+                .iter()
+                .map(|word| TextSyncWord {
+                    text: word.text.clone(),
+                    start: word.start + offset,
+                    end: word.end + offset,
+                    matched: word.matched,
+                })
+                .collect()
+        })
+        .collect();
+    Some((durations, words, total))
+}
+
 fn prepare_render_job(
     app_data: &Path,
     project_id: i64,
@@ -1756,12 +1901,13 @@ fn prepare_render_job(
         return Err("Add at least one storyboard scene before rendering.".to_string());
     }
 
-    let mut duration_seconds = 0u32;
+    let storyboard_seconds: u32 = workflow
+        .scenes
+        .iter()
+        .map(|scene| u32::from(scene.duration))
+        .sum();
     let mut selected_photos = HashSet::new();
     for scene in &workflow.scenes {
-        duration_seconds = duration_seconds
-            .checked_add(u32::from(scene.duration))
-            .ok_or_else(|| "Storyboard duration is too long to render.".to_string())?;
         let image_id = scene.image_id.as_ref().ok_or_else(|| {
             format!(
                 "Select a product photo for “{}” before rendering.",
@@ -1770,9 +1916,15 @@ fn prepare_render_job(
         })?;
         selected_photos.insert(image_id.as_str());
     }
-    if duration_seconds == 0 || duration_seconds > 1200 {
+    if storyboard_seconds == 0 || storyboard_seconds > 1200 {
         return Err("Storyboard duration must be between 1 second and 20 minutes.".to_string());
     }
+    // Text sync (when active for the current voice-over) moves scene
+    // boundaries to speech pauses; otherwise storyboard durations rule.
+    let synced = synced_scene_timings(workflow);
+    let duration_seconds = synced
+        .as_ref()
+        .map_or(f64::from(storyboard_seconds), |(_, _, total)| *total);
 
     let mut photo_sources = std::collections::HashMap::new();
     for photo in &workflow.photos {
@@ -1824,7 +1976,7 @@ fn prepare_render_job(
         let mut copied_assets: std::collections::HashMap<String, String> =
             std::collections::HashMap::new();
         let mut render_scenes = Vec::with_capacity(workflow.scenes.len());
-        for scene in &workflow.scenes {
+        for (scene_index, scene) in workflow.scenes.iter().enumerate() {
             let image_id = scene.image_id.as_ref().ok_or_else(|| {
                 format!(
                     "Select a product photo for “{}” before rendering.",
@@ -1855,7 +2007,11 @@ fn prepare_render_job(
                 relative_path
             };
             render_scenes.push(RenderDemoScene {
-                duration: scene.duration,
+                duration: synced
+                    .as_ref()
+                    .map_or(f64::from(scene.duration), |(durations, _, _)| {
+                        durations[scene_index]
+                    }),
                 image: asset_path,
                 title: scene.title.clone(),
                 on_screen_text: scene.on_screen_text.clone(),
@@ -1870,6 +2026,9 @@ fn prepare_render_job(
                 } else {
                     "contain".to_string()
                 },
+                sync_words: synced
+                    .as_ref()
+                    .map_or_else(Vec::new, |(_, words, _)| words[scene_index].clone()),
             });
         }
 
@@ -1936,7 +2095,7 @@ fn prepare_render_job(
         } else {
             "classic".to_string()
         };
-        if motion_mode != "classic" && !(15..=25).contains(&duration_seconds) {
+        if motion_mode != "classic" && !(15.0..=25.0).contains(&duration_seconds) {
             return Err(
                 "Motion graphic videos must total 15-25 seconds. Adjust the storyboard duration before rendering."
                     .to_string(),
@@ -1965,7 +2124,10 @@ fn prepare_render_job(
         )
         .map_err(|error| format!("Could not prepare the renderer page: {error}"))?;
 
-        Ok((duration_seconds * 24, prepared_audio))
+        Ok((
+            (duration_seconds * 24.0).round().max(1.0) as u32,
+            prepared_audio,
+        ))
     })();
     match prepared {
         Ok((total_frames, audio)) => Ok((render_directory, total_frames, audio)),
@@ -2326,7 +2488,7 @@ fn parse_frame_rate(value: &str) -> Option<f64> {
 
 fn validate_final_audio_render(
     output_path: &Path,
-    expected_duration: u32,
+    expected_duration: f64,
     path: Option<&std::ffi::OsStr>,
 ) -> Result<(), String> {
     let media = ffprobe_json(output_path, path)?;
@@ -2361,16 +2523,16 @@ fn validate_final_audio_render(
     }
     let duration = media_duration_seconds(&media["format"]["duration"])
         .ok_or_else(|| "FFprobe could not read the final MP4 duration.".to_string())?;
-    if (duration - f64::from(expected_duration)).abs() > 0.25 {
+    if (duration - expected_duration).abs() > 0.25 {
         return Err(format!(
-            "The final MP4 duration ({duration:.3}s) differs from the storyboard duration ({expected_duration}s)."
+            "The final MP4 duration ({duration:.3}s) differs from the storyboard duration ({expected_duration:.3}s)."
         ));
     }
     Ok(())
 }
 
-fn audio_filter(duration_seconds: u32, audio: &PreparedAudio) -> Result<String, String> {
-    let duration = f64::from(duration_seconds);
+fn audio_filter(duration_seconds: f64, audio: &PreparedAudio) -> Result<String, String> {
+    let duration = duration_seconds;
     let mut input_index = 1;
     let mut tracks = Vec::new();
     let mut track_labels = Vec::new();
@@ -2433,7 +2595,7 @@ fn audio_filter(duration_seconds: u32, audio: &PreparedAudio) -> Result<String, 
 fn finalize_render_mp4(
     renderer_output_path: &Path,
     output_path: &Path,
-    duration_seconds: u32,
+    duration_seconds: f64,
     audio: &PreparedAudio,
     path: Option<&std::ffi::OsStr>,
 ) -> Result<bool, String> {
@@ -2462,7 +2624,7 @@ fn finalize_render_mp4(
             .args([
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-t",
             ])
-            .arg(duration_seconds.to_string())
+            .arg(format!("{duration_seconds:.3}"))
             .args(["-movflags", "+faststart"]);
     } else {
         finalize
@@ -2617,7 +2779,7 @@ fn run_renderer(
     let finalized = finalize_render_mp4(
         &renderer_output_path,
         &output_path,
-        total_frames / 24,
+        f64::from(total_frames) / 24.0,
         audio,
         path,
     );
@@ -2663,7 +2825,7 @@ fn run_renderer(
         width: 1080,
         height: 1920,
         fps: 24,
-        duration_seconds: total_frames / 24,
+        duration_seconds: f64::from(total_frames) / 24.0,
         has_audio,
         created_at,
     };
@@ -3520,6 +3682,61 @@ fn read_affiliate_photo(
     read_affiliate_photo_in(&connection, &asset_root, project_id, &image_id)
 }
 
+/// Word-level Whisper transcription of the project's saved voice-over,
+/// for kinetic-text sync. The audio path comes from the project registry
+/// (never from the frontend), and the script/product name seed Whisper's
+/// initial prompt so brand words are heard more accurately.
+#[tauri::command]
+async fn transcribe_affiliate_voice_over(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+    project_id: i64,
+) -> Result<serde_json::Value, String> {
+    if project_id <= 0 {
+        return Err("Proyek afiliasi tidak valid.".to_string());
+    }
+    let app_data = app
+        .path()
+        .app_data_dir()
+        .map_err(|error| format!("Penyimpanan proyek tidak ditemukan: {error}"))?;
+    let (audio_path, initial_prompt) = {
+        let connection = store
+            .0
+            .lock()
+            .map_err(|error| format!("Penyimpanan proyek tidak tersedia: {error}"))?;
+        let workflow = get_affiliate_workflow_in(&connection, project_id)?
+            .ok_or_else(|| "Simpan proyek dulu sebelum sinkron teks.".to_string())?;
+        let asset = workflow.audio.voice_over.as_ref().ok_or_else(|| {
+            "Pilih atau buat voice-over dulu, baru sinkronkan teksnya.".to_string()
+        })?;
+        let audio_path =
+            registered_audio_path_in(&connection, &app_data, project_id, "voiceOver", asset)?;
+        let narration = workflow
+            .script
+            .as_ref()
+            .map(|script| script.narration.clone())
+            .unwrap_or_else(|| {
+                workflow
+                    .scenes
+                    .iter()
+                    .map(|scene| scene.narration.clone())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            });
+        let prompt = format!(
+            "Video afiliasi bahasa Indonesia tentang {}. {}",
+            workflow.product.product_name, narration
+        );
+        (audio_path, prompt)
+    };
+    let transcribe_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        clipper::transcribe_audio_path(&transcribe_app, &audio_path, &initial_prompt)
+    })
+    .await
+    .map_err(|error| format!("Proses transkripsi berhenti: {error}"))?
+}
+
 /// Native background removal ("Lepas latar"). Runs the ISNet model
 /// in-process via ONNX Runtime instead of inside the webview, whose
 /// WASM build cannot run on WebKitGTK. Accepts either a saved photo
@@ -4334,6 +4551,7 @@ pub fn run() {
             get_affiliate_workflow,
             save_affiliate_workflow,
             read_affiliate_photo,
+            transcribe_affiliate_voice_over,
             remove_photo_background,
             render_affiliate_video,
             get_latest_affiliate_render,
@@ -4375,7 +4593,8 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        AffiliateAudioAsset, AffiliateAudioSettings, AffiliateAudioUpload, AffiliateWorkflow,
+        AffiliateAudioAsset, AffiliateAudioSettings, AffiliateAudioUpload, AffiliateTextSync,
+        AffiliateWorkflow,
         AudioRenderTrack, BASE64, MAX_PRODUCTION_IMAGE_BYTES, PreparedAudio, ProductBrief,
         ProductPhoto, ProductPhotoUpload, ProductionSpecificationRenderRecord, StoryboardScene,
         audio_has_expected_format, create_project_in, expected_audio_path, expected_photo_path,
@@ -4384,7 +4603,8 @@ mod tests {
         parse_renderer_progress, prepare_render_job, probe_audio_duration,
         production_specification_image_path, read_affiliate_photo_in,
         read_production_specification_image_in, registered_audio_path_in,
-        save_affiliate_workflow_in, save_production_render_record,
+        save_affiliate_workflow_in, save_production_render_record, synced_scene_timings,
+        TextSyncScene, TextSyncWord, validate_workflow,
         save_production_specification_image_in,
     };
     use crate::production_specification;
@@ -4677,6 +4897,7 @@ mod tests {
             script: None,
             scenes: Vec::new(),
             audio: AffiliateAudioSettings::default(),
+            text_sync: None,
             status: "product".to_string(),
             motion_mode: "classic".to_string(),
             custom_motion_mode: None,
@@ -5331,7 +5552,7 @@ mod tests {
 
         for (case_name, audio, expected_audio) in cases {
             let output_path = directory.join(format!("{case_name}.mp4"));
-            let has_audio = finalize_render_mp4(&video_path, &output_path, 15, &audio, Some(&path))
+            let has_audio = finalize_render_mp4(&video_path, &output_path, 15.0, &audio, Some(&path))
                 .unwrap_or_else(|error| panic!("finalize {case_name}: {error}"));
             assert_eq!(has_audio, expected_audio, "{case_name} audio flag");
             assert_test_render(&output_path, expected_audio, &path);
@@ -5424,7 +5645,7 @@ mod tests {
             &fs::read(render_directory.join("render.json")).expect("read render data"),
         )
         .expect("parse render data");
-        assert_eq!(render_data["durationSeconds"], 15);
+        assert_eq!(render_data["durationSeconds"].as_f64(), Some(15.0));
         assert_eq!(
             render_data["scenes"][0]["image"],
             "assets/photo-photo-1.png"
@@ -5446,6 +5667,79 @@ mod tests {
         }
 
         fs::remove_dir_all(&directory).expect("clean render fixture directory");
+    }
+
+    #[test]
+    fn text_sync_moves_scene_boundaries_to_speech_pauses() {
+        let mut workflow = test_workflow();
+        workflow.status = "preview".to_string();
+        workflow.scenes = ["scene-1", "scene-2"]
+            .iter()
+            .map(|id| StoryboardScene {
+                id: id.to_string(),
+                title: id.to_string(),
+                duration: 5,
+                image_id: Some("image-1".to_string()),
+                visual_description: String::new(),
+                camera_movement: "static".to_string(),
+                on_screen_text: "Halo dunia".to_string(),
+                narration: "Halo dunia".to_string(),
+                transition: "fade".to_string(),
+                style: String::new(),
+                image_fit: String::new(),
+            })
+            .collect();
+        workflow.audio.voice_over = Some(AffiliateAudioAsset {
+            id: "vo-1".to_string(),
+            file_name: "narasi.wav".to_string(),
+            content_type: "audio/wav".to_string(),
+            size_bytes: 10,
+            duration_seconds: Some(8),
+        });
+        workflow.text_sync = Some(AffiliateTextSync {
+            enabled: true,
+            source: "whisper".to_string(),
+            voice_over_asset_id: "vo-1".to_string(),
+            model: Some("base".to_string()),
+            language: Some("id".to_string()),
+            matched_words: 4,
+            total_words: 4,
+            scenes: vec![
+                TextSyncScene {
+                    scene_id: "scene-1".to_string(),
+                    start: 0.2,
+                    end: 2.8,
+                    words: vec![TextSyncWord {
+                        text: "Halo".to_string(),
+                        start: 0.2,
+                        end: 0.8,
+                        matched: true,
+                    }],
+                },
+                TextSyncScene {
+                    scene_id: "scene-2".to_string(),
+                    start: 3.6,
+                    end: 6.2,
+                    words: vec![TextSyncWord {
+                        text: "Halo".to_string(),
+                        start: 3.6,
+                        end: 4.2,
+                        matched: true,
+                    }],
+                },
+            ],
+            created_at: 1,
+        });
+        assert!(validate_workflow(&workflow).is_ok());
+        let (durations, words, total) =
+            synced_scene_timings(&workflow).expect("active sync timings");
+        // Boundary sits in the 2.8-3.6 pause, total holds after last word.
+        assert!(durations[0] > 2.8 && durations[0] < 3.6);
+        assert!((total - 6.65).abs() < 0.001);
+        assert_eq!(words[1][0].start, 3.6);
+        // Stale sync (different voice-over) is ignored, never rendered.
+        workflow.audio.voice_over.as_mut().expect("voice-over").id = "vo-2".to_string();
+        assert!(synced_scene_timings(&workflow).is_none());
     }
 
     #[test]

@@ -6,6 +6,17 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Teks kinetik sinkron suara di storyboard afiliasi: panel "Sinkronkan
+  teks dengan suara" di tab Render mentranskripsikan voice-over word-level
+  secara lokal memakai Whisper mesin Potong Jadi Shorts (faster-whisper,
+  tanpa unduh model diam-diam), mencocokkan kata ke narasi scene/script
+  (termasuk ejaan brand seperti ZEEGY yang terdengar "ziggy"), menyimpan
+  timing kata di workflow proyek; preview + renderer menyalakan kata yang
+  sedang diucapkan (kata berikutnya redup) dan batas scene mengikuti jeda
+  ucapan dengan durasi pecahan detik. Bila Whisper belum siap/gagal, error
+  bahasa Indonesia jelas dan tersedia fallback estimasi proporsional yang
+  dilabeli jujur; render tanpa sinkron tidak berubah. Sinkron batal
+  otomatis bila voice-over/script/storyboard diganti.
 - Preview/render storyboard: teks pendukung kecil yang dobel dengan judul
   kinetik dihilangkan; foto produk diam (tanpa zoom/pan, termasuk nilai
   cameraMovement lama) dan transisi antar gambar/scene benar-benar jalan

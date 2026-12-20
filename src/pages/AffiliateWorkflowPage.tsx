@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUp,
+  AudioLines,
   BadgePercent,
   Check,
   Clapperboard,
@@ -40,6 +41,14 @@ import {
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import { isMotionMode } from '../lib/motionModes'
+import {
+  activeTextSync,
+  buildEstimateTextSync,
+  buildWhisperTextSync,
+  syncSceneTimings,
+  syncTotalDuration,
+  transcribeAffiliateVoiceOver,
+} from '../lib/textSync'
 import VideoModeGallery from '../components/VideoModeGallery'
 import {
   isCutoutFileName,
@@ -242,6 +251,11 @@ export function AffiliateWorkflowPage() {
   }, [workflow.product])
   const [generatingTts, setGeneratingTts] = useState(false)
   const [ttsMessage, setTtsMessage] = useState<string | null>(null)
+  const [syncingText, setSyncingText] = useState(false)
+  const [syncMessage, setSyncMessage] = useState<string | null>(null)
+  const [syncError, setSyncError] = useState<string | null>(null)
+  const [showEstimateSync, setShowEstimateSync] = useState(false)
+  const [previewClock, setPreviewClock] = useState(0)
   const [generationNote, setGenerationNote] = useState<string | null>(null)
   const geminiReady = hasGeminiApiKey()
   const [previewIndex, setPreviewIndex] = useState(0)
@@ -601,7 +615,9 @@ export function AffiliateWorkflowPage() {
     setWorkflow((current) => ({
       ...current,
       audio: { ...current.audio, [kind]: asset },
+      textSync: kind === 'voiceOver' ? null : current.textSync,
     }))
+    if (kind === 'voiceOver') { setSyncMessage(null); setSyncError(null); setShowEstimateSync(false) }
     setAudioUploads((current) => ({ ...current, [asset.id]: file }))
   }
 
@@ -610,7 +626,9 @@ export function AffiliateWorkflowPage() {
     setWorkflow((current) => ({
       ...current,
       audio: { ...current.audio, [kind]: null },
+      textSync: kind === 'voiceOver' ? null : current.textSync,
     }))
+    if (kind === 'voiceOver') { setSyncMessage(null); setSyncError(null); setShowEstimateSync(false) }
     if (selected) {
       setAudioUploads((current) => {
         const next = { ...current }
@@ -634,7 +652,8 @@ export function AffiliateWorkflowPage() {
     targetStage: AffiliateStage,
     nextWorkflow = workflow,
     extraAudioUploads?: Record<string, File>,
-  ): Promise<boolean> {
+    options?: { keepStage?: boolean },
+  ): Promise<number | false> {
     if (!desktop) {
       setError(browserOnlyMessage)
       return false
@@ -693,15 +712,15 @@ export function AffiliateWorkflowPage() {
       )
       const saved = await saveAffiliateWorkflow(projectId, payload, newUploads, newAudioUploads)
       setWorkflow(saved)
-      setActiveStage(targetStage)
+      if (!options?.keepStage) setActiveStage(targetStage)
       setUploads({})
       setAudioUploads({})
       await refreshProjects()
       setSaveMessage('Saved on this device.')
-      if (isNew) {
+      if (isNew && !options?.keepStage) {
         navigate(`/production/affiliate/${projectId}`, { replace: true })
       }
-      return true
+      return projectId
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
       return false
@@ -819,10 +838,10 @@ export function AffiliateWorkflowPage() {
         sizeBytes: file.size,
         durationSeconds: Math.round(durationSeconds * 10) / 10,
       }
-      const nextWorkflow = { ...workflow, audio: { ...workflow.audio, voiceOver: asset } }
+      const nextWorkflow = { ...workflow, audio: { ...workflow.audio, voiceOver: asset }, textSync: null }
       setWorkflow(nextWorkflow)
       setAudioUploads((current) => ({ ...current, [asset.id]: file }))
-      const saved = await persist('preview', nextWorkflow, { [asset.id]: file })
+      const saved = await persist('preview', nextWorkflow, { [asset.id]: file }, { keepStage: true })
       setTtsMessage(
         saved
           ? `Suara narasi selesai (${durationSeconds.toFixed(0)} detik, suara ${ttsVoice}) dan tersimpan sebagai voice-over.`
@@ -835,6 +854,83 @@ export function AffiliateWorkflowPage() {
     } finally {
       setGeneratingTts(false)
     }
+  }
+
+  async function synchronizeTextWithVoice() {
+    if (!workflow.audio.voiceOver) {
+      setSyncError('Pilih atau buat voice-over dulu, baru sinkronkan teksnya.')
+      return
+    }
+    if (!workflow.scenes.length) {
+      setSyncError('Storyboard masih kosong — buat scene dulu di tahap Storyboard.')
+      return
+    }
+    setSyncingText(true)
+    setSyncMessage(null)
+    setSyncError(null)
+    setShowEstimateSync(false)
+    try {
+      // The transcriber reads the saved file from project storage, so a
+      // freshly picked/generated voice-over is persisted first.
+      const projectId = await persist('preview', workflow, undefined, { keepStage: true })
+      if (!projectId) {
+        setSyncError('Proyek gagal disimpan, jadi sinkron belum bisa jalan. Lihat pesan error di atas.')
+        setShowEstimateSync(true)
+        return
+      }
+      const transcript = await transcribeAffiliateVoiceOver(projectId)
+      const textSync = buildWhisperTextSync(workflow, transcript)
+      const nextWorkflow = { ...workflow, textSync }
+      setWorkflow(nextWorkflow)
+      const saved = await persist('preview', nextWorkflow, undefined, { keepStage: true })
+      setSyncMessage(
+        saved
+          ? `Teks sinkron dengan suara: ${textSync.matchedWords}/${textSync.totalWords} kata layar cocok dengan ucapan (Whisper ${transcript.model}). Batas scene mengikuti jeda ucapan.`
+          : 'Sinkron selesai dihitung, tapi penyimpanan gagal — lihat pesan error di atas.',
+      )
+    } catch (cause) {
+      const raw = cause instanceof Error ? cause.message : String(cause)
+      const friendly = raw.includes('WHISPER_MODEL_NOT_CACHED')
+        ? 'Model Whisper belum terunduh di perangkat ini. Jalankan Potong Jadi Shorts sekali untuk mengunduhnya, lalu coba lagi — atau pakai estimasi proporsional di bawah.'
+        : raw.includes('WHISPER_NOT_INSTALLED')
+          ? 'faster-whisper belum terpasang. Pasang dependensi Potong Jadi Shorts dulu, lalu coba lagi — atau pakai estimasi proporsional di bawah.'
+          : `Sinkron gagal: ${raw} Render tanpa sinkron tetap aman, atau pakai estimasi proporsional di bawah.`
+      setSyncError(friendly)
+      setShowEstimateSync(true)
+    } finally {
+      setSyncingText(false)
+    }
+  }
+
+  async function applyEstimateSync() {
+    if (!workflow.audio.voiceOver || !workflow.scenes.length) return
+    const textSync = buildEstimateTextSync(workflow)
+    const nextWorkflow = { ...workflow, textSync }
+    setWorkflow(nextWorkflow)
+    setSyncError(null)
+    setShowEstimateSync(false)
+    const saved = await persist('preview', nextWorkflow, undefined, { keepStage: true })
+    setSyncMessage(
+      saved
+        ? 'Estimasi proporsional dipakai (bukan hasil mendengar suara): kata disebar mengikuti durasi scene. Sinkronkan ulang dengan Whisper kapan pun untuk hasil asli.'
+        : 'Estimasi dihitung, tapi penyimpanan gagal — lihat pesan error di atas.',
+    )
+  }
+
+  function toggleTextSync(enabled: boolean) {
+    setWorkflow((current) => ({
+      ...current,
+      textSync: current.textSync ? { ...current.textSync, enabled } : current.textSync,
+    }))
+    setSaveMessage(null)
+  }
+
+  function removeTextSync() {
+    setWorkflow((current) => ({ ...current, textSync: null }))
+    setSyncMessage(null)
+    setSyncError(null)
+    setShowEstimateSync(false)
+    setSaveMessage(null)
   }
 
   async function generateScript() {
@@ -852,7 +948,7 @@ export function AffiliateWorkflowPage() {
     } else {
       script = generateDemoScript(workflow)
     }
-    const generatedWorkflow = { ...workflow, script }
+    const generatedWorkflow = { ...workflow, script, textSync: null }
     setWorkflow(generatedWorkflow)
     setGenerating(false)
     await persist('script', generatedWorkflow)
@@ -877,7 +973,7 @@ export function AffiliateWorkflowPage() {
     } else {
       scenes = generateDemoStoryboard(workflow)
     }
-    const generatedWorkflow = { ...workflow, scenes }
+    const generatedWorkflow = { ...workflow, scenes, textSync: null }
     setWorkflow(generatedWorkflow)
     setSceneError(null)
     setGenerating(false)
@@ -1123,10 +1219,13 @@ export function AffiliateWorkflowPage() {
   }
 
   function editScene(sceneId: string, patch: Partial<StoryboardScene>) {
+    const clearsSync = 'narration' in patch || 'onScreenText' in patch || 'title' in patch || 'duration' in patch
     setWorkflow((current) => ({
       ...current,
       scenes: current.scenes.map((scene) => scene.id === sceneId ? { ...scene, ...patch } : scene),
+      textSync: clearsSync ? null : current.textSync,
     }))
+    if (clearsSync) { setSyncMessage(null); setSyncError(null) }
     setSaveMessage(null)
   }
 
@@ -1137,6 +1236,7 @@ export function AffiliateWorkflowPage() {
     }
     setWorkflow((current) => ({
       ...current,
+      textSync: null,
       scenes: [
         ...current.scenes,
         {
@@ -1161,7 +1261,7 @@ export function AffiliateWorkflowPage() {
     setWorkflow((current) => {
       const scenes = [...current.scenes]
       ;[scenes[index], scenes[destination]] = [scenes[destination], scenes[index]]
-      return { ...current, scenes }
+      return { ...current, scenes, textSync: null }
     })
     if (previewIndex === index) setPreviewIndex(destination)
     else if (previewIndex === destination) setPreviewIndex(index)
@@ -1170,6 +1270,7 @@ export function AffiliateWorkflowPage() {
   function deleteScene(index: number) {
     setWorkflow((current) => ({
       ...current,
+      textSync: null,
       scenes: current.scenes.filter((_, sceneIndex) => sceneIndex !== index),
     }))
     setPreviewIndex((current) => Math.max(0, Math.min(current, workflow.scenes.length - 2)))
@@ -1178,6 +1279,25 @@ export function AffiliateWorkflowPage() {
   const currentScene = workflow.scenes[previewIndex]
   const currentPreview = currentScene ? imageUrls(previews, currentScene.imageId) : undefined
   const photoScale = workflow.photoScale ? Math.min(110, Math.max(55, workflow.photoScale)) : 100
+  const textSync = activeTextSync(workflow)
+  const syncedTimings = syncSceneTimings(workflow)
+  const syncedTotal = syncTotalDuration(workflow)
+  const currentSyncTiming = syncedTimings?.[previewIndex] ?? null
+
+  // Preview clock: loops the current scene's synced span so kinetic words
+  // light up at their spoken times (visual only; no audio in preview).
+  useEffect(() => {
+    if (activeStage !== 'preview' || !currentSyncTiming) return
+    const { start, end } = currentSyncTiming
+    const span = Math.max(0.4, end - start)
+    const startedAt = performance.now()
+    const timer = window.setInterval(() => {
+      const elapsed = ((performance.now() - startedAt) / 1000) % span
+      setPreviewClock(start + elapsed)
+    }, 50)
+    return () => window.clearInterval(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeStage, currentSyncTiming?.sceneId, currentSyncTiming?.start, currentSyncTiming?.end])
 
   function goToPreview(index: number) {
     const target = Math.max(0, Math.min(workflow.scenes.length - 1, index))
@@ -1682,16 +1802,25 @@ export function AffiliateWorkflowPage() {
                   )}
                   <div className="affiliate-preview-gradient" />
                   <div className={`affiliate-preview-scene-copy scene-style-${currentScene.style ?? (previewIndex === 0 ? 'hook' : previewIndex === workflow.scenes.length - 1 ? 'endcard' : 'standard')}`} key={`copy-${currentScene.id}`}>
-                    <strong>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => (
-                      <span className={`kinetic-word${index === words.length - 1 ? ' kinetic-accent' : ''}`} key={`${index}-${word}`} style={{ animationDelay: `${index * 0.28}s` }}>{word}{index < words.length - 1 ? ' ' : ''}</span>
-                    ))}</strong>
+                    <strong>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => {
+                      const timed = currentSyncTiming?.words[index]
+                      if (timed) {
+                        const phase = previewClock < timed.start ? 'future' : previewClock <= timed.end ? 'active' : 'past'
+                        return (
+                          <span className={`kinetic-word sync-word sync-${phase}`} key={`${index}-${word}`}>{word}{index < words.length - 1 ? ' ' : ''}</span>
+                        )
+                      }
+                      return (
+                        <span className={`kinetic-word${index === words.length - 1 ? ' kinetic-accent' : ''}`} key={`${index}-${word}`} style={{ animationDelay: `${index * 0.28}s` }}>{word}{index < words.length - 1 ? ' ' : ''}</span>
+                      )
+                    })}</strong>
                   </div>
                   {showSafeZone && (<>
                     <div className="affiliate-safe-zone affiliate-safe-zone-bottom" aria-hidden="true"><span>Kartu produk Shopee/TikTok 35% — kosongkan</span></div>
                     <div className="affiliate-safe-zone affiliate-safe-zone-right" aria-hidden="true"><span>Rel tombol kanan 14%</span></div>
                     <div className="affiliate-safe-zone affiliate-safe-zone-top" aria-hidden="true"><span>Tab atas 8%</span></div>
                   </>)}
-                  <span className="affiliate-preview-duration">{currentScene.duration}s</span>
+                  <span className="affiliate-preview-duration">{currentSyncTiming ? `${currentSyncTiming.duration.toFixed(1)}s` : `${currentScene.duration}s`}</span>
                 </div>
                 <span className="affiliate-preview-no-render">Storyboard preview only · MP4 rendering is a separate step</span>
               </div>
@@ -1700,9 +1829,12 @@ export function AffiliateWorkflowPage() {
                 <h3>{currentScene.title}</h3>
                 <p>{currentScene.visualDescription}</p>
                 <div className="affiliate-preview-meta">
-                  <span><Clock3 size={14} /> {formatSeconds(currentScene.duration)}</span>
+                  <span><Clock3 size={14} /> {currentSyncTiming ? `${currentSyncTiming.duration.toFixed(1)} detik` : formatSeconds(currentScene.duration)}</span>
                   <span><Clapperboard size={14} /> Foto diam</span>
                   <span>Transisi: {currentScene.transition}</span>
+                  {textSync && (
+                    <span><AudioLines size={14} /> {textSync.source === 'whisper' ? 'Teks sinkron suara' : 'Teks estimasi proporsional'}</span>
+                  )}
                 </div>
                 <div className="affiliate-preview-fit" role="group" aria-label="Cara foto mengisi layar">
                   <span>Foto:</span>
@@ -1760,7 +1892,7 @@ export function AffiliateWorkflowPage() {
                     </button>
                   ))}
                 </div>
-                <div className="affiliate-preview-total"><Clock3 size={15} /> Total storyboard duration <strong>{formatSeconds(totalSceneDuration)}</strong></div>
+                <div className="affiliate-preview-total"><Clock3 size={15} /> {syncedTotal ? 'Total durasi sinkron suara' : 'Total storyboard duration'} <strong>{syncedTotal ? `${syncedTotal.toFixed(1)} detik` : formatSeconds(totalSceneDuration)}</strong></div>
               </div>
             </div>
           ) : (
@@ -1790,7 +1922,7 @@ export function AffiliateWorkflowPage() {
           <div className="affiliate-render-specs">
             <span><strong>1080 × 1920</strong><small>Portrait · 9:16</small></span>
             <span><strong>24 FPS</strong><small>H.264 MP4</small></span>
-            <span><strong>{formatSeconds(totalSceneDuration)}</strong><small>Storyboard duration</small></span>
+            <span><strong>{syncedTotal ? `${syncedTotal.toFixed(1)} dtk` : formatSeconds(totalSceneDuration)}</strong><small>{syncedTotal ? 'Durasi sinkron suara' : 'Storyboard duration'}</small></span>
             <span><strong>{workflow.scenes.length} scenes</strong><small>Saved order</small></span>
           </div>
 
@@ -1849,6 +1981,82 @@ export function AffiliateWorkflowPage() {
                   )}
                   {!workflow.script && (
                     <p className="affiliate-facts-note">Generate script dulu di tahap Script — suaranya dibuat dari teks narasi.</p>
+                  )}
+                </div>
+                <div className="affiliate-sync-box">
+                  <div className="affiliate-sync-heading">
+                    <AudioLines size={15} />
+                    <strong>Sinkronkan teks dengan suara</strong>
+                  </div>
+                  <p>
+                    Kata kinetik muncul dan menyala mengikuti kata yang diucapkan;
+                    batas scene mengikuti jeda ucapan. Transkripsi Whisper berjalan
+                    lokal di perangkat ini (mesin yang sama dengan Potong Jadi Shorts).
+                  </p>
+                  {workflow.textSync && textSync && (
+                    <p className="affiliate-sync-status" role="status">
+                      {textSync.source === 'whisper'
+                        ? `Aktif — hasil Whisper${textSync.model ? ` ${textSync.model}` : ''}, ${textSync.matchedWords}/${textSync.totalWords} kata layar cocok dengan ucapan.`
+                        : 'Aktif — estimasi proporsional (bukan hasil mendengar suara).'}
+                      {syncedTotal ? ` Total durasi ${syncedTotal.toFixed(1)} detik.` : ''}
+                    </p>
+                  )}
+                  {workflow.textSync && !textSync && (
+                    <p className="affiliate-sync-status" role="status">
+                      {workflow.textSync.enabled
+                        ? 'Sinkron lama tidak lagi cocok dengan voice-over/scene sekarang — sinkronkan ulang.'
+                        : 'Sinkron tersimpan tapi sedang dimatikan.'}
+                    </p>
+                  )}
+                  {syncedTimings && (
+                    <ol className="affiliate-sync-timeline">
+                      {syncedTimings.map((timing, index) => (
+                        <li key={timing.sceneId}>
+                          <span>Scene {index + 1}</span>
+                          <strong>{timing.start.toFixed(1)}–{timing.end.toFixed(1)} dtk</strong>
+                          <small>{timing.words.map((word) => word.text).join(' ')}</small>
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  <div className="affiliate-sync-actions">
+                    <button
+                      className="button button-secondary"
+                      disabled={syncingText || saving || !workflow.audio.voiceOver || !workflow.scenes.length}
+                      onClick={() => void synchronizeTextWithVoice()}
+                      type="button"
+                    >
+                      <AudioLines size={14} /> {syncingText ? 'Mendengarkan suara…' : workflow.textSync ? 'Sinkronkan ulang' : 'Sinkronkan teks dengan suara'}
+                    </button>
+                    {showEstimateSync && (
+                      <button
+                        className="button button-secondary"
+                        disabled={syncingText || saving}
+                        onClick={() => void applyEstimateSync()}
+                        type="button"
+                      >
+                        Pakai estimasi proporsional
+                      </button>
+                    )}
+                  </div>
+                  {!workflow.audio.voiceOver && (
+                    <p className="affiliate-facts-note">Pilih atau buat voice-over dulu untuk mengaktifkan sinkron.</p>
+                  )}
+                  {syncMessage && <p className="affiliate-facts-note" role="status">{syncMessage}</p>}
+                  {syncError && <p className="affiliate-sync-error" role="alert">{syncError}</p>}
+                  {workflow.textSync && (
+                    <div className="affiliate-sync-actions">
+                      <label className="affiliate-safe-toggle">
+                        <input
+                          checked={workflow.textSync.enabled}
+                          onChange={(event) => toggleTextSync(event.target.checked)}
+                          type="checkbox"
+                        /> Pakai sinkron saat preview &amp; render
+                      </label>
+                      <button className="button button-secondary" onClick={removeTextSync} type="button">
+                        Hapus sinkron
+                      </button>
+                    </div>
                   )}
                 </div>
                 <label className="affiliate-audio-control">
