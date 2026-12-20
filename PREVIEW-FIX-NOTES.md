@@ -142,3 +142,23 @@ src/types/affiliate.ts, src/lib/affiliateGenerator.ts,
 src/lib/geminiDirector.ts, src/lib/customVideoModes.ts,
 src-tauri/src/lib.rs, src-tauri/src/render-demo.html,
 PREVIEW-FIX-NOTES.md, CHANGELOG.md.
+
+## Batch final foto 100% (disetujui user dari visualisasi 24)
+- Default ukuran foto 100%: `emptyAffiliateWorkflow` 100, preview
+  `photoScale` 0/belum diatur -> 100, Rust 0 -> 100, renderer
+  `photoScaleK` 0/belum diatur -> 100. Slider tetap 55–110%; nilai
+  tersimpan proyek (mis. 75) tidak ditimpa.
+- Nomor scene "02 / 05" dihapus dari preview; renderer tidak pernah
+  menggambar nomor scene. Nomor di daftar editor storyboard tetap ada.
+- Teks kinetik rata tengah area aman kiri 6% / kanan 16% (pusat 45%):
+  preview `text-align:center`; renderer klasik hook/feature/standard/
+  endcard dan motion hook/tengah/endcard berpusat 45%, lebar teks
+  maks 78% (6–84%). Mode custom dengan perataan/posisi bebas hasil
+  edit user tetap dihormati.
+- Tes: `npm run build` lulus. Screenshot CSS preview asli + foto dummy
+  persegi: ~/workspace/lemo-ui-screenshots/25-foto100-final.png
+  (dilihat sendiri); terukur DOM foto bawah 50,0% tinggi, teks
+  54,9–62,7% (di atas garis 65%), textAlign center, tanpa nomor scene.
+- File push parent (batch ini): src/pages/AffiliateWorkflowPage.tsx,
+  src/App.css, src/types/affiliate.ts, src-tauri/src/lib.rs,
+  src-tauri/src/render-demo.html, PREVIEW-FIX-NOTES.md, CHANGELOG.md.

@@ -1177,7 +1177,7 @@ export function AffiliateWorkflowPage() {
 
   const currentScene = workflow.scenes[previewIndex]
   const currentPreview = currentScene ? imageUrls(previews, currentScene.imageId) : undefined
-  const photoScale = Math.min(110, Math.max(55, workflow.photoScale ?? 75))
+  const photoScale = workflow.photoScale ? Math.min(110, Math.max(55, workflow.photoScale)) : 100
 
   function goToPreview(index: number) {
     const target = Math.max(0, Math.min(workflow.scenes.length - 1, index))
@@ -1682,7 +1682,6 @@ export function AffiliateWorkflowPage() {
                   )}
                   <div className="affiliate-preview-gradient" />
                   <div className={`affiliate-preview-scene-copy scene-style-${currentScene.style ?? (previewIndex === 0 ? 'hook' : previewIndex === workflow.scenes.length - 1 ? 'endcard' : 'standard')}`} key={`copy-${currentScene.id}`}>
-                    <span>{String(previewIndex + 1).padStart(2, '0')} / {String(workflow.scenes.length).padStart(2, '0')}</span>
                     <strong>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => (
                       <span className={`kinetic-word${index === words.length - 1 ? ' kinetic-accent' : ''}`} key={`${index}-${word}`} style={{ animationDelay: `${index * 0.28}s` }}>{word}{index < words.length - 1 ? ' ' : ''}</span>
                     ))}</strong>

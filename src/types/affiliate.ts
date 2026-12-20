@@ -83,8 +83,8 @@ export interface AffiliateWorkflow {
   audio: AffiliateAudioSettings
   motionMode?: string
   /** Product photo size in percent of the original box (55-110).
-   * Default 75: smaller than before so kinetic text has breathing room
-   * below the photo. Honored by preview + renderer (classic & motion). */
+   * Default 100 (user-approved size); a project that already set its
+   * own value keeps it. Honored by preview + renderer (classic & motion). */
   photoScale?: number
   /** Snapshot of the picked custom mode definition (motionMode custom:<id>),
    * so rendering works even if the local library entry changes/disappears. */
@@ -136,7 +136,7 @@ export function emptyAffiliateWorkflow(productName = '', description = ''): Affi
     script: null,
     scenes: [],
     motionMode: 'pastel-pop',
-    photoScale: 75,
+    photoScale: 100,
     audio: {
       voiceOver: null,
       music: null,

@@ -58,8 +58,8 @@
 
       function layoutSceneText(scene, width, height, style) {
         const text = scene.onScreenText || scene.title || '';
-        const inset = width * 0.07;
-        const maxWidth = width * 0.79; // ends at 86%: clear of the right action rail (14%)
+        const inset = width * 0.06;
+        const maxWidth = width * 0.78; // safe area left 6% / right 16%, center 45%
         let fontSize = Math.round(width * (style === 'hook' ? 0.082 : 0.062));
         let lines = [];
         // Shrink the font until the text fits in at most 3 lines.
@@ -81,10 +81,10 @@
         return { scale: 1, offsetX: 0, offsetY: 0 };
       }
 
-      // Project photo size slider (percent, default 75 = a bit smaller
-      // than the original box so kinetic text clears the photo).
+      // Project photo size slider (percent, default 100; 0/unset = 100,
+      // a project that set its own value keeps it).
       function photoScaleK() {
-        const v = data && typeof data.photoScale === 'number' ? data.photoScale : 75;
+        const v = data && typeof data.photoScale === 'number' && data.photoScale > 0 ? data.photoScale : 100;
         return Math.min(110, Math.max(55, v)) / 100;
       }
 
@@ -236,7 +236,7 @@
             const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
             context.save();
             context.globalAlpha = alpha * lineEnter;
-            context.fillText(line, width * 0.43, firstBaseline + i * lineHeight + rise * (1 - lineEnter));
+            context.fillText(line, width * 0.45, firstBaseline + i * lineHeight + rise * (1 - lineEnter));
             context.restore();
           });
           // Accent underline that grows with the entrance.
@@ -244,7 +244,7 @@
           const barW = width * 0.3 * enter;
           const barH = Math.max(5, width * 0.009);
           context.fillStyle = ACCENT;
-          roundRect(width * 0.43 - barW / 2, centerY + blockHeight / 2 + height * 0.028, barW, barH, barH / 2);
+          roundRect(width * 0.45 - barW / 2, centerY + blockHeight / 2 + height * 0.028, barW, barH, barH / 2);
           context.fill();
           context.restore();
           return;
@@ -256,48 +256,50 @@
           const padY = height * 0.016;
           const titleSize = Math.round(width * 0.027);
           const titleGap = scene.title ? titleSize * 1.7 : 0;
-          const cardX = inset - padX * 0.6;
-          const cardW = meta.maxWidth + padX * 1.2; // clear of right action rail
+          const cardX = inset;
+          const cardW = meta.maxWidth; // safe area left 6% / right 16%
           const cardH = padY * 2 + titleGap + blockHeight;
           const cardY = height * 0.648 - cardH + rise; // ends above product-card zone (bottom 35%)
           context.fillStyle = 'rgba(8,10,14,0.68)';
           roundRect(cardX, cardY, cardW, cardH, Math.round(width * 0.02));
           context.fill();
-          const barW = Math.max(4, width * 0.008);
+          const barW = width * 0.18 * enter;
+          const barH = Math.max(4, width * 0.008);
           context.fillStyle = ACCENT;
-          roundRect(cardX, cardY + (cardH - cardH * enter) / 2, barW, cardH * enter, barW / 2);
+          roundRect(width * 0.45 - barW / 2, cardY, barW, barH, barH / 2);
           context.fill();
           if (scene.title) {
             context.font = `700 ${titleSize}px 'Segoe UI', Arial, sans-serif`;
-            context.textAlign = 'left';
+            context.textAlign = 'center';
             context.fillStyle = ACCENT;
-            context.fillText(scene.title.toUpperCase(), cardX + padX, cardY + padY + titleSize * 0.95, cardW - padX * 2);
+            context.fillText(scene.title.toUpperCase(), width * 0.45, cardY + padY + titleSize * 0.95, cardW - padX * 2);
           }
           context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
           context.shadowColor = 'rgba(0,0,0,0.45)';
           context.shadowBlur = fontSize * 0.25;
           context.shadowOffsetY = fontSize * 0.04;
           context.fillStyle = INK;
-          context.textAlign = 'left';
+          context.textAlign = 'center';
           const firstBaseline = cardY + padY + titleGap + fontSize * 0.92;
           lines.forEach((line, i) => {
             const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
             context.save();
             context.globalAlpha = alpha * lineEnter;
-            context.fillText(line, cardX + padX, firstBaseline + i * lineHeight);
+            context.fillText(line, width * 0.45, firstBaseline + i * lineHeight);
             context.restore();
           });
           context.restore();
           return;
         }
 
-        // standard: bottom-left block with a growing accent bar.
+        // standard: centered block in the safe area (left 6% / right 16%)
+        // with a growing accent underline.
         const baseY = height * 0.645 - blockHeight; // last line ends above bottom-35% product-card zone
-        context.textAlign = 'left';
-        const barW = Math.max(4, width * 0.008);
-        const barH = blockHeight * enter;
+        context.textAlign = 'center';
+        const barW = width * 0.18 * enter;
+        const barH = Math.max(4, width * 0.008);
         context.fillStyle = ACCENT;
-        roundRect(inset - barW * 2.6, baseY - blockHeight + (blockHeight - barH) + fontSize * 0.14, barW, barH, barW / 2);
+        roundRect(width * 0.45 - barW / 2, baseY + fontSize * 0.32, barW, barH, barH / 2);
         context.fill();
 
         context.shadowColor = 'rgba(0,0,0,0.55)';
@@ -309,7 +311,7 @@
           const lineEnter = easeOut((localTime - i * 0.07) / 0.5);
           context.save();
           context.globalAlpha = alpha * lineEnter;
-          context.fillText(line, inset, baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (lineEnter - enter)));
+          context.fillText(line, width * 0.45, baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (lineEnter - enter)));
           context.restore();
         });
         context.restore();
@@ -342,7 +344,7 @@
         context.fillStyle = INK;
         const nameTop = height * 0.34 - nameHeight / 2;
         nameLines.forEach((line, i) => {
-          context.fillText(line, width * 0.43, nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
+          context.fillText(line, width * 0.45, nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
         });
 
         // The scene text becomes a CTA pill "button".
@@ -353,7 +355,7 @@
           const textWidth = Math.min(context.measureText(cta).width, width * 0.68);
           const pillW = textWidth + ctaSize * 2.2;
           const pillH = ctaSize * 2.15;
-          const pillX = width * 0.43 - pillW / 2;
+          const pillX = width * 0.45 - pillW / 2;
           const pillY = nameTop + nameHeight + height * 0.04 + rise;
           const pillEnter = easeOut((localTime - 0.18) / 0.5);
           context.save();
@@ -367,7 +369,7 @@
           context.shadowColor = 'transparent';
           context.fillStyle = '#1a1409';
           context.textBaseline = 'middle';
-          context.fillText(cta, width * 0.43, pillY + pillH / 2 + 1, width * 0.68);
+          context.fillText(cta, width * 0.45, pillY + pillH / 2 + 1, width * 0.68);
           context.restore();
         }
 
@@ -758,7 +760,7 @@
 
       // Kinetic headline: each word animates in with a stagger.
       function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color) {
-        const lines = kineticLines(text, w * 0.76, fontSize, mode.titleWeight ?? 800); // clear of right rail (14%)
+        const lines = kineticLines(text, w * 0.78, fontSize, mode.titleWeight ?? 800); // safe area left 6% / right 16%
         if (!lines.length) return 0;
         const lineHeight = fontSize * 1.22;
         const spaceW = context.measureText(' ').width;
@@ -773,7 +775,7 @@
         lines.forEach((words, li) => {
           const widths = words.map((word) => context.measureText(word).width);
           const total = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
-          let x = mode.titleAlign === 'left' ? w * 0.06 : mode.titleAlign === 'right' ? w * 0.84 - total : centerX - total / 2;
+          let x = mode.titleAlign === 'left' ? w * 0.06 : mode.titleAlign === 'right' ? w * 0.84 - total : centerX - total / 2; // center = safe-area center (45%) unless custom free position
           const baseY = topY + fontSize * 0.92 + li * lineHeight;
           words.forEach((word, wi) => {
             const delay = wordIndex * 0.07 / ((mode.textSpeed ?? 100) / 100);
@@ -836,7 +838,7 @@
         // Product name as the hero line.
         const name = data.productName || scene.title || '';
         const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.40 + h * ((mode.titleY ?? 0) / 100);
-        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
+        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
         drawKineticText(name, mode, titleCx, titleTop, w, localTime, Math.round(w * 0.082 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         if (mode.supportText) {
           context.save();
@@ -861,12 +863,12 @@
             const pillH = ctaSize * 2.2 * Math.max(0.01, p) * pulse;
             context.globalAlpha = clamp(p * 1.7, 0, 1);
             context.fillStyle = mode.ctaColor ?? mode.accent;
-            roundRect(w * 0.43 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
+            roundRect(w * 0.45 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
             context.fill();
             context.fillStyle = mode.ctaTextColor ?? '#ffffff';
             context.textAlign = 'center';
             context.textBaseline = 'middle';
-            context.fillText(cta, w * 0.43, ctaY + 1, w * 0.68);
+            context.fillText(cta, w * 0.45, ctaY + 1, w * 0.68);
             context.restore();
           }
           // Arrow to the bottom-left corner, where TikTok's cart button sits.
@@ -949,7 +951,7 @@
           // text plays underneath), ending above the 65% line even at
           // 3 lines. Free-position custom titles keep their own spot.
           const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.485 + h * ((mode.titleY ?? 0) / 100);
-          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
           const headSize = Math.round(w * 0.078 * ((mode.titleSize ?? 100) / 100));
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink);
           if (mode.supportText) {
@@ -966,7 +968,7 @@
             drawChip(scene.title, mode, w * ((mode.badgeX ?? 43) / 100), h * 0.485, w, localTime, 0.1);
           }
           const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.51 + h * ((mode.titleY ?? 0) / 100); // kinetic text ends above the 65% line
-          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.43;
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         }
         context.restore();

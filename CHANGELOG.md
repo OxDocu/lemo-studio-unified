@@ -10,8 +10,8 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   kinetik dihilangkan; foto produk diam (tanpa zoom/pan, termasuk nilai
   cameraMovement lama) dan transisi antar gambar/scene benar-benar jalan
   di preview (layer masuk/keluar) + renderer klasik/motion mengikuti
-  pilihan transisi scene; slider Ukuran foto 55–110% (default 75%, lebih
-  kecil dari sebelumnya) di Preview, tersimpan di workflow proyek dan
+  pilihan transisi scene; slider Ukuran foto 55–110% (default 100%,
+  pilihan user dari visualisasi perbandingan) di Preview, tersimpan di workflow proyek dan
   dihormati renderer, foto tampil sebagai kartu sudut membulat +
   bayangan lembut dengan napas ke teks kinetik di atas garis 65%.
 - Preview storyboard: foto produk utuh di tengah-atas (contain + latar
@@ -53,6 +53,13 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   sebagai preset visual, di atas fondasi Lemo Studio.
 
 ### Diperbaiki
+- Preview/render storyboard sesuai visualisasi yang disetujui user:
+  default ukuran foto 100% (slider tetap 55–110%; proyek yang sudah
+  mengatur sendiri tidak ditimpa, 0/belum diatur -> 100, konsisten
+  frontend/Rust/renderer), nomor scene ("02 / 05") dihapus dari
+  preview (renderer memang tidak menggambarnya), teks kinetik rata
+  tengah di area aman kiri 6% / kanan 16% (pusat 45%) di preview +
+  renderer klasik/motion, selesai di atas garis 65% dan aman rel kanan.
 - Zona aman afiliasi diterapkan ke semua jalur teks (bukan cuma
   storyboard): posisi "Bawah (aman)" Animasi Produk + bawaan animasi
   teks Caption pindah dari Y 78% ke 58% (teks selesai di atas garis

@@ -122,7 +122,7 @@ struct RenderDemoData {
     /// "custom". The renderer re-validates it before use.
     #[serde(skip_serializing_if = "Option::is_none")]
     custom_motion_mode: Option<CustomMotionMode>,
-    /// Product photo size percent (55-110, default 75) from the Preview
+    /// Product photo size percent (55-110, default 100) from the Preview
     /// slider; the renderer clamps it again before use.
     photo_scale: u16,
 }
@@ -517,7 +517,7 @@ struct AffiliateWorkflow {
     /// rendering does not depend on the device-local mode library.
     #[serde(default)]
     custom_motion_mode: Option<CustomMotionMode>,
-    /// Photo size percent from the Preview slider; 0 = unset (default 75).
+    /// Photo size percent from the Preview slider; 0 = unset (default 100).
     #[serde(default)]
     photo_scale: u16,
 }
@@ -1950,7 +1950,7 @@ fn prepare_render_job(
             motion_mode,
             custom_motion_mode,
             photo_scale: if workflow.photo_scale == 0 {
-                75
+                100
             } else {
                 workflow.photo_scale.clamp(55, 110)
             },

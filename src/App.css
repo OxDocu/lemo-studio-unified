@@ -4371,7 +4371,7 @@ select:focus-visible {
 }
 
 /* Still product photo card, upper-center. Size follows the project's
-   photoScale slider (default 75% of the old box) so the kinetic text
+   photoScale slider (default 100% of the box) so the kinetic text
    below never touches the photo's own printed text. */
 .affiliate-preview-photo-layer {
   position: absolute;
@@ -4384,8 +4384,8 @@ select:focus-visible {
   left: 50%;
   width: auto;
   height: auto;
-  max-width: calc(86% * var(--photo-scale, 0.75));
-  max-height: calc(40% * var(--photo-scale, 0.75));
+  max-width: calc(86% * var(--photo-scale, 1));
+  max-height: calc(40% * var(--photo-scale, 1));
   border-radius: 12px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
   object-fit: contain;
@@ -4499,12 +4499,8 @@ select:focus-visible {
   left: 6%;
   display: grid;
   gap: 8px;
-}
-
-.affiliate-preview-scene-copy > span {
-  color: #ddbd9a;
-  font-size: 7px;
-  letter-spacing: 1px;
+  /* Kinetic text centered in the safe area (left 6%, right 16%). */
+  text-align: center;
 }
 
 .affiliate-preview-scene-copy > strong {
@@ -4542,7 +4538,7 @@ select:focus-visible {
    restarts on scene change because the copy node is keyed by scene id. */
 .affiliate-preview-scene-copy > strong {
   display: block;
-  transform-origin: left bottom;
+  transform-origin: center bottom;
 }
 
 .scene-style-hook > strong {
