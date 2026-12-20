@@ -6,6 +6,16 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Potong Jadi Shorts alur transkrip dulu: 1 Transkrip Audio (Whisper
+  per segmen+kata, tersimpan bisa dilanjut), 2 Perbaiki Teks sambil
+  mendengarkan (pemutar nempel, kecepatan 0,5–1,25×, ulang segmen,
+  segmen/kata aktif menyala, klik lompat, edit sambil audio jalan,
+  fallback audio ekstrak FFmpeg dilabeli) plus tombol Perbaiki dengan
+  AI (Gemini batch segmen, diff merah/hijau, terima/tolak/urungkan,
+  tidak pernah otomatis, timestamp tidak diubah), 3 Analisis Momen
+  Menarik dari teks terkoreksi (skor+alasan kata kunci, centang
+  pilihan) lalu Buat Klip memakai teks koreksi untuk subtitle/hook.
+  Cara lama sekali-klik tetap ada.
 - Pra-Produksi jadi hub persiapan: alur 1 Pilih gaya → 2 Siapkan bahan
   → 3 Brief & checklist → 4 Bikin Video Afiliasi, kartu Mode Video
   Saya, Unduh File, Konverter, Brief & Checklist Proyek, Skill Preset

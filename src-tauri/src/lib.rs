@@ -4583,6 +4583,9 @@ pub fn run() {
             audio::process_audio,
             clipper::clipper_probe,
             clipper::run_clipper,
+            clipper::clipper_transcribe,
+            clipper::clipper_analyze,
+            clipper::clipper_extract_audio,
             skills::list_skills,
             skills::read_skill,
         ])

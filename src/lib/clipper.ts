@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import type { TranscriptSegment } from './transcript'
 
 export type ReframeEngine = 'single' | 'dual' | 'multi' | 'auto'
 
@@ -20,6 +21,26 @@ export interface RunClipperRequest {
   hookText: string | null
   clipDuration: number | null
   maxClips: number | null
+  segments?: TranscriptSegment[] | null
+  moments?: ClipMoment[] | null
+}
+
+export interface TranscriptResult {
+  ok: boolean
+  language: string
+  model: string
+  durationSeconds: number
+  segments: TranscriptSegment[]
+}
+
+export interface ClipMoment {
+  id: string
+  start: number
+  end: number
+  score: number
+  reason: string
+  keyword: string | null
+  title: string
 }
 
 export interface ClipperClip {
@@ -43,4 +64,21 @@ export function runClipper(
   request: RunClipperRequest,
 ): Promise<RunClipperResult> {
   return invoke<RunClipperResult>('run_clipper', { request })
+}
+
+export function clipperTranscribe(inputPath: string, language = 'id'): Promise<TranscriptResult> {
+  return invoke<TranscriptResult>('clipper_transcribe', { request: { inputPath, language } })
+}
+
+export function clipperAnalyze(request: {
+  segments: TranscriptSegment[]
+  totalDuration: number
+  clipDuration: number
+  maxClips: number
+}): Promise<{ ok: boolean; moments: ClipMoment[] }> {
+  return invoke('clipper_analyze', { request })
+}
+
+export function clipperExtractAudio(inputPath: string): Promise<{ ok: boolean; audioPath: string }> {
+  return invoke('clipper_extract_audio', { inputPath })
 }

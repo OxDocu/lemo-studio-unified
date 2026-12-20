@@ -108,7 +108,7 @@ def probe_response():
 def transcribe(request):
     input_path = Path(str(request.get("inputPath", ""))).expanduser()
     if not str(input_path) or not input_path.is_file():
-        raise FileNotFoundError(f"Audio voice-over tidak ditemukan: {input_path}")
+        raise FileNotFoundError(f"File audio/video tidak ditemukan: {input_path}")
     if importlib.util.find_spec("faster_whisper") is None:
         raise RuntimeError(
             "WHISPER_NOT_INSTALLED: faster-whisper belum terpasang. "
@@ -137,19 +137,30 @@ def transcribe(request):
         initial_prompt=initial_prompt,
     )
     words = []
-    for segment in segments:
+    segment_rows = []
+    for index, segment in enumerate(segments):
+        seg_words = []
         for word in segment.words or []:
             text = str(word.word).strip()
             if not text:
                 continue
-            words.append(
-                {
-                    "word": text,
-                    "start": round(float(word.start), 3),
-                    "end": round(float(word.end), 3),
-                    "probability": round(float(getattr(word, "probability", 0) or 0), 3),
-                }
-            )
+            row = {
+                "word": text,
+                "start": round(float(word.start), 3),
+                "end": round(float(word.end), 3),
+                "probability": round(float(getattr(word, "probability", 0) or 0), 3),
+            }
+            words.append(row)
+            seg_words.append(row)
+        text = str(getattr(segment, "text", "") or "").strip()
+        if text or seg_words:
+            segment_rows.append({
+                "id": f"seg-{index + 1}",
+                "start": round(float(segment.start), 3),
+                "end": round(float(segment.end), 3),
+                "text": text or " ".join(w["word"] for w in seg_words),
+                "words": seg_words,
+            })
     if not words:
         raise RuntimeError(
             "Whisper tidak mendengar kata apa pun di voice-over ini. "
@@ -161,7 +172,63 @@ def transcribe(request):
         "model": model_name,
         "durationSeconds": round(float(getattr(info, "duration", 0) or words[-1]["end"]), 3),
         "words": words,
+        "segments": segment_rows,
     }
+
+
+def analyze(request):
+    """Score interesting moments from corrected transcript segments."""
+    segments = request.get("segments") or []
+    if not isinstance(segments, list) or not segments:
+        raise ValueError("Transkrip kosong. Transkrip audio dulu.")
+    rows = []
+    for i, seg in enumerate(segments):
+        rows.append({
+            "start": float(seg.get("start") or 0),
+            "end": float(seg.get("end") or 0),
+            "text": str(seg.get("text") or ""),
+            "words": seg.get("words") or [],
+        })
+    total = float(request.get("totalDuration") or (rows[-1]["end"] if rows else 0))
+    target = float(request.get("clipDuration") or 45)
+    max_clips = int(request.get("maxClips") or 5)
+    from keyword_detector import find_keyword_hits, make_clips_from_hits
+    hits = find_keyword_hits(rows)
+    moments = []
+    if hits:
+        clips = make_clips_from_hits(
+            hits, rows, total, target_duration=int(target), max_clips=max_clips,
+            context_before=5, min_duration=min(30, int(target)),
+            max_duration=max(60, int(target)), tolerance=5,
+        )
+        by_start = {round(float(h["time"]), 3): h for h in hits}
+        for c in clips:
+            hit = min(hits, key=lambda h: abs(float(h["time"]) - float(c["start"])))
+            weight = float(hit.get("weight") or 5)
+            moments.append({
+                "id": f"moment-{len(moments)+1}",
+                "start": round(float(c["start"]), 3),
+                "end": round(float(c["end"]), 3),
+                "score": int(round(min(100, 55 + weight * 4.5))),
+                "reason": c.get("reason") or f"Mengandung kata kunci '{hit.get('keyword')}'",
+                "keyword": hit.get("keyword"),
+                "title": str(hit.get("text") or "")[:90],
+            })
+    if not moments:
+        start = 0.0
+        while start < total and len(moments) < max_clips:
+            end = min(total, start + target)
+            if end - start >= 5:
+                text = " ".join(r["text"] for r in rows if r["end"] > start and r["start"] < end)
+                moments.append({
+                    "id": f"moment-{len(moments)+1}", "start": round(start,3),
+                    "end": round(end,3), "score": 50,
+                    "reason": "Tidak ada kata kunci kuat; potongan durasi berurutan",
+                    "keyword": None, "title": text[:90],
+                })
+            start = end
+    moments.sort(key=lambda m: (-m["score"], m["start"]))
+    return {"ok": True, "moments": moments}
 
 
 def clip(request):
@@ -205,10 +272,16 @@ def clip(request):
 
     output_dir.mkdir(parents=True, exist_ok=True)
     before = {path.name for path in output_dir.glob(f"{input_path.stem}_clip*.mp4")}
+    prepared_segments = request.get("segments") or None
+    selected = request.get("moments") or None
+    clip_ranges = None
+    if selected:
+        clip_ranges = [(float(m["start"]), float(m["end"])) for m in selected]
     with tempfile.TemporaryDirectory(prefix="lemo-clipper-") as temp:
         with contextlib.redirect_stdout(sys.stderr):
             success, total = clipforge.process_one(
-                input_path, output_dir, Path(temp)
+                input_path, output_dir, Path(temp),
+                prepared_segments=prepared_segments, clip_ranges=clip_ranges,
             )
 
     clips = []
@@ -242,9 +315,11 @@ def main(argv):
             response = clip(json.load(sys.stdin))
         elif command == "transcribe":
             response = transcribe(json.load(sys.stdin))
+        elif command == "analyze":
+            response = analyze(json.load(sys.stdin))
         else:
             raise ValueError(
-                f"Unknown command {command!r}; use 'probe', 'clip', or 'transcribe'."
+                f"Unknown command {command!r}; use 'probe', 'clip', 'transcribe', or 'analyze'."
             )
     except Exception as exc:  # report every failure as JSON for the caller
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))

@@ -520,7 +520,7 @@ def _render_single(video_path, clip_start, clip_end, words, out_path, temp_dir, 
         fps=30,
     )
 
-def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int]:
+def process_one(video: Path, output_dir: Path, temp_dir: Path, prepared_segments=None, clip_ranges=None) -> tuple[int, int]:
     """Process 1 video. Return (success_clips, total_clips)."""
     # 0. Pastikan codec aman (auto-convert AV1, dll)
     original_video = video
@@ -532,16 +532,21 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
     print(f"   Durasi: {total_dur:.1f}s")
     print(f"   Config: {CLIP_DURATION}s/klip, max {MAX_CLIPS} klip\n")
 
-    # 2. Load Whisper
-    print(f"🧠 Loading Whisper '{WHISPER_MODEL}'...")
-    model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
-    print("   ✅ Model siap\n")
+    if prepared_segments:
+        # Corrected transcript from the editor: never re-transcribe or
+        # dictionary-normalize over the user's corrections.
+        segments = prepared_segments
+        print(f"📝 Memakai transkrip terkoreksi ({len(segments)} segmen)")
+    else:
+        # 2. Load Whisper
+        print(f"🧠 Loading Whisper '{WHISPER_MODEL}'...")
+        model = WhisperModel(WHISPER_MODEL, device="cpu", compute_type="int8")
+        print("   ✅ Model siap\n")
+        # 3. Transkripsi
+        segments = transcribe(video, model)
 
-    # 3. Transkripsi
-    segments = transcribe(video, model)
-
-    # 3.5 NORMALIZE pakai kamus (kalau enabled)
-    if DICT_CFG.get("enabled", False):
+    # 3.5 NORMALIZE pakai kamus (kalau enabled, bukan transkrip koreksi)
+    if not prepared_segments and DICT_CFG.get("enabled", False):
         print(f"\n📖 Normalize pakai kamus...")
         kamus = load_dictionary()
         n_replacements = len(kamus.get("replacements", {}))
@@ -571,11 +576,17 @@ def process_one(video: Path, output_dir: Path, temp_dir: Path) -> tuple[int, int
     for seg in segments:
         all_words.extend(seg["words"])
 
-    # 4. Tentukan segmen klip — PAKAI KEYWORD DULU
-    hits = find_keyword_hits(segments, keywords=KEYWORDS)
-    print(f"\n🔍 Ketemu {len(hits)} keyword hit")
-
-    if hits:
+    # 4. Tentukan segmen klip — pilihan user dari analisis momen menang
+    if clip_ranges:
+        clips = [(float(a), float(b)) for a, b in clip_ranges if float(b) > float(a)]
+        print(f"✂️  Mode: MOMEN PILIHAN USER ({len(clips)} klip)")
+        hits = []
+    else:
+        hits = find_keyword_hits(segments, keywords=KEYWORDS)
+    if clip_ranges:
+        pass
+    elif hits:
+        print(f"\n🔍 Ketemu {len(hits)} keyword hit")
         clip_dicts = make_clips_from_hits(
             hits, segments, total_dur,
             target_duration=CLIP_DURATION,

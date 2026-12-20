@@ -5690,3 +5690,32 @@ a.simple-flow-card:hover {
   font-size: 9px;
   cursor: pointer;
 }
+
+/* Clipper transcript-first flow */
+.clipper-step { max-width: none; margin-top: 18px; }
+.clipper-hint { color: var(--muted, #a8a29e); font-size: 0.9rem; }
+.clipper-editor { display: grid; grid-template-columns: minmax(300px, 420px) 1fr; gap: 18px; align-items: start; }
+@media (max-width: 900px) { .clipper-editor { grid-template-columns: 1fr; } }
+.clipper-player { position: sticky; top: 16px; display: grid; gap: 10px; }
+.clipper-player video { width: 100%; border-radius: 12px; background: #000; max-height: 52vh; }
+.clipper-player-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.clipper-speed-active { outline: 2px solid #f59e0b; }
+.clipper-seek { position: relative; }
+.clipper-seek input { width: 100%; }
+.clipper-seek-marks { position: absolute; left: 0; right: 0; top: 14px; height: 6px; pointer-events: none; }
+.clipper-seek-marks span { position: absolute; width: 2px; height: 6px; background: #f59e0b; opacity: 0.7; }
+.clipper-segments { display: grid; gap: 10px; max-height: 70vh; overflow: auto; padding-right: 4px; }
+.clipper-segment { border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 10px 12px; display: grid; gap: 8px; }
+.clipper-segment-active { border-color: #f59e0b; background: rgba(245,158,11,0.08); }
+.clipper-segment-time { background: none; border: 0; color: #fbbf24; font-weight: 700; text-align: left; cursor: pointer; display: flex; gap: 8px; align-items: center; padding: 0; }
+.clipper-playing-badge { font-size: 0.65rem; background: #f59e0b; color: #111; border-radius: 999px; padding: 2px 8px; }
+.clipper-segment p { margin: 0; cursor: pointer; line-height: 1.55; }
+.clipper-word-active { color: #fde047; font-weight: 800; }
+.clipper-segment textarea { width: 100%; }
+.clipper-segment-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.clipper-proposal { border-top: 1px dashed rgba(255,255,255,0.2); padding-top: 8px; display: grid; gap: 8px; }
+.clipper-diff-removed { color: #f87171; text-decoration: line-through; }
+.clipper-diff-added { color: #4ade80; text-decoration: none; font-weight: 700; }
+.clipper-moment { display: flex; gap: 12px; align-items: flex-start; border: 1px solid rgba(255,255,255,0.12); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.clipper-moment small { display: block; color: var(--muted, #a8a29e); }
+.clipper-moment-score { background: #f59e0b; color: #111; font-weight: 800; border-radius: 999px; padding: 2px 10px; }

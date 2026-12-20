@@ -636,3 +636,64 @@ export async function generateStoryboardWithGemini(
     }
   })
 }
+
+// --- Transcript correction (Potong Jadi Shorts step 2) ---------------------
+// Gemini only proposes corrected segment text; timestamps stay local and
+// the user reviews every change before it is applied.
+
+export interface TranscriptCorrection {
+  segmentId: string
+  correctedText: string
+}
+
+const correctionSchema: GeminiSchema = {
+  type: 'OBJECT',
+  properties: {
+    corrections: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          segmentId: { type: 'STRING' },
+          correctedText: { type: 'STRING' },
+        },
+        required: ['segmentId', 'correctedText'],
+      },
+    },
+  },
+  required: ['corrections'],
+}
+
+export async function correctTranscriptWithGemini(
+  segments: { id: string; text: string }[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<TranscriptCorrection[]> {
+  const batchSize = 40
+  const out: TranscriptCorrection[] = []
+  for (let i = 0; i < segments.length; i += batchSize) {
+    const batch = segments.slice(i, i + batchSize)
+    const prompt = [
+      'Kamu mengoreksi transkrip Bahasa Indonesia hasil Whisper.',
+      'ATURAN KERAS:',
+      '- Hanya perbaiki ejaan, tanda baca, kapitalisasi, dan kata yang jelas salah dengar.',
+      '- JANGAN mengubah makna, jangan menambah/mengurangi informasi, jangan meringkas.',
+      '- Nama brand/produk: betulkan hanya bila konteksnya sangat jelas.',
+      '- Kembalikan HANYA segmen yang berubah, dengan segmentId yang sama persis.',
+      '',
+      'Segmen:',
+      ...batch.map((s) => `[${s.id}] ${s.text}`),
+    ].join('\n')
+    const result = await callGeminiJson<{ corrections: TranscriptCorrection[] }>(
+      prompt,
+      correctionSchema,
+    )
+    const validIds = new Set(batch.map((s) => s.id))
+    for (const c of result.corrections ?? []) {
+      if (validIds.has(c.segmentId) && c.correctedText?.trim()) {
+        out.push({ segmentId: c.segmentId, correctedText: c.correctedText.trim() })
+      }
+    }
+    onProgress?.(Math.min(segments.length, i + batch.length), segments.length)
+  }
+  return out
+}

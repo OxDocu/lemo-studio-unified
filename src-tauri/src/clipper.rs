@@ -27,6 +27,12 @@ pub struct RunClipperRequest {
     pub clip_duration: Option<f64>,
     #[serde(default)]
     pub max_clips: Option<u32>,
+    /// Corrected transcript segments from the editor (optional).
+    #[serde(default)]
+    pub segments: Option<serde_json::Value>,
+    /// User-selected moments from analysis (optional).
+    #[serde(default)]
+    pub moments: Option<serde_json::Value>,
 }
 
 fn default_engine() -> String {
@@ -142,6 +148,8 @@ pub fn run_clipper(
         "hookText": request.hook_text,
         "clipDuration": request.clip_duration,
         "maxClips": request.max_clips,
+        "segments": request.segments,
+        "moments": request.moments,
     })
     .to_string();
     run_sidecar(&app, "clip", Some(&payload))
@@ -194,4 +202,84 @@ mod tests {
         assert!(error.contains("FileNotFoundError"));
         assert!(parse_sidecar_response(b"bukan json", b"traceback").is_err());
     }
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscribeRequest {
+    pub input_path: String,
+    #[serde(default)]
+    pub language: Option<String>,
+}
+
+/// Step 1: transcribe the source video/audio into segments + words.
+#[tauri::command]
+pub fn clipper_transcribe(
+    app: tauri::AppHandle,
+    request: TranscribeRequest,
+) -> Result<serde_json::Value, String> {
+    if request.input_path.trim().is_empty() {
+        return Err("Pilih video bahan dulu.".to_string());
+    }
+    let payload = serde_json::json!({
+        "inputPath": request.input_path,
+        "language": request.language.unwrap_or_else(|| "id".to_string()),
+        "initialPrompt": "",
+    })
+    .to_string();
+    run_sidecar(&app, "transcribe", Some(&payload))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalyzeRequest {
+    pub segments: serde_json::Value,
+    #[serde(default)]
+    pub total_duration: Option<f64>,
+    #[serde(default)]
+    pub clip_duration: Option<f64>,
+    #[serde(default)]
+    pub max_clips: Option<u32>,
+}
+
+/// Step 3: score interesting moments from the corrected transcript.
+#[tauri::command]
+pub fn clipper_analyze(
+    app: tauri::AppHandle,
+    request: AnalyzeRequest,
+) -> Result<serde_json::Value, String> {
+    let payload = serde_json::json!({
+        "segments": request.segments,
+        "totalDuration": request.total_duration,
+        "clipDuration": request.clip_duration,
+        "maxClips": request.max_clips,
+    })
+    .to_string();
+    run_sidecar(&app, "analyze", Some(&payload))
+}
+
+/// Fallback player source: extract audio with FFmpeg when the webview
+/// cannot play the source container/codec (e.g. some MKV/HEVC).
+#[tauri::command]
+pub fn clipper_extract_audio(input_path: String) -> Result<serde_json::Value, String> {
+    let input = std::path::Path::new(&input_path);
+    if !input.is_file() {
+        return Err("Video bahan tidak ditemukan.".to_string());
+    }
+    let dir = std::env::temp_dir().join("lemo-clipper-audio");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Folder audio sementara gagal dibuat: {e}"))?;
+    let stem = input.file_stem().and_then(|v| v.to_str()).unwrap_or("bahan");
+    let safe: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    let output = dir.join(format!("{safe}-audio.mp3"));
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-y", "-i"]).arg(input)
+        .args(["-vn", "-codec:a", "libmp3lame", "-q:a", "4"])
+        .arg(&output)
+        .stderr(Stdio::null()).stdout(Stdio::null())
+        .status()
+        .map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
+    if !status.success() || !output.is_file() {
+        return Err("Ekstrak audio gagal. Periksa FFmpeg dan file videonya.".to_string());
+    }
+    Ok(serde_json::json!({ "ok": true, "audioPath": output.to_string_lossy() }))
 }
