@@ -1,6 +1,8 @@
-/* Galeri Animasi Teks (halaman Caption).
-   Pratinjau CSS yang meniru preset ASS di caption-core::text_animation:
-   pop, bounce, typewriter, zoom-in, slide-up, highlight-kata.
+/* Galeri Animasi Teks (halaman Caption + Animasi Produk).
+   Pratinjau CSS yang meniru preset ASS di caption-core::text_animation
+   (14 preset: pop, bounce, typewriter, zoom-in, slide-up, highlight-kata,
+   fade, slide-left, slide-right, drop-down, wiggle, pulse, word-by-word,
+   underline-grow).
    Warna mengikuti tema gelap App.css (aksen #e9ad7e). */
 
 .ta-panel {
@@ -207,6 +209,79 @@
 .ta-anim-slide-up { animation: ta-anim-slide-up 2.6s ease-out infinite; }
 /* typewriter & highlight-kata digerakkan JS (huruf/kata bertahap),
    jadi tidak butuh keyframes transform. */
+@keyframes ta-anim-fade {
+  0% { transform: translateY(-50%); opacity: 0; }
+  24%, 88% { transform: translateY(-50%); opacity: 1; }
+  100% { transform: translateY(-50%); opacity: 0; }
+}
+
+@keyframes ta-anim-slide-left {
+  0% { transform: translate(-70%, -50%); opacity: 0; }
+  20%, 88% { transform: translate(0, -50%); opacity: 1; }
+  100% { transform: translate(0, -50%); opacity: 0; }
+}
+
+@keyframes ta-anim-slide-right {
+  0% { transform: translate(70%, -50%); opacity: 0; }
+  20%, 88% { transform: translate(0, -50%); opacity: 1; }
+  100% { transform: translate(0, -50%); opacity: 0; }
+}
+
+@keyframes ta-anim-drop-down {
+  0% { transform: translateY(calc(-50% - 110px)); opacity: 0; }
+  22%, 88% { transform: translateY(-50%); opacity: 1; }
+  100% { transform: translateY(-50%); opacity: 0; }
+}
+
+@keyframes ta-anim-wiggle {
+  0%, 88%, 100% { transform: translateY(-50%) rotate(0deg); opacity: 1; }
+  6% { transform: translateY(-50%) rotate(-4deg); }
+  12% { transform: translateY(-50%) rotate(3.4deg); }
+  18% { transform: translateY(-50%) rotate(-2.8deg); }
+  24% { transform: translateY(-50%) rotate(2.2deg); }
+  30% { transform: translateY(-50%) rotate(-1.6deg); }
+  36% { transform: translateY(-50%) rotate(1deg); }
+  42% { transform: translateY(-50%) rotate(0deg); }
+  96% { opacity: 0; }
+}
+
+@keyframes ta-anim-pulse {
+  0%, 16%, 32%, 48%, 64%, 88% { transform: translateY(-50%) scale(1); opacity: 1; }
+  8%, 24%, 40%, 56% { transform: translateY(-50%) scale(1.14); opacity: 1; }
+  100% { transform: translateY(-50%) scale(1); opacity: 0; }
+}
+
+/* Garis bawah tumbuh: pseudo-element kuning yang lebarnya tumbuh. */
+.ta-anim-underline-grow {
+  animation: ta-anim-fade 2.6s ease-out infinite;
+}
+.ta-anim-underline-grow::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -0.28em;
+  height: 0.14em;
+  border-radius: 2px;
+  background: #ffd400;
+  transform: translateX(-50%);
+  animation: ta-underline-grow 2.6s ease-out infinite;
+}
+@keyframes ta-underline-grow {
+  0%, 8% { width: 0; opacity: 0; }
+  30%, 88% { width: 72%; opacity: 1; }
+  100% { width: 72%; opacity: 0; }
+}
+
+.ta-anim-fade { animation: ta-anim-fade 2.6s ease-out infinite; }
+.ta-anim-slide-left { animation: ta-anim-slide-left 2.6s ease-out infinite; }
+.ta-anim-slide-right { animation: ta-anim-slide-right 2.6s ease-out infinite; }
+.ta-anim-drop-down { animation: ta-anim-drop-down 2.6s ease-out infinite; }
+.ta-anim-wiggle { animation: ta-anim-wiggle 2.6s ease-in-out infinite; }
+.ta-anim-pulse { animation: ta-anim-pulse 2.6s ease-in-out infinite; }
+/* word-by-word digerakkan JS di galeri (kata bertahap); di pratinjau
+   Animasi Produk teks tampil utuh dengan fade. */
+.ta-anim-word-by-word { animation: ta-anim-fade 2.6s ease-out infinite; }
+
 
 .ta-controls {
   display: grid;
@@ -255,6 +330,15 @@
   .ta-anim-bounce,
   .ta-anim-zoom-in,
   .ta-anim-slide-up,
+  .ta-anim-fade,
+  .ta-anim-slide-left,
+  .ta-anim-slide-right,
+  .ta-anim-drop-down,
+  .ta-anim-wiggle,
+  .ta-anim-pulse,
+  .ta-anim-underline-grow,
+  .ta-anim-underline-grow::after,
+  .ta-anim-word-by-word,
   .ta-cursor {
     animation: none;
   }

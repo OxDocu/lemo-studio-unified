@@ -12,3 +12,14 @@ export function createProject(project: NewProject) {
     description: project.description,
   })
 }
+
+export interface DeletedProject {
+  id: number
+  name: string
+  removedAssetDirs: number
+  assetCleanupWarning: string | null
+}
+
+export function deleteProject(id: number) {
+  return invoke<DeletedProject>('delete_project', { id })
+}

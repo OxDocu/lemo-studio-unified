@@ -111,6 +111,7 @@ fn render_text_animation_from_input(
             canvas_height: height,
             font_size,
             y_percent,
+            font_family: None,
         },
     )
 }
@@ -179,7 +180,7 @@ mod tests {
     #[test]
     fn lists_text_animation_presets() {
         let presets = list_text_animation_presets();
-        assert_eq!(presets.len(), 6);
+        assert_eq!(presets.len(), 14);
         assert!(presets.iter().any(|preset| preset.id == "pop"));
         assert!(presets.iter().any(|preset| preset.id == "highlight-kata"));
     }

@@ -1,5 +1,6 @@
 use caption_core::{
-    render_text_animation_ass, text_animation_presets, validate_ass, TextAnimationOptions,
+    render_text_animation_ass, render_text_animation_timeline_ass, text_animation_presets,
+    validate_ass, TextAnimationEvent, TextAnimationOptions,
 };
 
 const TEXT: &str = "sepatu kotor jadi bersih";
@@ -21,7 +22,22 @@ fn daftar_preset_lengkap_dan_unik() {
     let ids: Vec<&str> = presets.iter().map(|preset| preset.id).collect();
     assert_eq!(
         ids,
-        ["pop", "bounce", "typewriter", "zoom-in", "slide-up", "highlight-kata"]
+        [
+            "pop",
+            "bounce",
+            "typewriter",
+            "zoom-in",
+            "slide-up",
+            "highlight-kata",
+            "fade",
+            "slide-left",
+            "slide-right",
+            "drop-down",
+            "wiggle",
+            "pulse",
+            "word-by-word",
+            "underline-grow",
+        ]
     );
     for preset in presets {
         assert!(!preset.name.is_empty(), "nama preset {} kosong", preset.id);
@@ -162,6 +178,7 @@ fn timing_dan_kanvas_kustom_dihormati() {
         canvas_height: 1280,
         font_size: Some(48),
         y_percent: 50.0,
+        font_family: None,
     };
     let ass = render_text_animation_ass("pop", TEXT, &options).unwrap();
     assert!(ass.contains("PlayResX: 720"), "{ass}");
@@ -204,4 +221,130 @@ fn input_tidak_valid_ditolak() {
             "{options:?} seharusnya ditolak"
         );
     }
+}
+
+
+#[test]
+fn fade_memakai_fad_tanpa_gerakan() {
+    let ass = render("fade");
+    assert!(ass.contains("\\an5\\pos(540,1498)\\fad(600,180)"), "{ass}");
+    assert!(!ass.contains("\\move("), "{ass}");
+    assert_eq!(dialogues(&ass).len(), 1);
+}
+
+#[test]
+fn geser_dari_kiri_dan_kanan_memakai_move_horizontal() {
+    // Offset 45% lebar kanvas 1080 = 486 px dari tengah 540.
+    let left = render("slide-left");
+    assert!(left.contains("\\move(54,1498,540,1498,0,500)"), "{left}");
+    let right = render("slide-right");
+    assert!(right.contains("\\move(1026,1498,540,1498,0,500)"), "{right}");
+}
+
+#[test]
+fn turun_dari_atas_memakai_move_vertikal_panjang() {
+    let ass = render("drop-down");
+    // Offset 22% tinggi 1920 = 422 px di atas posisi akhir 1498.
+    assert!(ass.contains("\\move(540,1076,540,1498,0,550)"), "{ass}");
+    assert_eq!(dialogues(&ass).len(), 1);
+}
+
+#[test]
+fn goyang_memakai_rotasi_frz_berosilasi() {
+    let ass = render("wiggle");
+    assert!(ass.contains("\\frz-4"), "{ass}");
+    assert!(ass.matches("\\frz").count() >= 4, "{ass}");
+    assert!(ass.contains("\\frz0)}"), "{ass}");
+    assert_eq!(dialogues(&ass).len(), 1);
+}
+
+#[test]
+fn berdenyut_memakai_skala_naik_turun_berulang() {
+    let ass = render("pulse");
+    assert!(ass.matches("\\fscx114\\fscy114").count() >= 3, "{ass}");
+    assert!(ass.contains("\\fscx100\\fscy100"), "{ass}");
+    assert_eq!(dialogues(&ass).len(), 1);
+}
+
+#[test]
+fn muncul_per_kata_kumulatif() {
+    let ass = render("word-by-word");
+    let events = dialogues(&ass);
+    assert_eq!(events.len(), 4, "{ass}"); // sepatu/kotor/jadi/bersih
+    assert!(events[0].ends_with("}sepatu"), "{}", events[0]);
+    assert!(events[1].ends_with("}sepatu kotor"), "{}", events[1]);
+    assert!(events.last().unwrap().ends_with(TEXT), "{ass}");
+    assert!(events.last().unwrap().contains(",0:00:03.00,Default"), "{ass}");
+}
+
+#[test]
+fn garis_bawah_tumbuh_memakai_gambar_clip_teranimasi() {
+    let ass = render("underline-grow");
+    let events = dialogues(&ass);
+    assert_eq!(events.len(), 2, "{ass}");
+    // Event gambar di layer 1 dengan \p1 dan \clip yang membuka.
+    assert!(events[1].starts_with("Dialogue: 1,"), "{}", events[1]);
+    assert!(ass.contains("\\p1"), "{ass}");
+    assert!(ass.contains("\\clip("), "{ass}");
+    assert!(ass.contains("\\t(0,700,\\clip("), "{ass}");
+    assert!(ass.contains("m 0 0 l "), "{ass}");
+    assert!(validate_ass(&ass).is_valid(), "{ass}");
+}
+
+#[test]
+fn linimasa_banyak_event_satu_dokumen() {
+    let base = TextAnimationOptions {
+        font_family: Some("Poppins ExtraBold"),
+        ..TextAnimationOptions::default()
+    };
+    let events = [
+        TextAnimationEvent {
+            preset_id: "pop",
+            text: "hook pertama",
+            options: TextAnimationOptions {
+                start_ms: 0,
+                duration_ms: 3000,
+                y_percent: 22.0,
+                ..base
+            },
+        },
+        TextAnimationEvent {
+            preset_id: "underline-grow",
+            text: "keunggulan produk",
+            options: TextAnimationOptions {
+                start_ms: 3000,
+                duration_ms: 3000,
+                y_percent: 78.0,
+                ..base
+            },
+        },
+        TextAnimationEvent {
+            preset_id: "pulse",
+            text: "cek keranjang kuning",
+            options: TextAnimationOptions {
+                start_ms: 6000,
+                duration_ms: 2500,
+                y_percent: 50.0,
+                ..base
+            },
+        },
+    ];
+    let ass = render_text_animation_timeline_ass(&events, 1080, 1920).unwrap();
+    assert!(ass.contains("Style: Default,Poppins ExtraBold,72,"), "{ass}");
+    assert!(ass.contains("Style: TA1,Poppins ExtraBold,72,"), "{ass}");
+    assert!(ass.contains("Style: TA2,Poppins ExtraBold,72,"), "{ass}");
+    assert!(ass.contains("hook pertama"), "{ass}");
+    assert!(ass.contains("keunggulan produk"), "{ass}");
+    assert!(ass.contains("cek keranjang kuning"), "{ass}");
+    // Event kedua mulai tepat di 3 detik dengan style TA1.
+    assert!(ass.contains("Dialogue: 0,0:00:03.00,0:00:06.00,TA1"), "{ass}");
+    assert!(validate_ass(&ass).is_valid(), "{:?}", validate_ass(&ass).errors);
+    // Linimasa kosong / preset salah ditolak.
+    assert!(render_text_animation_timeline_ass(&[], 1080, 1920).is_err());
+    let bad = [TextAnimationEvent {
+        preset_id: "tidak-ada",
+        text: "halo",
+        options: base,
+    }];
+    assert!(render_text_animation_timeline_ass(&bad, 1080, 1920).is_err());
 }

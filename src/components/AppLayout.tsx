@@ -12,6 +12,7 @@ import {
   LayoutDashboard,
   ListChecks,
   Film,
+  Images,
   Download,
   RefreshCcw,
   Sparkles,
@@ -45,6 +46,7 @@ const navigation: {
       { label: 'Clipper', to: '/clipper', icon: Scissors },
       { label: 'Skills', to: '/skills', icon: BookOpen },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Animasi Produk', to: '/animasi-produk', icon: Images },
       { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
       { label: 'Unduh File', to: '/unduh-file', icon: Download },
       { label: 'Konverter', to: '/konverter', icon: RefreshCcw },
@@ -68,6 +70,7 @@ const simpleGroups: {
       { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
       { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Animasi Produk', to: '/animasi-produk', icon: Images },
       { label: 'Potong Jadi Shorts', to: '/clipper', icon: Scissors },
       { label: 'Caption', to: '/captions', icon: Captions },
       { label: 'Audio', to: '/audio', icon: AudioLines },
@@ -100,6 +103,7 @@ const pageNames: Record<string, string> = {
   '/pra-produksi': 'Pra-Produksi',
   '/unduh-file': 'Unduh File',
   '/konverter': 'Konverter',
+  '/animasi-produk': 'Animasi Produk',
   '/settings': 'Settings & AI providers',
 }
 

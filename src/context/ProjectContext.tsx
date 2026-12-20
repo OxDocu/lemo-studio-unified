@@ -1,6 +1,10 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { createProject as saveProject, listProjects } from '../lib/projectStore'
+import {
+  createProject as saveProject,
+  deleteProject as removeProject,
+  listProjects,
+} from '../lib/projectStore'
 import type { NewProject, Project } from '../types/project'
 import { ProjectContext } from './project-store-context'
 
@@ -59,9 +63,15 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     return saved
   }, [])
 
+  const remove = useCallback(async (id: number) => {
+    const deleted = await removeProject(id)
+    setProjects((current) => current.filter((project) => project.id !== id))
+    return deleted
+  }, [])
+
   const value = useMemo(
-    () => ({ projects, loading, error, refresh, create }),
-    [projects, loading, error, refresh, create],
+    () => ({ projects, loading, error, refresh, create, remove }),
+    [projects, loading, error, refresh, create, remove],
   )
 
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>

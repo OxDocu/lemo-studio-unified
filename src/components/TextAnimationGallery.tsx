@@ -8,8 +8,8 @@ import {
 import './textAnimation.css'
 
 /**
- * Galeri "Animasi Teks": preset animasi untuk satu teks utuh (pop,
- * memantul, mesin tik, zoom masuk, geser naik, sorot kata) yang dirender
+ * Galeri "Animasi Teks": 14 preset animasi untuk satu teks utuh (pop,
+ * memantul, mesin tik, sorot kata, goyang, berdenyut, dst.) yang dirender
  * backend jadi file .ass lewat caption-core::text_animation.
  *
  * Pratinjau di kartu/panggung adalah pendekatan CSS/JS agar mirip hasil
@@ -25,6 +25,14 @@ const FALLBACK_PRESETS: TextAnimationPreset[] = [
   { id: 'zoom-in', name: 'Zoom Masuk', description: 'Teks membesar perlahan dari kecil sambil memudar masuk.' },
   { id: 'slide-up', name: 'Geser Naik', description: 'Teks meluncur naik dari bawah sambil memudar masuk.' },
   { id: 'highlight-kata', name: 'Sorot Kata', description: 'Kata tersorot kuning satu per satu mengikuti durasi, gaya karaoke.' },
+  { id: 'fade', name: 'Fade Halus', description: 'Teks memudar masuk perlahan, lalu memudar keluar di akhir. Paling aman dan elegan.' },
+  { id: 'slide-left', name: 'Geser dari Kiri', description: 'Teks meluncur masuk dari sisi kiri sambil memudar masuk.' },
+  { id: 'slide-right', name: 'Geser dari Kanan', description: 'Teks meluncur masuk dari sisi kanan sambil memudar masuk.' },
+  { id: 'drop-down', name: 'Turun dari Atas', description: 'Teks turun dari atas ke posisinya, tegas tanpa pantulan.' },
+  { id: 'wiggle', name: 'Goyang', description: 'Teks bergoyang miring kiri-kanan beberapa kali, menarik perhatian.' },
+  { id: 'pulse', name: 'Berdenyut', description: 'Teks membesar-mengecil berdenyut seperti detak, cocok untuk harga dan CTA.' },
+  { id: 'word-by-word', name: 'Muncul per Kata', description: 'Kata bertambah satu per satu sampai kalimat utuh, lalu ditahan.' },
+  { id: 'underline-grow', name: 'Garis Bawah Tumbuh', description: 'Teks muncul dengan garis kuning di bawahnya yang tumbuh memanjang.' },
 ]
 
 const DEFAULT_TEXT = 'sepatu kotor jadi bersih'
@@ -68,6 +76,19 @@ function AnimatedText({ presetId, text, tick, animate, yPercent, large }: Animat
       <span className={className} style={style} aria-hidden="true">
         {chars.slice(0, revealed).join('')}
         {revealed < chars.length && <span className="ta-cursor">|</span>}
+      </span>
+    )
+  }
+
+  if (presetId === 'word-by-word') {
+    const words = displayText.split(/\s+/).filter(Boolean)
+    // Kata bertambah tiap ~500 ms, tahan kalimat utuh, lalu ulangi.
+    const shown = animate
+      ? Math.min(Math.floor(tick / 5) % (words.length + 4), words.length)
+      : words.length
+    return (
+      <span className={className} style={style} aria-hidden="true">
+        {words.slice(0, shown).join(' ')}
       </span>
     )
   }

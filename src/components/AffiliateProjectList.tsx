@@ -2,6 +2,7 @@ import { ArrowRight, BadgePercent, CirclePlus, FolderOpen } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { PageHeading } from './PageHeading'
 import { useProjects } from '../context/useProjects'
+import { DeleteProjectButton } from './DeleteProjectButton'
 
 export function AffiliateProjectList() {
   const { projects, loading, error } = useProjects()
@@ -45,19 +46,21 @@ export function AffiliateProjectList() {
         ) : affiliateProjects.length ? (
           <div className="project-list">
             {affiliateProjects.map((project) => (
-              <Link
-                className="project-row affiliate-project-link"
-                key={project.id}
-                to={`/production/affiliate/${project.id}`}
-              >
-                <span className="project-type-icon affiliate"><BadgePercent size={17} /></span>
-                <span className="project-row-name">
-                  <strong>{project.name}</strong>
-                  <span>{project.description || 'Product brief not added yet'}</span>
-                </span>
-                <span className="project-type-label affiliate">Affiliate video</span>
-                <span className="affiliate-project-open">Open <ArrowRight size={13} /></span>
-              </Link>
+              <div className="project-row project-row-with-delete" key={project.id}>
+                <Link
+                  className="affiliate-project-link"
+                  to={`/production/affiliate/${project.id}`}
+                >
+                  <span className="project-type-icon affiliate"><BadgePercent size={17} /></span>
+                  <span className="project-row-name">
+                    <strong>{project.name}</strong>
+                    <span>{project.description || 'Product brief not added yet'}</span>
+                  </span>
+                  <span className="project-type-label affiliate">Affiliate video</span>
+                  <span className="affiliate-project-open">Open <ArrowRight size={13} /></span>
+                </Link>
+                <DeleteProjectButton project={project} />
+              </div>
             ))}
           </div>
         ) : (

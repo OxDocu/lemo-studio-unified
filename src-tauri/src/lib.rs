@@ -19,6 +19,7 @@ pub mod captions;
 pub mod clipper;
 pub mod skills;
 pub mod transitions;
+pub mod product_animation;
 pub mod downloader;
 pub mod converter;
 pub mod gemini_omni;
@@ -2741,6 +2742,110 @@ fn list_projects(store: State<'_, ProjectStore>) -> Result<Vec<Project>, String>
     list_projects_in(&connection).map_err(|error| error.to_string())
 }
 
+
+/// Ringkasan hasil hapus proyek untuk UI.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeletedProject {
+    id: i64,
+    name: String,
+    /// Jumlah folder aset milik proyek yang ikut terhapus.
+    removed_asset_dirs: usize,
+    /// Diisi bila ada folder aset yang gagal dibersihkan (proyeknya
+    /// sendiri sudah terhapus dari database).
+    asset_cleanup_warning: Option<String>,
+}
+
+/// Folder aset yang jelas milik satu proyek (nama folder = id proyek).
+const PROJECT_ASSET_DIRS: [&str; 5] = [
+    "product-images",
+    "audio-assets",
+    "production-specification-images",
+    "affiliate-renders",
+    "generation-assets",
+];
+
+/// Hapus proyek beserta semua data terkaitnya. Tabel anak
+/// (affiliate_workflows, affiliate_photos, affiliate_audio_assets,
+/// video_generation_jobs, production_specifications,
+/// creative_treatments) semuanya `ON DELETE CASCADE`, jadi satu
+/// DELETE di `projects` membersihkan database; folder aset per
+/// proyek di `asset_root` dihapus sesudahnya.
+fn delete_project_in(
+    connection: &Connection,
+    asset_root: Option<&Path>,
+    project_id: i64,
+) -> Result<DeletedProject, String> {
+    if project_id <= 0 {
+        return Err("Id proyek tidak valid.".to_string());
+    }
+    // Cascade hanya bekerja bila foreign_keys menyala di koneksi ini.
+    connection
+        .execute_batch("PRAGMA foreign_keys = ON;")
+        .map_err(|error| format!("Gagal menyiapkan penghapusan proyek: {error}"))?;
+    let name = connection
+        .query_row(
+            "SELECT name FROM projects WHERE id = ?1",
+            [project_id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| format!("Gagal membaca proyek: {error}"))?
+        .ok_or_else(|| {
+            "Proyek tidak ditemukan; mungkin sudah terhapus. Muat ulang daftar proyek."
+                .to_string()
+        })?;
+    let deleted = connection
+        .execute("DELETE FROM projects WHERE id = ?1", [project_id])
+        .map_err(|error| format!("Gagal menghapus proyek “{name}”: {error}"))?;
+    if deleted == 0 {
+        return Err(
+            "Proyek tidak ditemukan; mungkin sudah terhapus. Muat ulang daftar proyek."
+                .to_string(),
+        );
+    }
+
+    let mut removed_asset_dirs = 0usize;
+    let mut warnings: Vec<String> = Vec::new();
+    if let Some(root) = asset_root {
+        for dir_name in PROJECT_ASSET_DIRS {
+            let directory = root.join(dir_name).join(project_id.to_string());
+            match fs::remove_dir_all(&directory) {
+                Ok(()) => removed_asset_dirs += 1,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => warnings.push(format!("{}: {error}", directory.display())),
+            }
+        }
+    }
+    Ok(DeletedProject {
+        id: project_id,
+        name,
+        removed_asset_dirs,
+        asset_cleanup_warning: if warnings.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "Proyek terhapus, tetapi sebagian file asetnya gagal dibersihkan: {}",
+                warnings.join("; ")
+            ))
+        },
+    })
+}
+
+#[tauri::command]
+fn delete_project(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+    id: i64,
+) -> Result<DeletedProject, String> {
+    let asset_root = app.path().app_data_dir().ok();
+    let connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Penyimpanan proyek tidak tersedia: {error}"))?;
+    delete_project_in(&connection, asset_root.as_deref(), id)
+}
+
 #[tauri::command]
 fn generate_local_production_specification(
     store: State<'_, ProjectStore>,
@@ -3925,6 +4030,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             create_project,
             list_projects,
+            delete_project,
             generate_local_production_specification,
             resequence_production_specification,
             validate_production_specification,
@@ -3960,6 +4066,7 @@ pub fn run() {
             captions::list_text_animation_presets,
             captions::render_text_animation_ass,
             transitions::join_clips,
+            product_animation::render_product_animation,
             downloader::downloader_probe,
             downloader::download_file,
             downloader::check_ytdlp_update,
@@ -4013,6 +4120,103 @@ mod tests {
             std::process::id(),
             NEXT_TEST_DIRECTORY.fetch_add(1, Ordering::Relaxed)
         ))
+    }
+
+
+    #[test]
+    fn delete_project_removes_project_children_and_asset_dirs_only() {
+        let connection = test_database();
+        let doomed = create_project_in(&connection, "Proyek Hapus", "affiliate", "")
+            .expect("create doomed project");
+        let keeper = create_project_in(&connection, "Proyek Aman", "affiliate", "")
+            .expect("create keeper project");
+        // Data anak di semua tabel ber-cascade untuk kedua proyek.
+        for project in [&doomed, &keeper] {
+            connection
+                .execute(
+                    "INSERT INTO affiliate_workflows (project_id, data_json, status)
+                     VALUES (?1, '{}', 'product')",
+                    [project.id],
+                )
+                .expect("insert workflow");
+            connection
+                .execute(
+                    "INSERT INTO affiliate_photos
+                     (id, project_id, file_name, content_type, relative_path)
+                     VALUES ('foto1', ?1, 'foto.jpg', 'image/jpeg', 'x')",
+                    [project.id],
+                )
+                .expect("insert photo row");
+            connection
+                .execute(
+                    "INSERT INTO production_specifications
+                     (project_id, schema_version, data_json) VALUES (?1, 1, '{}')",
+                    [project.id],
+                )
+                .expect("insert specification");
+        }
+        // Folder aset milik kedua proyek.
+        let asset_root = test_directory();
+        for project in [&doomed, &keeper] {
+            for dir_name in super::PROJECT_ASSET_DIRS {
+                let directory = asset_root.join(dir_name).join(project.id.to_string());
+                fs::create_dir_all(&directory).expect("create asset dir");
+                fs::write(directory.join("berkas.txt"), b"aset").expect("write asset");
+            }
+        }
+
+        let deleted = delete_project_in(&connection, Some(&asset_root), doomed.id)
+            .expect("delete project");
+        assert_eq!(deleted.id, doomed.id);
+        assert_eq!(deleted.name, "Proyek Hapus");
+        assert_eq!(deleted.removed_asset_dirs, super::PROJECT_ASSET_DIRS.len());
+        assert!(deleted.asset_cleanup_warning.is_none());
+
+        // Proyek terhapus + anaknya hilang; proyek lain utuh semua.
+        let remaining = list_projects_in(&connection).expect("list projects");
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, keeper.id);
+        for table in [
+            "affiliate_workflows",
+            "affiliate_photos",
+            "production_specifications",
+        ] {
+            let doomed_rows: i64 = connection
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE project_id = ?1"),
+                    [doomed.id],
+                    |row| row.get(0),
+                )
+                .expect("count doomed rows");
+            let keeper_rows: i64 = connection
+                .query_row(
+                    &format!("SELECT COUNT(*) FROM {table} WHERE project_id = ?1"),
+                    [keeper.id],
+                    |row| row.get(0),
+                )
+                .expect("count keeper rows");
+            assert_eq!(doomed_rows, 0, "{table} proyek terhapus harus kosong");
+            assert_eq!(keeper_rows, 1, "{table} proyek lain harus utuh");
+        }
+        for dir_name in super::PROJECT_ASSET_DIRS {
+            assert!(
+                !asset_root.join(dir_name).join(doomed.id.to_string()).exists(),
+                "folder {dir_name} proyek terhapus harus hilang"
+            );
+            assert!(
+                asset_root
+                    .join(dir_name)
+                    .join(keeper.id.to_string())
+                    .join("berkas.txt")
+                    .exists(),
+                "folder {dir_name} proyek lain harus utuh"
+            );
+        }
+
+        // Hapus ulang / id tidak valid ditolak dengan pesan jelas.
+        assert!(delete_project_in(&connection, Some(&asset_root), doomed.id).is_err());
+        assert!(delete_project_in(&connection, Some(&asset_root), 0).is_err());
+        let _ = fs::remove_dir_all(&asset_root);
     }
 
     #[test]

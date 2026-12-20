@@ -1,6 +1,7 @@
 import { ArrowUpRight, FileText } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import type { Project } from '../types/project'
+import { DeleteProjectButton } from './DeleteProjectButton'
 
 const typeLabels: Record<Project['productionType'], string> = {
   general: 'General',
@@ -51,13 +52,15 @@ export function ProjectList({ projects }: { projects: Project[] }) {
         )
 
         return (
-          <Link
-            className="project-row project-row-link"
-            key={project.id}
-            to={`/projects/${project.id}/specification`}
-          >
-            {content}
-          </Link>
+          <div className="project-row project-row-with-delete" key={project.id}>
+            <Link
+              className="project-row-link"
+              to={`/projects/${project.id}/specification`}
+            >
+              {content}
+            </Link>
+            <DeleteProjectButton project={project} />
+          </div>
         )
       })}
     </div>

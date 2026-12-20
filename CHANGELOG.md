@@ -6,6 +6,16 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Animasi Produk: video vertikal 1080×1920 dari foto produk afiliasi —
+  animasi foto 2D per scene (zoom Ken Burns, geser 4 arah, putar pelan,
+  diam), transisi antar foto, teks animasi terbakar otomatis, audio
+  musik/VO opsional, preset cepat Hook → Keunggulan → CTA.
+- Animasi teks diperluas dari 6 ke 14 preset (Fade Halus, Geser dari
+  Kiri/Kanan, Turun dari Atas, Goyang, Berdenyut, Muncul per Kata,
+  Garis Bawah Tumbuh) + render linimasa banyak teks satu dokumen ASS.
+- Hapus proyek: tombol hapus per proyek di daftar Affiliate dan Proyek
+  Saya dengan konfirmasi; data terkait (workflow, foto, audio,
+  spesifikasi, job generasi) dan folder aset proyek ikut terhapus.
 - Dokumen proses pengembangan profesional (`docs/PROSES-PENGEMBANGAN.md`).
 - Konverter: input aac/flac/opus/wma/aiff/avi dan output aac.
 - Animasi teks 6 preset, Sambung Klip + transisi, Pra-Produksi,

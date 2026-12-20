@@ -868,6 +868,61 @@
   background: #1b1b1c;
 }
 
+/* Baris proyek dengan tombol hapus: link isi + tombol di kanan. */
+.project-row-with-delete {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.project-row-with-delete > a {
+  display: grid;
+  min-height: 58px;
+  grid-template-columns: 32px minmax(0, 1fr) 112px 86px;
+  align-items: center;
+  column-gap: 11px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.delete-project-wrap {
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+  padding-left: 10px;
+}
+
+.delete-project-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 120, 120, 0.35);
+  border-radius: 8px;
+  background: transparent;
+  color: #ff9c9c;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.delete-project-button:hover:not(:disabled) {
+  border-color: rgba(255, 120, 120, 0.7);
+  background: rgba(255, 90, 90, 0.1);
+}
+
+.delete-project-button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.delete-project-error {
+  max-width: 220px;
+  color: #ff9c9c;
+  font-size: 10px;
+  line-height: 1.45;
+  text-align: right;
+}
+
 .project-row-link:focus-visible {
   outline: 2px solid #a69bd2;
   outline-offset: -2px;

@@ -18,6 +18,7 @@ import { JoinClipsPage } from './pages/JoinClipsPage'
 import { PreProductionPage } from './pages/PreProductionPage'
 import { DownloaderPage } from './pages/DownloaderPage'
 import { ConverterPage } from './pages/ConverterPage'
+import { ProductAnimationPage } from './pages/ProductAnimationPage'
 import './App.css'
 
 function App() {
@@ -56,6 +57,7 @@ function App() {
             <Route path="pra-produksi" element={<PreProductionPage />} />
             <Route path="unduh-file" element={<DownloaderPage />} />
             <Route path="konverter" element={<ConverterPage />} />
+            <Route path="animasi-produk" element={<ProductAnimationPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />
