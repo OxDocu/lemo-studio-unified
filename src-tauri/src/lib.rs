@@ -3891,8 +3891,8 @@ async fn render_affiliate_video(
                 &app,
                 project_id,
                 "complete",
-                render.duration_seconds * u32::from(render.fps),
-                render.duration_seconds * u32::from(render.fps),
+                (render.duration_seconds * f64::from(render.fps)).round() as u32,
+                (render.duration_seconds * f64::from(render.fps)).round() as u32,
                 "MP4 render completed.",
             );
             Ok(render)
