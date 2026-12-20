@@ -1,0 +1,36 @@
+{
+  "id": "stiker-putih",
+  "name": "Stiker Putih",
+  "category": "kata_per_kata",
+  "font": {
+    "family": "Poppins ExtraBold",
+    "file": "Poppins-ExtraBold.ttf",
+    "size": 84,
+    "bold": false,
+    "italic": false,
+    "uppercase": true,
+    "letter_spacing": 0
+  },
+  "colors": {
+    "text": "#111111",
+    "highlight": "#E63946",
+    "outline": "#FFFFFF",
+    "shadow": "#00000066"
+  },
+  "outline": 18,
+  "shadow": 5,
+  "blur": 0,
+  "box": {
+    "color": "#FFFFFF",
+    "padding": 22,
+    "padding_vertical": 8
+  },
+  "glow": null,
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "animation": "pop",
+  "words_per_line": 1,
+  "alignment": 2,
+  "margin_v": 700,
+  "margin_lr": 160
+}

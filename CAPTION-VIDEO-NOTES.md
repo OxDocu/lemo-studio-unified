@@ -68,3 +68,27 @@ atas garis 65%, animasi saja polos+Pop, polos; semua ffprobe
 Tauri 1400x900 saklar terukur 34x19, klik saklar model mati terbukti
 galeri disabled + kombinasi aktif berubah Animasi saja, tanpa overflow
 horizontal.
+
+
+6 model baru + kotak hidup (visualisasi 51/52 disetujui user):
+preset stiker-putih, kotak-kaca (box alpha #00000099), stabilo-lime,
+neon-pink, bayangan-pop (shadow magenta), outline-komik; total 18,
+kategori kata 6 / baris 7 / penekanan 5. PresetOptions.box_animation
+di caption-core: layer persegi p1 di belakang teks, kotak BorderStyle
+model dimatikan saat kotak hidup aktif (kecuali Kotak Memanjang +
+Mesin Tik model berkotak yang memanjang sendiri). Sorotan Berjalan
+lompat per kata mengikuti timing kata + jejak alpha memudar;
+Sapuan/Memanjang clip tumbuh dari kiri; Berdenyut skala berpusat org,
+kotak glow tembus 40%. Lebar kotak perkiraan karakter per keluarga
+font (bukan pengukuran libass), teks membungkus dua baris belum
+ditangani kotak. UI chip Animasi Kotak 5 pilihan demo bergerak,
+kombinasi bawaan di selectPreset/selectAnimation, pratinjau frame
+mengikuti, boxAnimationId diteruskan ke render MP4 + ekspor .ass
+(validasi id di Tauri).
+
+Bukti: caption-core 146 tes (4 baru kotak/model); burn-in nyata dummy
+540x960 sorotan Stabilo Lime (kotak lime di kata aktif pegangin),
+sapuan Kotak Kaca, berdenyut Neon Pink, stiker sorotan; ffprobe
+h264+aac 2,8 dtk. Build frontend lulus; screenshot mock Tauri
+1400x900 18 chip mini + chip Animasi Kotak, Sapuan Masuk terpilih
+otomatis untuk Stabilo Lime.

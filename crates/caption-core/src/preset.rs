@@ -1,4 +1,4 @@
-//! Skema preset gaya caption dan pemuatan 12 preset bawaan.
+//! Skema preset gaya caption dan pemuatan 18 preset bawaan.
 //!
 //! Semua ukuran dalam piksel pada acuan sisi pendek 1080; renderer yang
 //! bertanggung jawab menskalakan sesuai geometri video aktual.
@@ -121,7 +121,7 @@ impl StylePreset {
     }
 }
 
-/// 12 preset bawaan, ditanam ke binary lewat `include_str!`.
+/// 18 preset bawaan, ditanam ke binary lewat `include_str!`.
 const PRESETS_JSON: &[&str] = &[
     include_str!("../presets/kata-tebal-putih.json"),
     include_str!("../presets/kata-kotak-merah.json"),
@@ -135,6 +135,12 @@ const PRESETS_JSON: &[&str] = &[
     include_str!("../presets/tekan-garis-bawah.json"),
     include_str!("../presets/tekan-besar.json"),
     include_str!("../presets/tekan-ungu-kotak-gelap.json"),
+    include_str!("../presets/stiker-putih.json"),
+    include_str!("../presets/kotak-kaca.json"),
+    include_str!("../presets/stabilo-lime.json"),
+    include_str!("../presets/neon-pink.json"),
+    include_str!("../presets/bayangan-pop.json"),
+    include_str!("../presets/outline-komik.json"),
 ];
 
 /// Muat semua preset bawaan. Gagal hanya jika JSON tertanam rusak (bug build).

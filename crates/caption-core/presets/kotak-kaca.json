@@ -1,0 +1,35 @@
+{
+  "id": "kotak-kaca",
+  "name": "Kotak Kaca",
+  "category": "baris_bergaya",
+  "font": {
+    "family": "Poppins",
+    "file": "Poppins-Bold.ttf",
+    "size": 64,
+    "bold": true,
+    "italic": false,
+    "uppercase": false,
+    "letter_spacing": 0
+  },
+  "colors": {
+    "text": "#FFFFFF",
+    "highlight": "#FFE14D",
+    "outline": "#000000",
+    "shadow": "#00000000"
+  },
+  "outline": 16,
+  "shadow": 0,
+  "blur": 0,
+  "box": {
+    "color": "#00000099",
+    "padding": 20,
+    "padding_vertical": 8
+  },
+  "glow": null,
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "words_per_line": 3,
+  "alignment": 2,
+  "margin_v": 700,
+  "margin_lr": 160
+}

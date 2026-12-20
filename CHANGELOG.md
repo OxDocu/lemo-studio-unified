@@ -31,6 +31,15 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   berubah. Model + posisi + animasi muat satu layar.
 
 ### Ditambah
+- 6 model caption baru (total 18 chip mini): Stiker Putih, Kotak Kaca
+  transparan, Stabilo Lime, Neon Pink, Bayangan Pop, Outline Komik —
+  semua font bundel yang sudah ada. Animasi Kotak hidup di belakang
+  teks (chip Sorotan Berjalan lompat per kata + jejak memudar, Kotak
+  Berdenyut, Sapuan Masuk, Kotak Memanjang, Kotak Diam) dengan demo
+  bergerak dan pratinjau frame mengikuti; kombinasi bawaan sorotan
+  untuk model berkotak kata, sapuan untuk model baris, berdenyut
+  untuk neon/hook, memanjang otomatis saat Mesin Tik. Render MP4 dan
+  ekspor .ass mengikuti pilihan kotak.
 - Caption alur baru 4 langkah: 1 Masukkan Video ready (info
   durasi/resolusi/FPS/audio), 2 Transkrip & Perbaiki (Whisper per
   segmen+kata, editor klik lompat, Perbaiki dengan AI review

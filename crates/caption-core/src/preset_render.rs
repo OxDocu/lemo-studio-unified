@@ -142,6 +142,10 @@ pub struct PresetOptions {
     /// `text_animation::text_animation_presets`) yang dibakar ke tiap
     /// grup caption; None = tanpa animasi teks.
     pub text_animation: Option<String>,
+    /// Animasi kotak di belakang teks: "sorotan-berjalan" |
+    /// "kotak-berdenyut" | "sapuan-masuk" | "kotak-memanjang" |
+    /// "kotak-diam" / None = kotak model apa adanya.
+    pub box_animation: Option<String>,
 }
 
 impl Default for PresetOptions {
@@ -151,6 +155,7 @@ impl Default for PresetOptions {
             caption_position: None,
             use_model: true,
             text_animation: None,
+            box_animation: None,
         }
     }
 }
@@ -380,6 +385,37 @@ pub fn render_ass_with_preset(
         &plain
     };
     let animation = options.text_animation.as_deref();
+    let box_animation = options
+        .box_animation
+        .as_deref()
+        .filter(|id| *id != "kotak-diam");
+    // Kotak hidup digambar sebagai layer persegi terpisah di belakang
+    // teks, jadi kotak BorderStyle bawaan model dimatikan agar tidak
+    // dobel. Pengecualian: Kotak Memanjang + Mesin Tik pada model
+    // berkotak sudah memanjang sendiri mengikuti ketikan.
+    let box_rect_opaque = preset.box_.is_some();
+    let box_rect_color = preset
+        .box_
+        .as_ref()
+        .map(|b| b.color.clone())
+        .or_else(|| preset.glow.as_ref().map(|g| g.color.clone()))
+        .unwrap_or_else(|| preset.colors.highlight.clone());
+    let box_self_elongates =
+        box_animation == Some("kotak-memanjang") && animation == Some("typewriter") && preset.box_.is_some();
+    let boxless;
+    let preset = if box_animation.is_some() && !box_self_elongates && preset.box_.is_some() {
+        boxless = {
+            let mut clone = preset.clone();
+            clone.box_ = None;
+            // Outline model berkotak biasanya sewarna kotak; tanpa
+            // BorderStyle ia jadi blob di sekeliling huruf.
+            clone.outline = 0;
+            clone
+        };
+        &boxless
+    } else {
+        preset
+    };
     let per_line = options.words_per_line.or(preset.words_per_line_enum().ok());
 
     let regrouped: Vec<Group> = match per_line {
@@ -434,12 +470,17 @@ pub fn render_ass_with_preset(
             .caption_position
             .map(|position| position.ass_override(&geometry))
             .unwrap_or_default(),
+        box_animation,
+        box_rect_color: &box_rect_color,
+        box_self_elongates,
+        box_rect_opaque,
     };
 
     for group in &regrouped {
         if group.words.is_empty() {
             continue;
         }
+        render_box_animation(&mut out, group, &ctx);
         // Animasi teks bertahap: satu grup utuh, teks berubah per langkah.
         if let Some(id) = animation {
             if matches!(id, "typewriter" | "word-by-word" | "kinetik" | "highlight-kata") {
@@ -516,6 +557,10 @@ struct CaptionAnimCtx<'a> {
     box_vertical_padding: &'a str,
     /// Prefix posisi statis (kosong bila memakai margin preset).
     static_prefix: String,
+    box_animation: Option<&'a str>,
+    box_rect_color: &'a str,
+    box_self_elongates: bool,
+    box_rect_opaque: bool,
 }
 
 impl CaptionAnimCtx<'_> {
@@ -879,6 +924,186 @@ fn render_group_text_animation(
             ctx.dialogue(out, 1, start, end, &body(&text));
         }
         _ => unreachable!("animasi bertahap tidak dikenal"),
+    }
+}
+
+
+/// Perkiraan lebar teks dalam em (libass tidak melaporkan lebar render).
+/// Faktor per keluarga font dibundel; cukup untuk kotak latar, bukan
+/// untuk tata letak presisi.
+fn estimate_text_em(preset: &StylePreset, text: &str) -> f64 {
+    let family_factor = match preset.font.family.as_str() {
+        "Anton" => 0.78,
+        "Bangers" => 0.72,
+        "Poppins" => 0.92,
+        _ => 1.0,
+    };
+    let em: f64 = text
+        .chars()
+        .map(|c| match c {
+            ' ' => 0.25,
+            'i' | 'l' | 'j' | 'I' | '.' | ',' | '\'' | '|' | '!' => 0.28,
+            'm' | 'w' | 'M' | 'W' => 0.78,
+            c if c.is_ascii_digit() => 0.55,
+            c if c.is_uppercase() => 0.46,
+            c if c.is_alphabetic() => 0.44,
+            _ => 0.38,
+        })
+        .sum();
+    em * family_factor
+}
+
+fn group_display_words(preset: &StylePreset, group: &Group) -> Vec<String> {
+    group
+        .words
+        .iter()
+        .map(|word| {
+            if preset.font.uppercase {
+                word.text.to_uppercase()
+            } else {
+                word.text.clone()
+            }
+        })
+        .collect()
+}
+
+/// Layer persegi kotak hidup di belakang teks (layer 0).
+/// Sorotan Berjalan lompat per kata mengikuti timing kata asli;
+/// Sapuan Masuk / Kotak Memanjang membuka clip kotak dari kiri;
+/// Kotak Berdenyut membesar-mengecil halus di sekitar jangkar.
+fn render_box_animation(out: &mut String, group: &Group, ctx: &CaptionAnimCtx) {
+    let Some(id) = ctx.box_animation else { return };
+    if ctx.box_self_elongates {
+        return;
+    }
+    let (x, y, an) = ctx.anchor;
+    let font_size = ctx.font_size_px();
+    let words = group_display_words(ctx.preset, group);
+    let full = words.join(" ");
+    let pad_x = font_size * 0.30;
+    let height = font_size * 1.34;
+    let top = y as f64 - height / 2.0;
+    let text_width = estimate_text_em(ctx.preset, &full) * font_size
+        + f64::from(ctx.preset.font.letter_spacing) * ctx.geometry.scale()
+            * full.chars().count() as f64;
+    let full_width = text_width + pad_x * 2.0;
+    let left = match an {
+        4 => x as f64,
+        6 => x as f64 - full_width,
+        _ => x as f64 - full_width / 2.0,
+    };
+    // Kotak tanpa warna kotak model (neon/polos) dibuat agak tembus
+    // agar teks tetap dominan.
+    let rect_hex = if ctx.box_rect_opaque || ctx.box_rect_color.len() == 9 {
+        ctx.box_rect_color.to_string()
+    } else {
+        format!("{}66", ctx.box_rect_color)
+    };
+    let color = ass_color_from_hex(&rect_hex).unwrap_or("&H00000000&".into());
+    // Alpha warna gambar ASS tidak selalu dihormati libass; tegaskan
+    // lewat \1a (00=opak, FF=transparan).
+    let rect_alpha = if rect_hex.len() == 9 {
+        let a_in = u8::from_str_radix(&rect_hex[7..9], 16).unwrap_or(255);
+        format!("\\1a&H{:02X}&", 255 - a_in)
+    } else {
+        String::new()
+    };
+    let start = group.start_ms();
+    let end = group.end_ms();
+    let duration = end.saturating_sub(start).max(1);
+
+    let rect = |left: f64, width: f64, extra: &str| -> String {
+        format!(
+            "{{\\an7\\pos({left:.0},{top:.0})\\p1\\bord0\\shad0\\1c{color}{rect_alpha}{extra}}}\
+             m 0 0 l {width:.0} 0 l {width:.0} {height:.0} l 0 {height:.0}{{\\p0}}"
+        )
+    };
+
+    match id {
+        "sorotan-berjalan" => {
+            // Jejak kata sebelumnya memudar: event alpha rendah.
+            for index in 0..words.len() {
+                let seg_start = group.words[index].start_ms.max(start);
+                let seg_end = if index + 1 < words.len() {
+                    group.words[index + 1].start_ms
+                } else {
+                    end
+                };
+                if seg_end <= seg_start {
+                    continue;
+                }
+                let prefix_text = if index == 0 {
+                    String::new()
+                } else {
+                    format!("{} ", words[..index].join(" "))
+                };
+                let word_left = left + pad_x
+                    + estimate_text_em(ctx.preset, &prefix_text) * font_size
+                    - pad_x * 0.55;
+                let word_width =
+                    estimate_text_em(ctx.preset, &words[index]) * font_size + pad_x * 1.1;
+                if index > 0 {
+                    let prev_prefix = if index == 1 {
+                        String::new()
+                    } else {
+                        format!("{} ", words[..index - 1].join(" "))
+                    };
+                    let prev_left = left + pad_x
+                        + estimate_text_em(ctx.preset, &prev_prefix) * font_size
+                        - pad_x * 0.55;
+                    let prev_width =
+                        estimate_text_em(ctx.preset, &words[index - 1]) * font_size + pad_x * 1.1;
+                    let fade = (seg_end - seg_start).min(280);
+                    let trail = rect(
+                        prev_left,
+                        prev_width,
+                        &format!("\\alpha&H70&\\t(0,{fade},\\alpha&HFF&)"),
+                    );
+                    ctx.dialogue(out, 0, seg_start, seg_end, &trail);
+                }
+                let body = rect(word_left, word_width, "");
+                ctx.dialogue(out, 0, seg_start, seg_end, &body);
+            }
+        }
+        "sapuan-masuk" | "kotak-memanjang" => {
+            // Sapuan cepat dengan easing; memanjang mengikuti ketikan
+            // (65% durasi grup, sama seperti Mesin Tik).
+            let (grow, accel) = if id == "sapuan-masuk" {
+                (((duration as f64 * 0.45) as u32).clamp(80, 600), ",0.6")
+            } else {
+                (((duration as f64 * 0.65) as u32).clamp(80, 4000), "")
+            };
+            let extra = format!(
+                "\\clip({left:.0},{top:.0},{left:.0},{:.0})\
+                 \\t(0,{grow}{accel},\\clip({left:.0},{top:.0},{:.0},{:.0}))",
+                top + height,
+                left + full_width,
+                top + height
+            );
+            let body = rect(left, full_width, &extra);
+            ctx.dialogue(out, 0, start, end, &body);
+        }
+        "kotak-berdenyut" => {
+            let beat = 460u32;
+            let beats = (duration / beat).clamp(1, 12);
+            let mut extra = String::from("\\fscx100\\fscy100");
+            for index in 0..beats {
+                let from = index * beat;
+                let peak = from + beat / 2;
+                let to = from + beat;
+                extra.push_str(&format!(
+                    "\\t({from},{peak},\\fscx107\\fscy112)\\t({peak},{to},\\fscx100\\fscy100)"
+                ));
+            }
+            // Denyut simetris: gambar positif dari kiri-atas, skala
+            // berpusat di tengah persegi lewat \org.
+            let cx = left + full_width / 2.0;
+            let body = format!(
+                "{{\\an7\\pos({left:.0},{top:.0})\\org({cx:.0},{y})\\p1\\bord0\\shad0\\1c{color}{rect_alpha}{extra}}}                 m 0 0 l {full_width:.0} 0 l {full_width:.0} {height:.0} l 0 {height:.0}{{\\p0}}"
+            );
+            ctx.dialogue(out, 0, start, end, &body);
+        }
+        _ => {}
     }
 }
 

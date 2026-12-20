@@ -46,6 +46,17 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Category**: `baris_bergaya`
 - **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
+## Bayangan Pop (id: `bayangan-pop`)
+- **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 78; bold `false`; italic `false`; uppercase `true`; letter_spacing 0
+- **Colors**: text `#FFFFFF`; highlight `#FFE14D`; outline `#111111`; shadow `#FF2E88`
+- **Outline**: 7; **Shadow**: 10; **Blur**: 0
+- **Box**: `null`
+- **Glow**: `null`
+- **Emphasis**: `color_active`; emphasis_scale `null`
+- **Words per line**: 3
+- **Category**: `penekanan_kata`
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
+
 ## Kata Anton Kuning (id: `kata-anton-kuning`)
 - **Font**: Anton; file `Anton-Regular.ttf`; size 98; bold `false`; italic `false`; uppercase `true`; letter_spacing 1
 - **Colors**: text `#FFD400`; highlight `#FFFFFF`; outline `#000000`; shadow `#00000080`
@@ -93,13 +104,70 @@ Data berikut disalin dari berkas JSON di `caption-core/presets/` dan diurutkan b
 - **Category**: `kata_per_kata`
 - **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
 
+## Kotak Kaca (id: `kotak-kaca`)
+- **Font**: Poppins; file `Poppins-Bold.ttf`; size 64; bold `true`; italic `false`; uppercase `false`; letter_spacing 0
+- **Colors**: text `#FFFFFF`; highlight `#FFE14D`; outline `#000000`; shadow `#00000000`
+- **Outline**: 16; **Shadow**: 0; **Blur**: 0
+- **Box**: color `#00000099`; horizontal padding 20; vertical padding 8
+- **Glow**: `null`
+- **Emphasis**: `none`; emphasis_scale `null`
+- **Words per line**: 3
+- **Category**: `baris_bergaya`
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
+
+## Neon Pink (id: `neon-pink`)
+- **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 72; bold `false`; italic `false`; uppercase `true`; letter_spacing 2
+- **Colors**: text `#FF4FD8`; highlight `#FFFFFF`; outline `#40002E`; shadow `#00000000`
+- **Outline**: 6; **Shadow**: 0; **Blur**: 0
+- **Box**: `null`
+- **Glow**: color `#FF4FD8`; radius 12
+- **Emphasis**: `none`; emphasis_scale `null`
+- **Words per line**: 3
+- **Category**: `baris_bergaya`
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
+
+## Outline Komik (id: `outline-komik`)
+- **Font**: Bangers; file `Bangers-Regular.ttf`; size 104; bold `false`; italic `false`; uppercase `true`; letter_spacing 1
+- **Colors**: text `#FFFFFF`; highlight `#FFE14D`; outline `#000000`; shadow `#00000080`
+- **Outline**: 14; **Shadow**: 4; **Blur**: 0
+- **Box**: `null`
+- **Glow**: `null`
+- **Emphasis**: `none`; emphasis_scale `null`
+- **Animation**: `pop`
+- **Words per line**: 1
+- **Category**: `kata_per_kata`
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
+
+## Stabilo Lime (id: `stabilo-lime`)
+- **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 68; bold `false`; italic `false`; uppercase `false`; letter_spacing 0
+- **Colors**: text `#111111`; highlight `#FF2E88`; outline `#C6FF3D`; shadow `#00000000`
+- **Outline**: 16; **Shadow**: 0; **Blur**: 0
+- **Box**: color `#C6FF3D`; horizontal padding 20; vertical padding 6
+- **Glow**: `null`
+- **Emphasis**: `none`; emphasis_scale `null`
+- **Words per line**: 3
+- **Category**: `baris_bergaya`
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
+
+## Stiker Putih (id: `stiker-putih`)
+- **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 84; bold `false`; italic `false`; uppercase `true`; letter_spacing 0
+- **Colors**: text `#111111`; highlight `#E63946`; outline `#FFFFFF`; shadow `#00000066`
+- **Outline**: 18; **Shadow**: 5; **Blur**: 0
+- **Box**: color `#FFFFFF`; horizontal padding 22; vertical padding 8
+- **Glow**: `null`
+- **Emphasis**: `none`; emphasis_scale `null`
+- **Animation**: `pop`
+- **Words per line**: 1
+- **Category**: `kata_per_kata`
+- **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)
+
 ## Tekan Besar (id: `tekan-besar`)
 - **Font**: Poppins ExtraBold; file `Poppins-ExtraBold.ttf`; size 76; bold `false`; italic `false`; uppercase `true`; letter_spacing 0
 - **Colors**: text `#FFFFFF`; highlight `#C6FF3D`; outline `#000000`; shadow `#00000080`
 - **Outline**: 7; **Shadow**: 4; **Blur**: 0
 - **Box**: `null`
 - **Glow**: `null`
-- **Emphasis**: `scale_active`; emphasis_scale 118
+- **Emphasis**: `scale_active`; emphasis_scale `118`
 - **Words per line**: 2
 - **Category**: `penekanan_kata`
 - **Layout**: alignment 2; margin_v 700; margin_lr 160 (zona aman: teks selesai di atas garis 65%, rel kanan 14% bebas)

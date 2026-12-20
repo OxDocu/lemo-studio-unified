@@ -5,7 +5,7 @@ use caption_core::preset::{
 #[test]
 fn all_builtin_presets_valid() {
     let presets = builtin_presets().expect("preset bawaan harus valid");
-    assert_eq!(presets.len(), 12, "harus ada 12 preset");
+    assert_eq!(presets.len(), 18, "harus ada 18 preset");
     for p in &presets {
         validate_preset(p).unwrap_or_else(|e| panic!("preset {}: {e}", p.id));
     }
@@ -36,7 +36,7 @@ fn categories_are_balanced() {
         .iter()
         .filter(|p| p.category == PresetCategory::PenekananKata)
         .count();
-    assert_eq!((kata, baris, tekan), (4, 4, 4));
+    assert_eq!((kata, baris, tekan), (6, 7, 5));
 }
 
 #[test]
@@ -115,7 +115,7 @@ fn kata_one_word_presets_have_pop_animation() {
     for preset in builtin_presets().unwrap() {
         assert_eq!(
             preset.animation,
-            if ["kata-tebal-putih", "kata-kotak-merah", "kata-anton-kuning",]
+            if ["kata-tebal-putih", "kata-kotak-merah", "kata-anton-kuning", "stiker-putih", "outline-komik",]
                 .contains(&preset.id.as_str())
             {
                 Animation::Pop

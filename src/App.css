@@ -6311,3 +6311,75 @@ a.simple-flow-card:hover {
   .caption-preview-anim { animation: none; }
   .caption-preview-anim-underline-grow::after { animation: none; }
 }
+
+/* Animasi kotak hidup: chip pilihan + pratinjau frame (visualisasi 52). */
+.caption-box-chips {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+@media (max-width: 900px) { .caption-box-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.caption-box-chip {
+  position: relative;
+  display: grid;
+  gap: 2px;
+  padding: 8px 6px 7px;
+  border: 1px solid var(--border, #333);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+.caption-box-chip:hover { border-color: rgba(255, 255, 255, 0.35); }
+.caption-box-chip-selected { border-color: #f97316; box-shadow: 0 0 0 1px #f97316 inset; }
+.caption-box-chip strong { font-size: 10.5px; }
+.caption-box-chip small { font-size: 9px; opacity: 0.65; }
+.caption-box-demo {
+  display: inline-block;
+  margin: 0 auto 3px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  background: #8b0a3c;
+}
+.caption-box-demo-sorotan-berjalan { background: transparent; }
+.caption-box-demo-sorotan-berjalan span { border-radius: 3px; padding: 1px 3px; animation: caption-box-sorotan 1.8s steps(1) infinite; }
+.caption-box-demo-sorotan-berjalan span:last-child { animation-delay: 0.9s; }
+@keyframes caption-box-sorotan {
+  0%, 49% { background: #8b0a3c; }
+  50%, 100% { background: transparent; }
+}
+.caption-box-demo-kotak-berdenyut { animation: caption-box-denyut 0.92s ease-in-out infinite; box-shadow: 0 0 0 0 rgba(255, 79, 216, 0.55); }
+@keyframes caption-box-denyut {
+  0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 79, 216, 0.55); }
+  50% { transform: scale(1.09); box-shadow: 0 0 0 7px rgba(255, 79, 216, 0); }
+}
+.caption-box-demo-sapuan-masuk {
+  color: #111;
+  background: linear-gradient(#c6ff3d, #c6ff3d) left center / 0% 100% no-repeat;
+  animation: caption-box-sapuan 1.8s ease-out infinite;
+}
+.caption-box-demo-kotak-memanjang {
+  background: linear-gradient(#8b0a3c, #8b0a3c) left center / 0% 100% no-repeat;
+  animation: caption-box-sapuan 2.4s steps(9) infinite;
+}
+@keyframes caption-box-sapuan {
+  0% { background-size: 0% 100%; }
+  55%, 100% { background-size: 100% 100%; }
+}
+.caption-box-demo-kotak-diam { background: #333; }
+
+/* Pratinjau frame: kotak mengikuti pilihan. */
+.caption-box-sapuan-masuk { animation: caption-box-sapuan 1.4s ease-out both; }
+.caption-box-kotak-memanjang { animation: caption-box-sapuan 2.2s steps(12) both; }
+.caption-box-kotak-berdenyut { animation: caption-box-denyut 0.92s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .caption-box-demo, .caption-box-demo span,
+  .caption-box-sapuan-masuk, .caption-box-kotak-memanjang, .caption-box-kotak-berdenyut {
+    animation: none;
+  }
+  .caption-box-sapuan-masuk, .caption-box-kotak-memanjang { background-size: 100% 100% !important; }
+}

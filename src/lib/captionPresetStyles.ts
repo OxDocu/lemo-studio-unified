@@ -34,6 +34,8 @@ export interface CaptionPresetStyle {
   outlineWidth: number
   /** CSS text-shadow offset in px, 0 when the preset has no shadow. */
   shadowOffset: number
+  /** Warna bayangan CSS; kosong = hitam transparan bawaan. */
+  shadowColor?: string
   /** Background box color, or null when the preset has no box. */
   boxColor: string | null
   /** Glow color for neon-style presets, or null. */
@@ -100,6 +102,43 @@ export const CAPTION_PRESET_STYLES: Record<string, CaptionPresetStyle> = {
     sizeScale: 0.75, textColor: '#5CFFC0', highlightColor: '#FFFFFF',
     outlineColor: '#003820', outlineWidth: 1.5, shadowOffset: 0,
     boxColor: null, glowColor: '#5CFFC0', emphasis: 'none', emphasisScale: 1, pop: false,
+  },
+  // model baru (visualisasi 51 disetujui user)
+  'stiker-putih': {
+    fontFamily: POPPINS_XB, fontWeight: 800, uppercase: true, letterSpacing: 0,
+    sizeScale: 0.88, textColor: '#111111', highlightColor: '#E63946',
+    outlineColor: '#FFFFFF', outlineWidth: 0, shadowOffset: 2,
+    boxColor: '#FFFFFF', glowColor: null, emphasis: 'none', emphasisScale: 1, pop: true,
+  },
+  'kotak-kaca': {
+    fontFamily: POPPINS, fontWeight: 700, uppercase: false, letterSpacing: 0,
+    sizeScale: 0.67, textColor: '#FFFFFF', highlightColor: '#FFE14D',
+    outlineColor: '#000000', outlineWidth: 0, shadowOffset: 0,
+    boxColor: 'rgba(0, 0, 0, 0.6)', glowColor: null, emphasis: 'none', emphasisScale: 1, pop: false,
+  },
+  'stabilo-lime': {
+    fontFamily: POPPINS_XB, fontWeight: 800, uppercase: false, letterSpacing: 0,
+    sizeScale: 0.71, textColor: '#111111', highlightColor: '#FF2E88',
+    outlineColor: '#C6FF3D', outlineWidth: 0, shadowOffset: 0,
+    boxColor: '#C6FF3D', glowColor: null, emphasis: 'none', emphasisScale: 1, pop: false,
+  },
+  'neon-pink': {
+    fontFamily: POPPINS_XB, fontWeight: 800, uppercase: true, letterSpacing: 1,
+    sizeScale: 0.75, textColor: '#FF4FD8', highlightColor: '#FFFFFF',
+    outlineColor: '#40002E', outlineWidth: 1.5, shadowOffset: 0,
+    boxColor: null, glowColor: '#FF4FD8', emphasis: 'none', emphasisScale: 1, pop: false,
+  },
+  'bayangan-pop': {
+    fontFamily: POPPINS_XB, fontWeight: 800, uppercase: true, letterSpacing: 0,
+    sizeScale: 0.81, textColor: '#FFFFFF', highlightColor: '#FFE14D',
+    outlineColor: '#111111', outlineWidth: 1.5, shadowOffset: 3, shadowColor: '#FF2E88',
+    boxColor: null, glowColor: null, emphasis: 'color_active', emphasisScale: 1, pop: false,
+  },
+  'outline-komik': {
+    fontFamily: BANGERS, fontWeight: 400, uppercase: true, letterSpacing: 0.5,
+    sizeScale: 1.08, textColor: '#FFFFFF', highlightColor: '#FFE14D',
+    outlineColor: '#000000', outlineWidth: 3, shadowOffset: 2,
+    boxColor: null, glowColor: null, emphasis: 'none', emphasisScale: 1, pop: true,
   },
   // penekanan_kata
   'tekan-warna-kuning': {

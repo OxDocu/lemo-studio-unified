@@ -144,7 +144,7 @@ function outlineShadow(style: CaptionPresetStyle): string {
     )
   }
   if (style.shadowOffset > 0) {
-    parts.push(`${style.shadowOffset}px ${style.shadowOffset + 1}px 2px rgba(0, 0, 0, 0.55)`)
+    parts.push(`${style.shadowOffset}px ${style.shadowOffset + 1}px 0 ${style.shadowColor ?? 'rgba(0, 0, 0, 0.55)'}`)
   }
   if (style.glowColor) {
     parts.push(`0 0 10px ${style.glowColor}`, `0 0 22px ${style.glowColor}`)
@@ -165,6 +165,8 @@ interface CaptionPreviewProps {
   align?: CaptionAlign
   /** Animasi Sorot Kata: kata aktif selalu warna highlight model. */
   forceHighlight?: boolean
+  /** Animasi kotak hidup di belakang teks (pratinjau frame). */
+  boxAnimation?: BoxAnimationId
 }
 
 /**
@@ -181,6 +183,7 @@ function CaptionPreview({
   inline,
   align,
   forceHighlight,
+  boxAnimation,
 }: CaptionPreviewProps) {
   const style = captionPresetStyle(preset.id)
   const perLine = Math.max(1, preset.wordsPerLine)
@@ -199,14 +202,21 @@ function CaptionPreview({
     textAlign: align === 'kiri' ? 'left' : align === 'kanan' ? 'right' : 'center',
     color: style.textColor,
     textShadow: outlineShadow(style),
-    background: style.boxColor ?? 'transparent',
-    padding: style.boxColor ? '0.12em 0.35em' : undefined,
-    borderRadius: style.boxColor ? '0.12em' : undefined,
+    background:
+      boxAnimation === 'sorotan-berjalan'
+        ? 'transparent'
+        : boxAnimation === 'sapuan-masuk' || boxAnimation === 'kotak-memanjang'
+          ? `linear-gradient(${style.boxColor ?? style.glowColor ?? style.highlightColor}, ${style.boxColor ?? style.glowColor ?? style.highlightColor}) left center / 0% 100% no-repeat`
+          : (style.boxColor ?? 'transparent'),
+    padding: style.boxColor || boxAnimation ? '0.12em 0.35em' : undefined,
+    borderRadius: style.boxColor || boxAnimation ? '0.12em' : undefined,
   }
 
   return (
     <span
-      className={`caption-preview-line${inline ? ' caption-preview-line-inline' : ''}`}
+      className={`caption-preview-line${inline ? ' caption-preview-line-inline' : ''}${
+        boxAnimation ? ` caption-box-${boxAnimation}` : ''
+      }`}
       style={lineStyle}
       aria-hidden="true"
     >
@@ -219,6 +229,12 @@ function CaptionPreview({
           wordStyle.color = style.highlightColor
         }
         if (isActive) {
+          if (boxAnimation === 'sorotan-berjalan') {
+            wordStyle.background = style.boxColor ?? style.glowColor ?? style.highlightColor
+            wordStyle.borderRadius = '0.12em'
+            wordStyle.padding = '0.04em 0.18em'
+            wordStyle.margin = '0 -0.18em'
+          }
           if (forceHighlight) wordStyle.color = style.highlightColor
           if (
             style.emphasis === 'color_active' ||
@@ -323,6 +339,27 @@ const PLAIN_PRESET: CaptionPresetSummary = {
   wordsPerLine: 3,
 }
 
+/** Animasi kotak di belakang teks (visualisasi 52 disetujui user). */
+const BOX_ANIMATIONS = [
+  { id: 'sorotan-berjalan', name: 'Sorotan Berjalan', hint: 'kotak lompat ke kata aktif' },
+  { id: 'kotak-berdenyut', name: 'Kotak Berdenyut', hint: 'enak buat hook' },
+  { id: 'sapuan-masuk', name: 'Sapuan Masuk', hint: 'kotak menyapu baris' },
+  { id: 'kotak-memanjang', name: 'Kotak Memanjang', hint: 'otomatis saat Mesin Tik' },
+  { id: 'kotak-diam', name: 'Kotak Diam', hint: 'seperti sebelumnya' },
+] as const
+
+type BoxAnimationId = (typeof BOX_ANIMATIONS)[number]['id']
+
+/** Kombinasi bawaan: sorotan model berkotak kata, sapuan model baris,
+ * berdenyut model neon (hook), selain itu diam. */
+function defaultBoxAnimation(preset: CaptionPresetSummary | undefined): BoxAnimationId {
+  if (!preset) return 'kotak-diam'
+  const style = captionPresetStyle(preset.id)
+  if (style.glowColor) return 'kotak-berdenyut'
+  if (style.boxColor) return preset.wordsPerLine <= 1 ? 'sorotan-berjalan' : 'sapuan-masuk'
+  return 'kotak-diam'
+}
+
 export function CaptionsPage() {
   // Preset & galeri
   const [presets, setPresets] = useState<CaptionPresetSummary[]>([])
@@ -330,6 +367,7 @@ export function CaptionsPage() {
   const [useModel, setUseModel] = useState(true)
   const [useAnimation, setUseAnimation] = useState(true)
   const [animationId, setAnimationId] = useState('pop')
+  const [boxAnimationId, setBoxAnimationId] = useState<BoxAnimationId>('kotak-diam')
   const [animTick, setAnimTick] = useState(0)
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [previewText, setPreviewText] = useState(DEFAULT_PREVIEW_TEXT)
@@ -395,6 +433,20 @@ export function CaptionsPage() {
     animasi: 'gerakan saja, gaya polos',
     polos: 'caption polos tanpa gaya dan gerakan',
   }[combination]
+  const selectPreset = (preset: CaptionPresetSummary) => {
+    setPresetId(preset.id)
+    // Kombinasi bawaan kotak mengikuti model, kecuali Mesin Tik.
+    setBoxAnimationId(
+      animationId === 'typewriter' ? 'kotak-memanjang' : defaultBoxAnimation(preset),
+    )
+  }
+  const selectAnimation = (id: string) => {
+    setAnimationId(id)
+    if (id === 'typewriter') setBoxAnimationId('kotak-memanjang')
+    else if (boxAnimationId === 'kotak-memanjang') {
+      setBoxAnimationId(defaultBoxAnimation(selectedPreset))
+    }
+  }
   const categories = useMemo(
     () => [...new Set(presets.map((preset) => preset.category))],
     [presets],
@@ -840,6 +892,7 @@ export function CaptionsPage() {
           useModel,
           useAnimation,
           animationId,
+          boxAnimationId,
           ...placement,
         })
         setRenderResult(result)
@@ -863,6 +916,7 @@ export function CaptionsPage() {
         useModel,
         useAnimation,
         animationId,
+        boxAnimationId,
         ...placement,
       })
       const base = fileName(videoPath).replace(/\.[^.]+$/, '') || 'caption'
@@ -1036,7 +1090,7 @@ export function CaptionsPage() {
                 onKeyDown={handleCaptionKeys}
               >
                 <span
-                  key={`${useAnimation ? animationId : 'tanpa-animasi'}-${frameSegment?.id ?? 'contoh'}`}
+                  key={`${useAnimation ? animationId : 'tanpa-animasi'}-${boxAnimationId}-${frameSegment?.id ?? 'contoh'}`}
                   className={`caption-preview-anim${
                     useAnimation ? ` caption-preview-anim-${animationId}` : ''
                   }`}
@@ -1050,6 +1104,7 @@ export function CaptionsPage() {
                     inline
                     align={placement.align}
                     forceHighlight={useAnimation && animationId === 'highlight-kata'}
+                    boxAnimation={boxAnimationId}
                   />
                 </span>
               </div>
@@ -1522,7 +1577,7 @@ export function CaptionsPage() {
                       type="button"
                       className={`caption-card${selected ? ' caption-card-selected' : ''}`}
                       disabled={!useModel}
-                      onClick={() => setPresetId(preset.id)}
+                      onClick={() => selectPreset(preset)}
                       aria-pressed={selected}
                       title={`${preset.name} · ${CAPTION_CATEGORY_LABELS[preset.category] ?? preset.category} · ${preset.fontFamily} · ${preset.wordsPerLine} kata/baris`}
                     >
@@ -1631,7 +1686,7 @@ export function CaptionsPage() {
             </div>
             <TextAnimationGallery
               selectedId={animationId}
-              onSelect={setAnimationId}
+              onSelect={selectAnimation}
               disabled={!useAnimation}
               headerRight={
                 <MiniSwitch
@@ -1641,6 +1696,34 @@ export function CaptionsPage() {
                 />
               }
             />
+
+            <div className="caption-section-row">
+              <h4>Animasi Kotak</h4>
+              <span>Kotak di belakang teks ikut hidup; render mengikuti pilihan ini.</span>
+            </div>
+            <div className="caption-box-chips" role="group" aria-label="Animasi kotak">
+              {BOX_ANIMATIONS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`caption-box-chip${boxAnimationId === item.id ? ' caption-box-chip-selected' : ''}`}
+                  aria-pressed={boxAnimationId === item.id}
+                  title={`${item.name} · ${item.hint}`}
+                  onClick={() => setBoxAnimationId(item.id)}
+                >
+                  <span className={`caption-box-demo caption-box-demo-${item.id}`} aria-hidden="true">
+                    <span>pegal</span> <span>pegangin</span>
+                  </span>
+                  <strong>{item.name}</strong>
+                  <small>{item.hint}</small>
+                  {boxAnimationId === item.id && (
+                    <span className="caption-card-check">
+                      <Check size={13} />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           </section>
 
           {/* 4 · Render MP4 */}

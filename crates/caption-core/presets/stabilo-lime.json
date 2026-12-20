@@ -1,0 +1,35 @@
+{
+  "id": "stabilo-lime",
+  "name": "Stabilo Lime",
+  "category": "baris_bergaya",
+  "font": {
+    "family": "Poppins ExtraBold",
+    "file": "Poppins-ExtraBold.ttf",
+    "size": 68,
+    "bold": false,
+    "italic": false,
+    "uppercase": false,
+    "letter_spacing": 0
+  },
+  "colors": {
+    "text": "#111111",
+    "highlight": "#FF2E88",
+    "outline": "#C6FF3D",
+    "shadow": "#00000000"
+  },
+  "outline": 16,
+  "shadow": 0,
+  "blur": 0,
+  "box": {
+    "color": "#C6FF3D",
+    "padding": 20,
+    "padding_vertical": 6
+  },
+  "glow": null,
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "words_per_line": 3,
+  "alignment": 2,
+  "margin_v": 700,
+  "margin_lr": 160
+}

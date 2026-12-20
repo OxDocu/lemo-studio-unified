@@ -1,0 +1,34 @@
+{
+  "id": "neon-pink",
+  "name": "Neon Pink",
+  "category": "baris_bergaya",
+  "font": {
+    "family": "Poppins ExtraBold",
+    "file": "Poppins-ExtraBold.ttf",
+    "size": 72,
+    "bold": false,
+    "italic": false,
+    "uppercase": true,
+    "letter_spacing": 2
+  },
+  "colors": {
+    "text": "#FF4FD8",
+    "highlight": "#FFFFFF",
+    "outline": "#40002E",
+    "shadow": "#00000000"
+  },
+  "outline": 6,
+  "shadow": 0,
+  "blur": 0,
+  "box": null,
+  "glow": {
+    "color": "#FF4FD8",
+    "radius": 12
+  },
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "words_per_line": 3,
+  "alignment": 2,
+  "margin_v": 700,
+  "margin_lr": 160
+}

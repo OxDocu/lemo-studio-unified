@@ -801,3 +801,74 @@ fn saklar_semua_animasi_terwakili_ass() {
     let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(true, Some("underline-grow")));
     assert!(ass.contains("\\clip("), "{ass}");
 }
+
+fn kotak_options(box_animation: Option<&str>) -> PresetOptions {
+    PresetOptions {
+        box_animation: box_animation.map(str::to_string),
+        ..saklar_options(true, None)
+    }
+}
+
+#[test]
+fn kotak_sorotan_berjalan_lompat_per_kata() {
+    // Model baris berkotak: grup 3 kata, kotak layer 0 pindah per kata.
+    let preset = find_preset("stabilo-lime").unwrap();
+    let ass = render_ass_with_preset(
+        &words_3(),
+        &preset,
+        portrait(),
+        &kotak_options(Some("sorotan-berjalan")),
+    );
+    let layer0 = ass.matches("Dialogue: 0,").count();
+    assert!(layer0 >= 3, "kotak per kata + jejak: {ass}");
+    assert!(ass.contains("\\p1"), "{ass}");
+    // Kotak BorderStyle bawaan dimatikan agar tidak dobel.
+    assert!(!ass.contains(",3,16,"), "{ass}");
+    assert!(validate_ass(&ass).is_valid(), "{:?}\n{ass}", validate_ass(&ass).errors);
+}
+
+#[test]
+fn kotak_sapuan_dan_memanjang_clip_tumbuh() {
+    let preset = find_preset("kotak-kaca").unwrap();
+    for id in ["sapuan-masuk", "kotak-memanjang"] {
+        let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &kotak_options(Some(id)));
+        assert!(ass.contains("\\clip(") && ass.contains("\\t(0,"), "{id}: {ass}");
+        assert!(validate_ass(&ass).is_valid(), "{id}: {:?}\n{ass}", validate_ass(&ass).errors);
+    }
+}
+
+#[test]
+fn kotak_berdenyut_dan_diam() {
+    let preset = find_preset("neon-pink").unwrap();
+    let ass = render_ass_with_preset(
+        &words_3(),
+        &preset,
+        portrait(),
+        &kotak_options(Some("kotak-berdenyut")),
+    );
+    assert!(ass.contains("\\fscx107\\fscy112"), "{ass}");
+    assert!(validate_ass(&ass).is_valid(), "{:?}\n{ass}", validate_ass(&ass).errors);
+    // Diam = perilaku lama, tanpa layer persegi.
+    let preset = find_preset("stiker-putih").unwrap();
+    let ass = render_ass_with_preset(
+        &words_3(),
+        &preset,
+        portrait(),
+        &kotak_options(Some("kotak-diam")),
+    );
+    assert!(!ass.contains("\\p1"), "{ass}");
+    assert!(ass.contains(",3,"), "kotak model tetap: {ass}");
+}
+
+#[test]
+fn enam_model_baru_render_valid() {
+    for id in [
+        "stiker-putih", "kotak-kaca", "stabilo-lime", "neon-pink", "bayangan-pop",
+        "outline-komik",
+    ] {
+        let preset = find_preset(id).unwrap();
+        let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &saklar_options(true, None));
+        assert!(ass.contains("Dialogue:"), "{id}: {ass}");
+        assert!(validate_ass(&ass).is_valid(), "{id}: {:?}\n{ass}", validate_ass(&ass).errors);
+    }
+}

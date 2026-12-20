@@ -1,0 +1,32 @@
+{
+  "id": "outline-komik",
+  "name": "Outline Komik",
+  "category": "kata_per_kata",
+  "font": {
+    "family": "Bangers",
+    "file": "Bangers-Regular.ttf",
+    "size": 104,
+    "bold": false,
+    "italic": false,
+    "uppercase": true,
+    "letter_spacing": 1
+  },
+  "colors": {
+    "text": "#FFFFFF",
+    "highlight": "#FFE14D",
+    "outline": "#000000",
+    "shadow": "#00000080"
+  },
+  "outline": 14,
+  "shadow": 4,
+  "blur": 0,
+  "box": null,
+  "glow": null,
+  "emphasis": "none",
+  "emphasis_scale": null,
+  "animation": "pop",
+  "words_per_line": 1,
+  "alignment": 2,
+  "margin_v": 700,
+  "margin_lr": 160
+}

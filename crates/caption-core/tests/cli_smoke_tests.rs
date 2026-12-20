@@ -22,7 +22,7 @@ fn words_json() -> PathBuf {
 }
 
 #[test]
-fn list_presets_prints_12_lines() {
+fn list_presets_prints_18_lines() {
     let out = Command::new(bin())
         .arg("--list-presets")
         .output()
@@ -30,7 +30,7 @@ fn list_presets_prints_12_lines() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = stdout.lines().collect();
-    assert_eq!(lines.len(), 12, "harus 12 preset, dapat {}", lines.len());
+    assert_eq!(lines.len(), 18, "harus 18 preset, dapat {}", lines.len());
     for line in &lines {
         let parts: Vec<&str> = line.split('\t').collect();
         assert_eq!(parts.len(), 3, "tiap baris 3 kolom: {line}");
