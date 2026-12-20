@@ -97,7 +97,27 @@
         }
       }
 
-      function drawPhoto(image, width, height, camera) {
+      function drawPhoto(image, width, height, camera, imageFit) {
+        if (imageFit !== 'cover') {
+          // Default: whole listing photo over a blurred, darkened copy of
+          // itself, so the product is never cropped or spilling out.
+          const coverFit = Math.max(width / image.width, height / image.height) * 1.15;
+          context.save();
+          try { context.filter = 'blur(42px) brightness(0.72) saturate(1.15)'; } catch { /* older engines */ }
+          context.drawImage(image, (width - image.width * coverFit) / 2, (height - image.height * coverFit) / 2, image.width * coverFit, image.height * coverFit);
+          context.restore();
+          const containFit = Math.min(width / image.width, height / image.height);
+          const scale = containFit * Math.min(camera.scale, 1.04);
+          const w = image.width * scale;
+          const h = image.height * scale;
+          const x = (width - w) / 2 + camera.offsetX * width * 0.35;
+          const y = (height - h) / 2 + camera.offsetY * height * 0.35;
+          context.save();
+          try { context.filter = 'saturate(1.06) contrast(1.03)'; } catch { /* older engines */ }
+          context.drawImage(image, x, y, w, h);
+          context.restore();
+          return;
+        }
         const fit = Math.max(width / image.width, height / image.height);
         const scale = fit * camera.scale;
         const w = image.width * scale;
@@ -233,7 +253,7 @@
           const cardX = inset - padX * 0.6;
           const cardW = width - inset * 2 + padX * 1.2;
           const cardH = padY * 2 + titleGap + blockHeight;
-          const cardY = height * 0.9 - cardH + rise;
+          const cardY = height * 0.75 - cardH + rise; // above TikTok cart safe zone (bottom 25%)
           context.fillStyle = 'rgba(8,10,14,0.68)';
           roundRect(cardX, cardY, cardW, cardH, Math.round(width * 0.02));
           context.fill();
@@ -266,7 +286,7 @@
         }
 
         // standard: bottom-left block with a growing accent bar.
-        const baseY = height * 0.9 - blockHeight; // baseline of the last line sits at 90% height
+        const baseY = height * 0.75 - blockHeight; // last line ends above bottom-25% cart safe zone
         context.textAlign = 'left';
         const barW = Math.max(4, width * 0.008);
         const barH = blockHeight * enter;
@@ -351,7 +371,7 @@
         if (arrowEnter > 0) {
           const bob = Math.sin(localTime * 4.2) * height * 0.006;
           const tipX = width * 0.075;
-          const tipY = height * 0.9 + bob;
+          const tipY = height * 0.73 + bob; // points toward cart, stays above safe zone
           const len = width * 0.06;
           context.save();
           context.globalAlpha = alpha * arrowEnter;
@@ -381,9 +401,9 @@
         const h = Math.max(3, height * 0.0035);
         context.save();
         context.fillStyle = 'rgba(255,255,255,0.22)';
-        context.fillRect(0, height - h, width, h);
+        context.fillRect(0, height * 0.75 - h, width, h); // progress above cart safe zone
         context.fillStyle = ACCENT;
-        context.fillRect(0, height - h, width * p, h);
+        context.fillRect(0, height * 0.75 - h, width * p, h);
         context.restore();
       }
 
@@ -636,13 +656,13 @@
       function drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h) {
         const isEnd = index === count - 1 && count > 1;
         const sizeK = (mode.productSize ?? 100) / 100;
-        const stageH = h * (isEnd ? 0.33 : 0.50) * sizeK;
+        const stageH = h * (isEnd ? 0.33 : 0.42) * sizeK;
         const stageW = w * (isEnd ? 0.52 : 0.74) * sizeK;
         const fit = Math.min(stageW / image.width, stageH / image.height);
         const iw = image.width * fit;
         const ih = image.height * fit;
         const cx = w / 2;
-        const cy = isEnd ? h * 0.315 : h * ((mode.productY ?? 56) / 100);
+        const cy = isEnd ? h * 0.315 : h * ((mode.productY ?? 36) / 100); // product upper-center, text below it
         const e = clamp(localTime / (0.55 / ((mode.enterSpeed ?? 100) / 100)), 0, 1);
         let scale = 1;
         let dx = 0;
@@ -845,7 +865,7 @@
           if (arrowP > 0) {
             const bob = Math.sin(t * 4.2) * h * 0.006;
             const tipX = w * 0.075;
-            const tipY = h * 0.9 + bob;
+            const tipY = h * 0.73 + bob;
             const len = w * 0.06;
             context.save();
             context.globalAlpha = arrowP;
@@ -871,7 +891,7 @@
             const fx = ((i * 137) % 100) / 100 * w;
             const fy = 260 + ((i * 89) % 300);
             const speed = 60 + (i * 31) % 60;
-            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * 0.92);
+            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * 0.72); // confetti stays out of cart safe zone
             context.save();
             context.globalAlpha = 0.55;
             context.fillStyle = colors[i % colors.length];
@@ -931,9 +951,9 @@
           }
         } else {
           if (scene.title && scene.title !== scene.onScreenText) {
-            drawChip(scene.title, mode, w * ((mode.badgeX ?? 50) / 100), h * 0.80, w, localTime, 0.1);
+            drawChip(scene.title, mode, w * ((mode.badgeX ?? 50) / 100), h * 0.62, w, localTime, 0.1);
           }
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.845 + h * ((mode.titleY ?? 0) / 100);
+          const headTop = mode.titleFree ? h * (Math.min(mode.titleYAbs ?? 18, 68) / 100) : h * 0.665 + h * ((mode.titleY ?? 0) / 100);
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.066 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         }
@@ -971,9 +991,9 @@
           const bh = Math.max(3, h * 0.0035);
           context.save();
           context.fillStyle = mode.dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.15)';
-          context.fillRect(0, h - bh, w, bh);
+          context.fillRect(0, h * 0.75 - bh, w, bh);
           context.fillStyle = mode.progressColor ?? mode.accent;
-          context.fillRect(0, h - bh, w * p, bh);
+          context.fillRect(0, h * 0.75 - bh, w * p, bh);
           context.restore();
         }
       }
@@ -1069,7 +1089,7 @@
         context.fillStyle = '#08090d';
         context.fillRect(-Math.abs(offsetX), 0, width + Math.abs(offsetX) * 2, height);
         const image = images.get(scene.image);
-        if (image) drawPhoto(image, width, height, cameraFor(scene, index, progress));
+        if (image) drawPhoto(image, width, height, cameraFor(scene, index, progress), scene.imageFit);
         const style = sceneStyle(scene, index, data.scenes.length);
         if (style === 'endcard') {
           drawEndcard(scene, localTime, scene.duration, width, height);

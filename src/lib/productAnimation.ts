@@ -51,7 +51,7 @@ export const TEXT_POSITION_OPTIONS: { value: TextPosition; label: string }[] = [
 ]
 
 /**
- * 14 preset animasi teks caption-core. Daftar ini cerminan backend;
+ * 15 preset animasi teks caption-core. Daftar ini cerminan backend;
  * halaman Caption mengambil daftar resminya dari command, halaman ini
  * memakai daftar lokal supaya pilihan tetap tampil di luar Tauri.
  */
@@ -69,6 +69,7 @@ export const TEXT_ANIMATION_OPTIONS: { value: string; label: string }[] = [
   { value: 'wiggle', label: 'Goyang' },
   { value: 'pulse', label: 'Berdenyut' },
   { value: 'word-by-word', label: 'Muncul per Kata' },
+  { value: 'kinetik', label: 'Kinetik' },
   { value: 'underline-grow', label: 'Garis Bawah Tumbuh' },
 ]
 

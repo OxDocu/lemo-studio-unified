@@ -57,6 +57,7 @@ export interface AdScript {
 }
 
 export type SceneStyle = 'standard' | 'hook' | 'feature' | 'endcard'
+export type SceneImageFit = 'contain' | 'cover'
 
 export interface StoryboardScene {
   id: string
@@ -69,6 +70,9 @@ export interface StoryboardScene {
   narration: string
   transition: SceneTransition
   style?: SceneStyle
+  /** How the product photo fills the 9:16 frame. Default 'contain'
+   * (whole photo, blurred backdrop) so listing photos never spill/crop. */
+  imageFit?: SceneImageFit
 }
 
 export interface AffiliateWorkflow {

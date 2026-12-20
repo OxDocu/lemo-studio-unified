@@ -3,7 +3,7 @@
 //!
 //! Preset: `pop`, `bounce`, `typewriter`, `zoom-in`, `slide-up`,
 //! `highlight-kata`, `fade`, `slide-left`, `slide-right`, `drop-down`,
-//! `wiggle`, `pulse`, `word-by-word`, `underline-grow` (14 preset).
+//! `wiggle`, `pulse`, `word-by-word`, `underline-grow`, `kinetik` (15 preset).
 //! Semua animasi memakai override tag ASS standar
 //! (`\t`, `\fscx`/`\fscy`, `\move`, `\fad`, `\alpha`, `\frz`, `\clip`,
 //! karaoke `\kf`)
@@ -88,6 +88,11 @@ const PRESETS: &[TextAnimationPreset] = &[
         id: "word-by-word",
         name: "Muncul per Kata",
         description: "Kata bertambah satu per satu sampai kalimat utuh, lalu ditahan.",
+    },
+    TextAnimationPreset {
+        id: "kinetik",
+        name: "Kinetik",
+        description: "Tipografi kinetik: kata masuk bergantian dengan pop dan geser, kata terakhir aksen kuning.",
     },
     TextAnimationPreset {
         id: "underline-grow",
@@ -333,6 +338,7 @@ pub fn render_text_animation_timeline_ass(
             "wiggle" => event_wiggle(&mut out, &style, &escaped, options),
             "pulse" => event_pulse(&mut out, &style, &escaped, options),
             "word-by-word" => event_word_by_word(&mut out, &style, text, options),
+            "kinetik" => event_kinetic(&mut out, &style, text, options),
             "underline-grow" => event_underline_grow(&mut out, &style, text, options),
             _ => unreachable!("preset terdaftar tetapi renderer belum ada"),
         }
@@ -671,6 +677,35 @@ fn event_word_by_word(out: &mut String, style: &str, text: &str, o: &TextAnimati
         if cursor >= o.start_ms + o.duration_ms {
             break;
         }
+    }
+}
+
+/// Kinetik: kata masuk bergantian, tiap langkah kalimat mem-pop dan kata
+/// yang baru masuk berwarna aksen kuning; langkah terakhir kata kunci
+/// (kata terakhir) tetap aksen. Gaya kinetic typography untuk hook/CTA.
+fn event_kinetic(out: &mut String, style: &str, text: &str, o: &TextAnimationOptions) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let total = words.len().max(1);
+    let reveal_ms = (o.duration_ms * 65 / 100).max(50);
+    let step_ms = (reveal_ms / total as u32).max(20);
+    let (x, y) = (o.center_x(), o.center_y());
+    let mut cursor = o.start_ms;
+    for index in 0..total {
+        let is_last = index + 1 == total;
+        let end = if is_last { o.start_ms + o.duration_ms } else { (cursor + step_ms).min(o.start_ms + o.duration_ms) };
+        let mut shown = escape_text(&words[..index].join(" "));
+        if index > 0 { shown.push(' '); }
+        // Kata baru: aksen kuning #FFD400 (&H00D4FF BGR), kata lama putih.
+        shown.push_str(&format!("{{\\1c&H00D4FF&}}{}{{\\1c&HFFFFFF&}}", escape_text(words[index])));
+        let pop_ms = step_ms.min(220);
+        let body = format!(
+            "{{\\pos({x},{y})\\fad(0,{})\\fscx82\\fscy82\\t(0,{pop_ms},0.55,\\fscx108\\fscy108)\\t({pop_ms},{},\\fscx100\\fscy100)}}{shown}",
+            if is_last { fade_out_ms(o) } else { 0 },
+            pop_ms + 120
+        );
+        dialogue(out, style, cursor, end, &body);
+        cursor = end;
+        if cursor >= o.start_ms + o.duration_ms { break; }
     }
 }
 

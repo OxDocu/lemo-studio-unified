@@ -4370,10 +4370,32 @@ select:focus-visible {
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
 }
 
-.affiliate-phone-frame > img {
+.affiliate-phone-frame > img.affiliate-preview-photo {
+  position: absolute;
+  /* Product sits upper-center, whole (contain); lower area is for kinetic text. */
+  top: 4%;
+  right: 5%;
+  left: 5%;
+  width: 90%;
+  height: 58%;
+  object-fit: contain;
+  object-position: center top;
+}
+
+.affiliate-phone-frame.fit-cover > img.affiliate-preview-photo {
+  inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.affiliate-preview-backdrop {
+  position: absolute;
+  inset: -12%;
+  width: 124%;
+  height: 124%;
+  object-fit: cover;
+  filter: blur(26px) brightness(0.72) saturate(1.15);
 }
 
 .affiliate-preview-image-empty {
@@ -4405,8 +4427,9 @@ select:focus-visible {
 
 .affiliate-preview-scene-copy {
   position: absolute;
-  right: 15px;
-  bottom: 20px;
+  /* Safe margins: clear of TikTok's right action rail and bottom caption/CTA zone. */
+  right: 52px;
+  bottom: 27%; /* kinetic text sits above bottom-25% TikTok cart safe zone */
   left: 15px;
   display: grid;
   gap: 8px;
@@ -4420,8 +4443,8 @@ select:focus-visible {
 
 .affiliate-preview-scene-copy > strong {
   color: #fff7ec;
-  font-size: 14px;
-  font-weight: 540;
+  font-size: 19px;
+  font-weight: 800;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -4449,11 +4472,11 @@ select:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.motion-zoom > img {
+.motion-zoom > img.affiliate-preview-photo {
   animation: affiliate-preview-zoom 4s ease-in-out infinite alternate;
 }
 
-.motion-pan > img {
+.motion-pan > img.affiliate-preview-photo {
   animation: affiliate-preview-pan 5s ease-in-out infinite alternate;
 }
 
@@ -4465,6 +4488,114 @@ select:focus-visible {
 @keyframes affiliate-preview-pan {
   from { transform: scale(1.06) translateX(-2%); }
   to { transform: scale(1.06) translateX(2%); }
+}
+
+/* Animated scene text in the storyboard preview: loops per scene and
+   restarts on scene change because the copy node is keyed by scene id. */
+.affiliate-preview-scene-copy > strong {
+  display: block;
+  transform-origin: left bottom;
+}
+
+.scene-style-hook > strong {
+  animation: affiliate-text-pop 2.6s ease-in-out infinite;
+}
+
+.scene-style-feature > strong,
+.scene-style-standard > strong {
+  animation: affiliate-text-slide 2.6s ease-in-out infinite;
+}
+
+.scene-style-endcard > strong {
+  animation: affiliate-text-pulse 1.6s ease-in-out infinite;
+}
+
+.affiliate-preview-scene-copy > small {
+  animation: affiliate-text-fade 2.6s ease-in-out infinite;
+}
+
+@keyframes affiliate-text-pop {
+  0% { opacity: 0; transform: scale(0.6) translateY(14px); }
+  14% { opacity: 1; transform: scale(1.12) translateY(0); }
+  24% { transform: scale(1); }
+  82% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.96) translateY(-6px); }
+}
+
+@keyframes affiliate-text-slide {
+  0% { opacity: 0; transform: translateX(-26px); }
+  16% { opacity: 1; transform: translateX(0); }
+  82% { opacity: 1; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(14px); }
+}
+
+@keyframes affiliate-text-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.09); }
+}
+
+@keyframes affiliate-text-fade {
+  0% { opacity: 0; transform: translateY(10px); }
+  20% { opacity: 1; transform: translateY(0); }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .affiliate-preview-scene-copy > strong,
+  .affiliate-preview-scene-copy > small,
+  .motion-zoom > img.affiliate-preview-photo,
+  .motion-pan > img.affiliate-preview-photo {
+    animation: none;
+  }
+}
+
+.affiliate-preview-fit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  margin-top: 13px;
+  color: #a9a39a;
+  font-size: 9px;
+}
+
+.affiliate-preview-fit button {
+  padding: 6px 9px;
+  border: 1px solid #3b3b3d;
+  border-radius: 5px;
+  background: #1b1c1e;
+  color: #bbb5ac;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+
+.affiliate-preview-fit button.selected {
+  border-color: #927250;
+  background: #30261e;
+  color: #edc39b;
+}
+
+.kinetic-word {
+  display: inline-block;
+  margin-right: 0.28em;
+  opacity: 0;
+  animation: affiliate-kinetic-word 3.2s ease-in-out infinite;
+}
+
+.kinetic-accent { color: #ffd400; }
+
+@keyframes affiliate-kinetic-word {
+  0% { opacity: 0; transform: translateY(16px) scale(0.7) rotate(-3deg); }
+  10% { opacity: 1; transform: translateY(0) scale(1.14) rotate(1deg); }
+  18% { transform: scale(1) rotate(0); }
+  84% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: translateY(-8px) scale(0.97); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kinetic-word { animation: none; opacity: 1; }
 }
 
 .affiliate-preview-controls {
@@ -5369,4 +5500,32 @@ a.simple-flow-card:hover {
 
 .simple-flow-actions .button-primary {
   color: #1d1712;
+}
+
+.affiliate-safe-zone {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 25%;
+  border-top: 1px dashed rgba(255, 212, 0, 0.65);
+  background: repeating-linear-gradient(45deg, rgba(255,212,0,0.05) 0 8px, transparent 8px 16px);
+  pointer-events: none;
+}
+.affiliate-safe-zone > span {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  color: rgba(255, 212, 0, 0.8);
+  font-size: 7px;
+  letter-spacing: 0.4px;
+}
+.affiliate-safe-toggle {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 12px;
+  color: #a9a39a;
+  font-size: 9px;
+  cursor: pointer;
 }

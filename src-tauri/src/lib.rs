@@ -378,6 +378,9 @@ struct RenderDemoScene {
     camera_movement: String,
     transition: String,
     style: String,
+    /// "contain" (whole photo over a blurred backdrop, default) or
+    /// "cover" (crop-fill). Validated before it reaches the renderer.
+    image_fit: String,
 }
 
 struct AudioRenderTrack {
@@ -491,6 +494,8 @@ struct StoryboardScene {
     transition: String,
     #[serde(default)]
     style: String,
+    #[serde(default)]
+    image_fit: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1850,6 +1855,11 @@ fn prepare_render_job(
                 style: match scene.style.as_str() {
                     "hook" | "feature" | "endcard" => scene.style.clone(),
                     _ => "standard".to_string(),
+                },
+                image_fit: if scene.image_fit == "cover" {
+                    "cover".to_string()
+                } else {
+                    "contain".to_string()
                 },
             });
         }
@@ -5355,6 +5365,7 @@ mod tests {
                 narration: String::new(),
                 transition: "cut".to_string(),
                 style: String::new(),
+                image_fit: String::new(),
             },
             StoryboardScene {
                 id: "scene-2".to_string(),
@@ -5367,6 +5378,7 @@ mod tests {
                 narration: String::new(),
                 transition: "dissolve".to_string(),
                 style: String::new(),
+                image_fit: String::new(),
             },
             StoryboardScene {
                 id: "scene-3".to_string(),
@@ -5379,6 +5391,7 @@ mod tests {
                 narration: String::new(),
                 transition: "fade".to_string(),
                 style: String::new(),
+                image_fit: String::new(),
             },
         ];
 

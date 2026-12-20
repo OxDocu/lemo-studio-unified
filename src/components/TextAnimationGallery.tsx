@@ -8,7 +8,7 @@ import {
 import './textAnimation.css'
 
 /**
- * Galeri "Animasi Teks": 14 preset animasi untuk satu teks utuh (pop,
+ * Galeri "Animasi Teks": 15 preset animasi untuk satu teks utuh (pop,
  * memantul, mesin tik, sorot kata, goyang, berdenyut, dst.) yang dirender
  * backend jadi file .ass lewat caption-core::text_animation.
  *
@@ -32,6 +32,7 @@ const FALLBACK_PRESETS: TextAnimationPreset[] = [
   { id: 'wiggle', name: 'Goyang', description: 'Teks bergoyang miring kiri-kanan beberapa kali, menarik perhatian.' },
   { id: 'pulse', name: 'Berdenyut', description: 'Teks membesar-mengecil berdenyut seperti detak, cocok untuk harga dan CTA.' },
   { id: 'word-by-word', name: 'Muncul per Kata', description: 'Kata bertambah satu per satu sampai kalimat utuh, lalu ditahan.' },
+  { id: 'kinetik', name: 'Kinetik', description: 'Tipografi kinetik: kata masuk bergantian dengan pop dan geser, kata terakhir aksen kuning.' },
   { id: 'underline-grow', name: 'Garis Bawah Tumbuh', description: 'Teks muncul dengan garis kuning di bawahnya yang tumbuh memanjang.' },
 ]
 
@@ -89,6 +90,18 @@ function AnimatedText({ presetId, text, tick, animate, yPercent, large }: Animat
     return (
       <span className={className} style={style} aria-hidden="true">
         {words.slice(0, shown).join(' ')}
+      </span>
+    )
+  }
+
+  if (presetId === 'kinetik') {
+    const words = displayText.split(/\s+/).filter(Boolean)
+    const shown = animate ? Math.min(Math.floor(tick / 4) % (words.length + 5), words.length) : words.length
+    return (
+      <span className={className} style={style} aria-hidden="true">
+        {words.slice(0, shown).map((word, index) => (
+          <span key={`${index}-${word}`} className={index === shown - 1 ? 'ta-word-kinetic' : undefined}>{word}{index < shown - 1 ? ' ' : ''}</span>
+        ))}
       </span>
     )
   }

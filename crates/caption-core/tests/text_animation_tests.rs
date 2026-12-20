@@ -36,6 +36,7 @@ fn daftar_preset_lengkap_dan_unik() {
             "wiggle",
             "pulse",
             "word-by-word",
+            "kinetik",
             "underline-grow",
         ]
     );
@@ -370,4 +371,12 @@ fn free_text_position_align_rotation_scale_reach_ass() {
     assert!(ass.contains(",4,40,40,40,1"), "alignment kiri: {ass}");
     let bad = TextAnimationOptions { x_percent: 101.0, ..options };
     assert!(render_text_animation_ass("pop", "x", &bad).is_err());
+}
+
+#[test]
+fn kinetik_kata_aksen_dan_pop() {
+    let ass = render("kinetik");
+    assert!(ass.contains("\\1c&H00D4FF&"), "{ass}");
+    assert!(ass.contains("\\fscx82"), "{ass}");
+    assert_eq!(ass.matches("Dialogue:").count(), 4, "{ass}");
 }

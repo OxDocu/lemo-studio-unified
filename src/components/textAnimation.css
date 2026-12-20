@@ -343,3 +343,7 @@
     animation: none;
   }
 }
+
+.ta-word-kinetic { color: #ffd400; display: inline-block; animation: ta-kinetic-pop 420ms ease-out; }
+@keyframes ta-kinetic-pop { 0% { transform: scale(0.6) translateY(8px); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .ta-word-kinetic { animation: none; } }

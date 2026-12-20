@@ -246,6 +246,7 @@ export function AffiliateWorkflowPage() {
   const [generationNote, setGenerationNote] = useState<string | null>(null)
   const geminiReady = hasGeminiApiKey()
   const [previewIndex, setPreviewIndex] = useState(0)
+  const [showSafeZone, setShowSafeZone] = useState(true)
   const [rendering, setRendering] = useState(false)
   const [renderProgress, setRenderProgress] = useState<AffiliateRenderProgress | null>(null)
   const [renderError, setRenderError] = useState<string | null>(null)
@@ -1627,9 +1628,14 @@ export function AffiliateWorkflowPage() {
             <div className="affiliate-preview-layout">
               <div className="affiliate-phone-wrap">
                 <span className="affiliate-preview-device-label">9:16 STORYBOARD PREVIEW</span>
-                <div className={`affiliate-phone-frame motion-${currentScene.cameraMovement}`} key={currentScene.id}>
+                <div className={`affiliate-phone-frame motion-${currentScene.cameraMovement} fit-${currentScene.imageFit ?? 'contain'}`} key={currentScene.id}>
                   {currentPreview ? (
-                    <img alt={workflow.photos.find((photo) => photo.id === currentScene.imageId)?.fileName || 'Selected product'} src={currentPreview} />
+                    <>
+                      {(currentScene.imageFit ?? 'contain') === 'contain' && (
+                        <img alt="" aria-hidden="true" className="affiliate-preview-backdrop" src={currentPreview} />
+                      )}
+                      <img alt={workflow.photos.find((photo) => photo.id === currentScene.imageId)?.fileName || 'Selected product'} className="affiliate-preview-photo" src={currentPreview} />
+                    </>
                   ) : (
                     <div className="affiliate-preview-image-empty">
                       <ImagePlus size={27} />
@@ -1637,11 +1643,14 @@ export function AffiliateWorkflowPage() {
                     </div>
                   )}
                   <div className="affiliate-preview-gradient" />
-                  <div className="affiliate-preview-scene-copy">
+                  <div className={`affiliate-preview-scene-copy scene-style-${currentScene.style ?? (previewIndex === 0 ? 'hook' : previewIndex === workflow.scenes.length - 1 ? 'endcard' : 'standard')}`} key={`copy-${currentScene.id}`}>
                     <span>{String(previewIndex + 1).padStart(2, '0')} / {String(workflow.scenes.length).padStart(2, '0')}</span>
-                    <strong>{currentScene.onScreenText || currentScene.title}</strong>
+                    <strong>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => (
+                      <span className={`kinetic-word${index === words.length - 1 ? ' kinetic-accent' : ''}`} key={`${index}-${word}`} style={{ animationDelay: `${index * 0.28}s` }}>{word}{index < words.length - 1 ? ' ' : ''}</span>
+                    ))}</strong>
                     {currentScene.narration && <small>{currentScene.narration}</small>}
                   </div>
+                  {showSafeZone && <div className="affiliate-safe-zone" aria-hidden="true"><span>Zona keranjang TikTok — kosongkan</span></div>}
                   <span className="affiliate-preview-duration">{currentScene.duration}s</span>
                 </div>
                 <span className="affiliate-preview-no-render">Storyboard preview only · MP4 rendering is a separate step</span>
@@ -1655,6 +1664,12 @@ export function AffiliateWorkflowPage() {
                   <span><Clapperboard size={14} /> {currentScene.cameraMovement}</span>
                   <span>{currentScene.transition} transition</span>
                 </div>
+                <div className="affiliate-preview-fit" role="group" aria-label="Cara foto mengisi layar">
+                  <span>Foto:</span>
+                  <button aria-pressed={(currentScene.imageFit ?? 'contain') === 'contain'} className={(currentScene.imageFit ?? 'contain') === 'contain' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'contain' })} type="button">Tampilkan utuh (latar blur)</button>
+                  <button aria-pressed={currentScene.imageFit === 'cover'} className={currentScene.imageFit === 'cover' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'cover' })} type="button">Penuhi layar (crop)</button>
+                </div>
+                <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman bawah</label>
                 <div className="affiliate-preview-nav">
                   <button
                     className="button button-secondary"
