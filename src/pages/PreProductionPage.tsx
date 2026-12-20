@@ -1,10 +1,20 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
+  ArrowRight,
   BookOpen,
+  CalendarClock,
+  Check,
+  Circle,
   ClipboardList,
+  Download,
+  FolderOpen,
+  Palette,
   Plus,
+  RefreshCcw,
   RotateCcw,
   Save,
+  Sparkles,
   Trash2,
 } from 'lucide-react'
 import { PageHeading } from '../components/PageHeading'
@@ -19,7 +29,12 @@ import {
   type PreProductionState,
   type PreProductionTextField,
 } from '../lib/preProduction'
+import { loadCustomVideoModes } from '../lib/customVideoModes'
+import { MOTION_MODES } from '../lib/motionModes'
+import { listSkills } from '../lib/skills'
 import './preProduction.css'
+
+const CHOSEN_PRESET_KEY = 'lemo.selectedSkillPreset'
 
 const BRIEF_FIELDS: PreProductionTextField[] = [
   'title',
@@ -53,6 +68,22 @@ export function PreProductionPage() {
   )
   const [newItemLabel, setNewItemLabel] = useState('')
   const [saveFailed, setSaveFailed] = useState(false)
+  const [showBriefEditor, setShowBriefEditor] = useState(false)
+  const [customModeCount] = useState(() => {
+    try { return loadCustomVideoModes().length } catch { return 0 }
+  })
+  const [skillPresetLabel, setSkillPresetLabel] = useState<string | null>(null)
+  useEffect(() => {
+    let presetId: string | null = null
+    try { presetId = window.localStorage.getItem(CHOSEN_PRESET_KEY) } catch { presetId = null }
+    if (!presetId) { setSkillPresetLabel(null); return }
+    listSkills()
+      .then((index) => {
+        const found = index.skills.find((s) => s.id === presetId)
+        setSkillPresetLabel(found ? found.title : presetId)
+      })
+      .catch(() => setSkillPresetLabel(presetId))
+  }, [])
 
   // Simpan otomatis setiap ada perubahan: semua mutasi lewat sini.
   function applyState(next: PreProductionState) {
@@ -148,14 +179,85 @@ export function PreProductionPage() {
     setNewItemLabel('')
   }
 
+  const assetLines = activePlan.assets.split('\n').map((l) => l.trim()).filter(Boolean)
+  const postingLabel = [activePlan.platform.trim(), activePlan.postingAt ? formatUpdatedAt(activePlan.postingAt) : '']
+    .filter(Boolean).join(' · ')
+
   return (
     <div className="preprod-page">
       <PageHeading
-        eyebrow="SEBELUM MULAI PRODUKSI"
-        title="Pra-Produksi"
-        description="Siapkan dulu sebelum bikin video: tulis ide, hook, naskah, dan shotlist, lalu centang checklist-nya satu per satu. Begitu semua beres, tinggal produksi."
+        eyebrow="PRA-PRODUKSI"
+        title="Siapkan dulu, baru produksi."
+        description="Semua persiapan dalam satu tempat sebelum masuk Bikin Video Afiliasi."
       />
 
+      <ol className="preprod-flow" aria-label="Alur pra-produksi">
+        <li><strong>1</strong> Pilih gaya</li>
+        <li aria-hidden="true">›</li>
+        <li><strong>2</strong> Siapkan bahan</li>
+        <li aria-hidden="true">›</li>
+        <li><strong>3</strong> Brief &amp; checklist</li>
+        <li aria-hidden="true">›</li>
+        <li><strong>4</strong> Bikin Video Afiliasi</li>
+      </ol>
+
+      <div className="preprod-hub-grid">
+        <Link className="preprod-hub-card" to="/pra-produksi/mode-video">
+          <h2><Palette size={17} /> Mode Video Saya</h2>
+          <p>{MOTION_MODES.length} mode bawaan + mode custom-mu. Bikin gaya khas channel sekali, pakai berkali-kali.</p>
+          <span className="preprod-hub-badge">{customModeCount > 0 ? `${customModeCount} mode custom tersimpan` : 'Belum ada mode custom'}</span>
+        </Link>
+        <Link className="preprod-hub-card" to="/unduh-file">
+          <h2><Download size={17} /> Unduh File</h2>
+          <p>Ambil bahan dari YouTube, TikTok, Instagram, dan platform lain pakai yt-dlp.</p>
+          <span className="preprod-hub-badge">Siapkan bahan</span>
+        </Link>
+        <Link className="preprod-hub-card" to="/konverter">
+          <h2><RefreshCcw size={17} /> Konverter</h2>
+          <p>Ubah format gambar, audio, dan video — termasuk AAC — sebelum masuk proyek.</p>
+          <span className="preprod-hub-badge">Siap pakai</span>
+        </Link>
+
+        <section className="preprod-hub-card preprod-hub-wide" aria-label="Brief dan checklist proyek">
+          <h2><ClipboardList size={17} /> Brief &amp; Checklist Proyek</h2>
+          <p>{planLabel(activePlan, state.plans.indexOf(activePlan))} · brief terisi {briefFilled} dari {BRIEF_FIELDS.length} bagian · checklist {doneCount} dari {totalCount} selesai.</p>
+          <ul className="preprod-hub-checks">
+            {activePlan.checklist.slice(0, 4).map((item) => (
+              <li key={item.id}>{item.done ? <Check size={14} /> : <Circle size={14} />} {item.label}</li>
+            ))}
+          </ul>
+          <button type="button" className="button button-secondary" onClick={() => setShowBriefEditor((v) => !v)} aria-expanded={showBriefEditor}>
+            {showBriefEditor ? 'Tutup brief & checklist' : 'Buka brief & checklist'}
+          </button>
+        </section>
+
+        <section className="preprod-hub-card" aria-label="Skill preset aktif">
+          <h2><Sparkles size={17} /> Skill Preset Aktif</h2>
+          <p>Aturan produksi yang dipakai sebagai preset pilihanmu.</p>
+          <span className="preprod-hub-badge">{skillPresetLabel ?? 'Belum ada preset dipilih'}</span>
+          <p className="preprod-hub-note">Pilih preset di menu Skills (Mode lanjutan).</p>
+        </section>
+
+        <section className="preprod-hub-card preprod-hub-wide" aria-label="Aset terakhir">
+          <h2><FolderOpen size={17} /> Aset Terakhir</h2>
+          <p>{assetLines.length > 0 ? assetLines.slice(0, 3).join(' · ') : 'Belum ada aset dicatat di brief aktif. Catat foto produk, VO, dan musik di brief.'}</p>
+          <span className="preprod-hub-badge">{assetLines.length > 0 ? `${assetLines.length} aset tercatat` : 'Belum ada aset'}</span>
+        </section>
+
+        <section className="preprod-hub-card" aria-label="Target posting">
+          <h2><CalendarClock size={17} /> Target Posting</h2>
+          <p>{postingLabel || 'TikTok & Shopee Video — safe zone bawah 35% jadi aturan bawaan.'}</p>
+          <span className="preprod-hub-badge">Keranjang kiri bawah</span>
+        </section>
+      </div>
+
+      <Link className="preprod-cta" to="/production/affiliate">
+        <span>Persiapan beres?</span>
+        <strong>Mulai Bikin Video Afiliasi <ArrowRight size={18} /></strong>
+      </Link>
+
+      {showBriefEditor && (
+        <div className="preprod-brief-editor">
       <div className="preprod-plan-bar">
         <label className="form-field preprod-plan-picker">
           <span>Rencana yang lagi dibuka</span>
@@ -404,6 +506,8 @@ export function PreProductionPage() {
           ))}
         </div>
       </section>
+        </div>
+      )}
     </div>
   )
 }

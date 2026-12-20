@@ -6,6 +6,14 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Pra-Produksi jadi hub persiapan: alur 1 Pilih gaya → 2 Siapkan bahan
+  → 3 Brief & checklist → 4 Bikin Video Afiliasi, kartu Mode Video
+  Saya, Unduh File, Konverter, Brief & Checklist Proyek, Skill Preset
+  Aktif (dibaca dari preset tersimpan, jujur bila belum dipilih), Aset
+  Terakhir, Target Posting, dan CTA besar Bikin Video Afiliasi. Kartu
+  menaut ke halaman aslinya; formulir rencana lama tidak lagi jadi
+  wajah utama tetapi tetap bisa dibuka dari kartu brief dan data
+  localStorage lama tidak dihapus.
 - Halaman **Mode Video Saya** terpisah dari alur produksi, di grup menu
   Pra-Produksi (route `/pra-produksi/mode-video`): galeri 21 mode bawaan
   plus mode custom (badge Custom, Edit/Duplikat/Hapus di kartu), tombol
