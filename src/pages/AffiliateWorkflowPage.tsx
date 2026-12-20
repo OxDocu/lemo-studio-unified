@@ -1473,7 +1473,14 @@ export function AffiliateWorkflowPage() {
             <span className="preview-ratio-badge">9:16 vertical</span>
           </div>
           <VideoModeGallery
-            onChange={(motionMode) => setWorkflow((current) => ({ ...current, motionMode }))}
+            customValue={workflow.customMotionMode ?? null}
+            onChange={(motionMode, customMotionMode) =>
+              setWorkflow((current) => ({
+                ...current,
+                motionMode,
+                customMotionMode: customMotionMode ?? null,
+              }))
+            }
             value={workflow.motionMode ?? 'classic'}
           />
           {isMotionMode(workflow.motionMode) && (totalSceneDuration < 15 || totalSceneDuration > 25) && (

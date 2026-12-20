@@ -88,9 +88,30 @@ pub struct ProductScene {
     /// Id preset animasi teks caption-core (14 preset).
     #[serde(default = "default_text_animation")]
     pub text_animation: String,
-    /// "atas" | "tengah" | "bawah".
+    /// "atas" | "tengah" | "bawah" (preset; kalah oleh text_x/text_y bebas).
     #[serde(default = "default_text_position")]
     pub text_position: String,
+    /// Posisi bebas titik jangkar teks, persen lebar/tinggi (0..=100).
+    #[serde(default)]
+    pub text_x: Option<f64>,
+    #[serde(default)]
+    pub text_y: Option<f64>,
+    /// "kiri" | "tengah" | "kanan".
+    #[serde(default = "default_text_align")]
+    pub text_align: String,
+    /// Skala ukuran teks persen (50..=250).
+    #[serde(default = "default_text_scale")]
+    pub text_scale: f64,
+    /// Rotasi teks derajat (-45..=45).
+    #[serde(default)]
+    pub text_rotation: f64,
+}
+
+fn default_text_align() -> String {
+    "tengah".to_string()
+}
+fn default_text_scale() -> f64 {
+    100.0
 }
 
 fn default_transition() -> String {
@@ -194,6 +215,28 @@ pub fn resolve_scenes(request: &ProductAnimationRequest) -> Result<Vec<ResolvedS
                 return Err(format!(
                     "Posisi teks foto {number} harus atas, tengah, atau bawah."
                 ));
+            }
+            for (nama, nilai) in [("X", scene.text_x), ("Y", scene.text_y)] {
+                if let Some(v) = nilai {
+                    if !v.is_finite() || !(0.0..=100.0).contains(&v) {
+                        return Err(format!(
+                            "Posisi bebas teks foto {number} ({nama}) harus 0..=100 persen."
+                        ));
+                    }
+                }
+            }
+            if !["kiri", "tengah", "kanan"].contains(&scene.text_align.trim()) {
+                return Err(format!(
+                    "Perataan teks foto {number} harus kiri, tengah, atau kanan."
+                ));
+            }
+            if !scene.text_scale.is_finite() || !(50.0..=250.0).contains(&scene.text_scale) {
+                return Err(format!("Skala teks foto {number} harus 50..=250 persen."));
+            }
+            if !scene.text_rotation.is_finite()
+                || !(-45.0..=45.0).contains(&scene.text_rotation)
+            {
+                return Err(format!("Rotasi teks foto {number} harus -45..=45 derajat."));
             }
         }
         let is_last = index + 1 == request.scenes.len();
@@ -624,7 +667,17 @@ fn prepare_text_burn_in(
                 canvas_width: OUTPUT_WIDTH,
                 canvas_height: OUTPUT_HEIGHT,
                 font_size: Some(76),
-                y_percent: text_y_percent(scene.text_position.trim()).unwrap_or(78.0),
+                y_percent: scene
+                    .text_y
+                    .unwrap_or_else(|| text_y_percent(scene.text_position.trim()).unwrap_or(78.0)),
+                x_percent: scene.text_x.unwrap_or(50.0),
+                align: match scene.text_align.trim() {
+                    "kiri" => 4,
+                    "kanan" => 6,
+                    _ => 5,
+                },
+                rotation_deg: scene.text_rotation,
+                scale_percent: scene.text_scale,
                 font_family: Some(TEXT_FONT_FAMILY),
             },
         });
@@ -766,6 +819,11 @@ mod tests {
             text: "teks contoh".to_string(),
             text_animation: "pop".to_string(),
             text_position: "bawah".to_string(),
+            text_x: None,
+            text_y: None,
+            text_align: "tengah".to_string(),
+            text_scale: 100.0,
+            text_rotation: 0.0,
         }
     }
 
@@ -913,6 +971,11 @@ mod tests {
                 text: texts[index % texts.len()].0.to_string(),
                 text_animation: texts[index % texts.len()].1.to_string(),
                 text_position: texts[index % texts.len()].2.to_string(),
+                text_x: Some(25.0),
+                text_y: Some(70.0),
+                text_align: "kiri".to_string(),
+                text_scale: 120.0,
+                text_rotation: 0.0,
             })
             .collect();
         let result = render_product_animation_inner(&ProductAnimationRequest {

@@ -418,8 +418,79 @@
       };
       const imageAlpha = new Map();
 
+      // A user-made mode arrives as data.customMotionMode (already
+      // validated in Rust); re-validate here so a hand-edited render.json
+      // can never feed the canvas anything but hex colors + known enums.
+      function validatedCustomMode(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        const hex = /^#[0-9a-fA-F]{6}$/;
+        const patterns = ['blobs', 'waves', 'dots', 'rays', 'grid', 'halftone', 'stripes', 'none'];
+        const enters = ['pop', 'rise', 'slide', 'zoom'];
+        const textFx = ['pop', 'slide', 'type'];
+        const transitions = ['zoom', 'slide', 'iris', 'whip', 'blur', 'dissolve', 'drop', 'fade', 'glitch', 'spin', 'wipe', 'flash', 'cut'];
+        if (!Array.isArray(raw.bg) || raw.bg.length !== 2 || !raw.bg.every((c) => hex.test(c))) return null;
+        if (!hex.test(raw.ink) || !hex.test(raw.accent) || !hex.test(raw.accent2)) return null;
+        if (!patterns.includes(raw.pattern) || !enters.includes(raw.enter)) return null;
+        if (!textFx.includes(raw.textFx) || !transitions.includes(raw.transition)) return null;
+        const num = (v, fb, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fb);
+        const col = (v, fb) => (hex.test(v) ? v : fb);
+        const optCol = (v) => (hex.test(v) ? v : null);
+        const txt = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, max) : '');
+        return {
+          bg: raw.bg, ink: raw.ink, accent: raw.accent, accent2: raw.accent2,
+          pattern: raw.pattern, enter: raw.enter, textFx: raw.textFx,
+          transition: raw.transition,
+          confetti: raw.confetti === true, dark: raw.dark === true,
+          bgAngle: num(raw.bgAngle, 180, 0, 360),
+          patternOpacity: num(raw.patternOpacity, 100, 0, 100),
+          patternScale: num(raw.patternScale, 100, 40, 250),
+          patternSpeed: num(raw.patternSpeed, 100, 0, 300),
+          productSize: num(raw.productSize, 100, 50, 130),
+          productY: num(raw.productY, 56, 30, 78),
+          productFrame: ['sticker', 'none', 'rounded', 'circle'].includes(raw.productFrame) ? raw.productFrame : 'sticker',
+          frameColor: col(raw.frameColor, '#ffffff'),
+          frameRadius: num(raw.frameRadius, 100, 0, 300),
+          shadowOpacity: num(raw.shadowOpacity, 100, 0, 100),
+          shadowBlur: num(raw.shadowBlur, 100, 0, 300),
+          bobAmount: num(raw.bobAmount, 100, 0, 250),
+          badgeText: txt(raw.badgeText, 24),
+          badgeColor: optCol(raw.badgeColor),
+          badgeTextColor: col(raw.badgeTextColor, '#ffffff'),
+          badgeSize: num(raw.badgeSize, 100, 50, 200),
+          badgeX: num(raw.badgeX, 50, 0, 100),
+          badgeY: num(raw.badgeY, 8, 3, 25),
+          titleColor: optCol(raw.titleColor),
+          titleSize: num(raw.titleSize, 100, 50, 180),
+          titleWeight: num(raw.titleWeight, 800, 400, 900),
+          titleAlign: ['center', 'left', 'right'].includes(raw.titleAlign) ? raw.titleAlign : 'center',
+          titleY: num(raw.titleY, 0, -12, 12),
+          titleFree: raw.titleFree === true,
+          titleX: num(raw.titleX, 50, 0, 100),
+          titleYAbs: num(raw.titleYAbs, 18, 0, 100),
+          titleRotation: num(raw.titleRotation, 0, -45, 45),
+          supportText: txt(raw.supportText, 60),
+          supportColor: optCol(raw.supportColor),
+          supportSize: num(raw.supportSize, 100, 50, 200),
+          ctaColor: optCol(raw.ctaColor),
+          ctaTextColor: col(raw.ctaTextColor, '#ffffff'),
+          ctaSize: num(raw.ctaSize, 100, 50, 200),
+          ctaY: num(raw.ctaY, 66, 30, 95),
+          ctaPulse: raw.ctaPulse !== false,
+          showArrow: raw.showArrow !== false,
+          arrowColor: optCol(raw.arrowColor),
+          confettiAmount: num(raw.confettiAmount, 22, 0, 80),
+          confettiSize: num(raw.confettiSize, 100, 40, 300),
+          showProgress: raw.showProgress !== false,
+          progressColor: optCol(raw.progressColor),
+          enterSpeed: num(raw.enterSpeed, 100, 40, 300),
+          textSpeed: num(raw.textSpeed, 100, 40, 300),
+        };
+      }
+
       function motionMode() {
-        return data && data.motionMode && MOTION_MODES[data.motionMode] ? MOTION_MODES[data.motionMode] : null;
+        if (!data || !data.motionMode) return null;
+        if (data.motionMode === 'custom') return validatedCustomMode(data.customMotionMode);
+        return MOTION_MODES[data.motionMode] ? MOTION_MODES[data.motionMode] : null;
       }
 
       function easeOutBack(t, s = 1.9) {
@@ -437,17 +508,22 @@
       }
 
       function drawMotionBg(mode, t, w, h) {
-        const g = context.createLinearGradient(0, 0, 0, h);
+        const angle = ((mode.bgAngle ?? 180) * Math.PI) / 180;
+        const gx = Math.sin(angle) * w;
+        const gy = -Math.cos(angle) * h;
+        const g = context.createLinearGradient(w / 2 - gx / 2, h / 2 - gy / 2, w / 2 + gx / 2, h / 2 + gy / 2);
         g.addColorStop(0, mode.bg[0]);
         g.addColorStop(1, mode.bg[1]);
         context.fillStyle = g;
         context.fillRect(0, 0, w, h);
         context.save();
-        const drift = t * 12;
+        context.globalAlpha *= (mode.patternOpacity ?? 100) / 100;
+        const pScale = (mode.patternScale ?? 100) / 100;
+        const drift = t * 12 * ((mode.patternSpeed ?? 100) / 100);
         switch (mode.pattern) {
           case 'dots': {
             context.fillStyle = rgba(mode.accent2, mode.dark ? 0.35 : 0.30);
-            const step = w * 0.115;
+            const step = w * 0.115 * pScale;
             const off = (drift * 0.4) % step;
             for (let y = -1; y < h / step + 1; y += 1) {
               for (let x = 0; x < w / step + 1; x += 1) {
@@ -459,7 +535,7 @@
             break;
           }
           case 'halftone': {
-            const step = w * 0.09;
+            const step = w * 0.09 * pScale;
             for (let y = 0; y < h / step; y += 1) {
               for (let x = 0; x < w / step + 1; x += 1) {
                 const r = Math.max(1.5, w * 0.0035 * (1 + y * 0.16));
@@ -474,7 +550,7 @@
           case 'grid': {
             context.strokeStyle = rgba(mode.accent2, mode.dark ? 0.22 : 0.16);
             context.lineWidth = 1.5;
-            const step = w * 0.1;
+            const step = w * 0.1 * pScale;
             const off = drift % step;
             for (let x = -step + off; x < w + step; x += step) {
               context.beginPath(); context.moveTo(x, 0); context.lineTo(x, h); context.stroke();
@@ -488,7 +564,7 @@
             for (let band = 0; band < 3; band += 1) {
               context.fillStyle = rgba(band === 1 ? mode.accent : mode.accent2, 0.13 + band * 0.04);
               context.beginPath();
-              const baseY = h * (0.86 + band * 0.05);
+              const baseY = h * (0.86 + band * 0.05 * pScale);
               context.moveTo(0, h);
               for (let x = 0; x <= w; x += 16) {
                 context.lineTo(x, baseY + Math.sin(x / (w * 0.16) + t * 1.4 + band * 1.3) * h * 0.012);
@@ -518,7 +594,7 @@
           }
           case 'stripes': {
             context.fillStyle = rgba(mode.accent2, 0.12);
-            const step = w * 0.16;
+            const step = w * 0.16 * pScale;
             const off = (drift * 0.7) % (step * 2);
             for (let x = -h; x < w + h; x += step * 2) {
               context.beginPath();
@@ -541,7 +617,7 @@
             blobs.forEach(([fx, fy, fr, col, al], i) => {
               const bx = (fx + Math.sin(t * 0.5 + i * 1.7) * 0.012) * w;
               const by = (fy + Math.cos(t * 0.4 + i) * 0.01) * h;
-              const br = fr * w;
+              const br = fr * w * pScale;
               const rg = context.createRadialGradient(bx, by, 0, bx, by, br);
               rg.addColorStop(0, rgba(col, al));
               rg.addColorStop(1, rgba(col, 0));
@@ -559,14 +635,15 @@
       // soft shadow; opaque photos get a sticker card (white frame + tilt).
       function drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h) {
         const isEnd = index === count - 1 && count > 1;
-        const stageH = h * (isEnd ? 0.33 : 0.50);
-        const stageW = w * (isEnd ? 0.52 : 0.74);
+        const sizeK = (mode.productSize ?? 100) / 100;
+        const stageH = h * (isEnd ? 0.33 : 0.50) * sizeK;
+        const stageW = w * (isEnd ? 0.52 : 0.74) * sizeK;
         const fit = Math.min(stageW / image.width, stageH / image.height);
         const iw = image.width * fit;
         const ih = image.height * fit;
         const cx = w / 2;
-        const cy = isEnd ? h * 0.315 : h * 0.565;
-        const e = clamp(localTime / 0.55, 0, 1);
+        const cy = isEnd ? h * 0.315 : h * ((mode.productY ?? 56) / 100);
+        const e = clamp(localTime / (0.55 / ((mode.enterSpeed ?? 100) / 100)), 0, 1);
         let scale = 1;
         let dx = 0;
         let dy = 0;
@@ -575,11 +652,12 @@
         else if (mode.enter === 'slide') { dx = (1 - easeOut(e)) * w * 0.38 * (index % 2 ? -1 : 1); }
         else if (mode.enter === 'zoom') scale = 0.68 + 0.32 * easeOut(e);
         const bobPhase = Math.sin(t * 4.4);
-        const bob = bobPhase * h * 0.006;
-        const tilt = bobPhase * 1.3;
+        const bobK = (mode.bobAmount ?? 100) / 100;
+        const bob = bobPhase * h * 0.006 * bobK;
+        const tilt = bobPhase * 1.3 * bobK;
         // Ground shadow, synced with the bob.
         context.save();
-        context.fillStyle = `rgba(15,23,42,${0.20 - 0.05 * (0.5 + 0.5 * bobPhase)})`;
+        context.fillStyle = `rgba(15,23,42,${(0.20 - 0.05 * (0.5 + 0.5 * bobPhase)) * ((mode.shadowOpacity ?? 100) / 100)})`;
         context.beginPath();
         context.ellipse(cx + dx, cy + ih * scale / 2 + h * 0.022, iw * scale * 0.31, h * 0.011, 0, 0, Math.PI * 2);
         context.fill();
@@ -589,22 +667,41 @@
         context.translate(cx + dx, cy + bob + dy);
         context.rotate((tilt * Math.PI) / 180);
         context.scale(scale, scale);
-        if (imageAlpha.get(scene.image)) {
-          context.shadowColor = 'rgba(15,23,42,0.25)';
-          context.shadowBlur = w * 0.03;
+        const frame = mode.productFrame ?? 'sticker';
+        const radiusK = (mode.frameRadius ?? 100) / 100;
+        const shadowA = (mode.shadowOpacity ?? 100) / 100;
+        const blurK = (mode.shadowBlur ?? 100) / 100;
+        if (imageAlpha.get(scene.image) || frame === 'none') {
+          context.shadowColor = `rgba(15,23,42,${0.25 * shadowA})`;
+          context.shadowBlur = w * 0.03 * blurK;
           context.shadowOffsetY = h * 0.008;
           context.drawImage(image, -iw / 2, -ih / 2, iw, ih);
-        } else {
-          const pad = w * 0.016;
-          context.shadowColor = 'rgba(15,23,42,0.30)';
-          context.shadowBlur = w * 0.035;
+        } else if (frame === 'circle') {
+          const r = Math.min(iw, ih) / 2;
+          context.shadowColor = `rgba(15,23,42,${0.30 * shadowA})`;
+          context.shadowBlur = w * 0.035 * blurK;
           context.shadowOffsetY = h * 0.01;
-          context.fillStyle = '#ffffff';
-          roundRect(-iw / 2 - pad, -ih / 2 - pad, iw + pad * 2, ih + pad * 2, w * 0.03);
-          context.fill();
+          context.fillStyle = mode.frameColor ?? '#ffffff';
+          context.beginPath(); context.arc(0, 0, r + w * 0.012, 0, Math.PI * 2); context.fill();
           context.shadowColor = 'transparent';
           context.save();
-          roundRect(-iw / 2, -ih / 2, iw, ih, w * 0.02);
+          context.beginPath(); context.arc(0, 0, r, 0, Math.PI * 2); context.clip();
+          const cover = Math.max((r * 2) / image.width, (r * 2) / image.height);
+          context.drawImage(image, -image.width * cover / 2, -image.height * cover / 2, image.width * cover, image.height * cover);
+          context.restore();
+        } else {
+          const pad = frame === 'sticker' ? w * 0.016 : 0;
+          context.shadowColor = `rgba(15,23,42,${0.30 * shadowA})`;
+          context.shadowBlur = w * 0.035 * blurK;
+          context.shadowOffsetY = h * 0.01;
+          if (frame === 'sticker') {
+            context.fillStyle = mode.frameColor ?? '#ffffff';
+            roundRect(-iw / 2 - pad, -ih / 2 - pad, iw + pad * 2, ih + pad * 2, w * 0.03 * radiusK);
+            context.fill();
+          }
+          context.shadowColor = 'transparent';
+          context.save();
+          roundRect(-iw / 2, -ih / 2, iw, ih, w * 0.02 * radiusK);
           context.clip();
           context.drawImage(image, -iw / 2, -ih / 2, iw, ih);
           context.restore();
@@ -612,8 +709,8 @@
         context.restore();
       }
 
-      function kineticLines(text, maxWidth, fontSize) {
-        context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
+      function kineticLines(text, maxWidth, fontSize, weight = 800) {
+        context.font = `${weight} ${fontSize}px 'Segoe UI', Arial, sans-serif`;
         const words = String(text || '').split(/\s+/).filter(Boolean);
         const lines = [];
         let line = [];
@@ -632,20 +729,25 @@
 
       // Kinetic headline: each word animates in with a stagger.
       function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color) {
-        const lines = kineticLines(text, w * 0.86, fontSize);
+        const lines = kineticLines(text, w * 0.86, fontSize, mode.titleWeight ?? 800);
         if (!lines.length) return 0;
         const lineHeight = fontSize * 1.22;
         const spaceW = context.measureText(' ').width;
         context.save();
+        if (mode.titleRotation) {
+          context.translate(centerX, topY + fontSize);
+          context.rotate((mode.titleRotation * Math.PI) / 180);
+          context.translate(-centerX, -(topY + fontSize));
+        }
         context.textBaseline = 'alphabetic';
         let wordIndex = 0;
         lines.forEach((words, li) => {
           const widths = words.map((word) => context.measureText(word).width);
           const total = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
-          let x = centerX - total / 2;
+          let x = mode.titleAlign === 'left' ? w * 0.07 : mode.titleAlign === 'right' ? w * 0.93 - total : centerX - total / 2;
           const baseY = topY + fontSize * 0.92 + li * lineHeight;
           words.forEach((word, wi) => {
-            const delay = wordIndex * 0.07;
+            const delay = wordIndex * 0.07 / ((mode.textSpeed ?? 100) / 100);
             wordIndex += 1;
             const lt = localTime - delay;
             context.save();
@@ -682,7 +784,7 @@
       function drawChip(text, mode, cx, cy, w, localTime, delay) {
         const p = easeOutBack(clamp((localTime - delay) / 0.4, 0, 1));
         if (p <= 0 || !text) return;
-        const fontSize = Math.round(w * 0.034);
+        const fontSize = Math.round(w * 0.034 * ((mode.badgeSize ?? 100) / 100));
         context.save();
         context.font = `700 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
         const tw = Math.min(context.measureText(text.toUpperCase()).width, w * 0.7);
@@ -691,10 +793,10 @@
         context.globalAlpha = clamp(p * 1.7, 0, 1);
         context.translate(cx, cy);
         context.scale(Math.max(0.01, 0.6 + 0.4 * p), Math.max(0.01, 0.6 + 0.4 * p));
-        context.fillStyle = mode.accent;
+        context.fillStyle = mode.badgeColor ?? mode.accent;
         roundRect(-pillW / 2, -pillH / 2, pillW, pillH, pillH / 2);
         context.fill();
-        context.fillStyle = mode.dark || mode.accent !== mode.ink ? '#ffffff' : '#ffffff';
+        context.fillStyle = mode.badgeTextColor ?? '#ffffff';
         context.textAlign = 'center';
         context.textBaseline = 'middle';
         context.fillText(text.toUpperCase(), 0, 1, w * 0.7);
@@ -704,30 +806,42 @@
       function drawMotionEndcard(scene, mode, localTime, sceneDur, t, w, h) {
         // Product name as the hero line.
         const name = data.productName || scene.title || '';
-        drawKineticText(name, mode, w / 2, h * 0.50, w, localTime, Math.round(w * 0.082), mode.ink);
+        const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.50 + h * ((mode.titleY ?? 0) / 100);
+        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
+        drawKineticText(name, mode, titleCx, titleTop, w, localTime, Math.round(w * 0.082 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
+        if (mode.supportText) {
+          context.save();
+          context.globalAlpha = easeOut(clamp((localTime - 0.3) / 0.4, 0, 1));
+          context.font = `600 ${Math.round(w * 0.036 * ((mode.supportSize ?? 100) / 100))}px 'Segoe UI', Arial, sans-serif`;
+          context.fillStyle = mode.supportColor ?? mode.ink;
+          context.textAlign = 'center';
+          context.fillText(mode.supportText, titleCx, titleTop + w * 0.16, w * 0.86);
+          context.restore();
+        }
         const cta = (scene.onScreenText || '').trim();
         if (cta) {
-          const pulse = 1 + 0.03 * Math.sin(t * 8.8);
+          const pulse = mode.ctaPulse === false ? 1 : 1 + 0.03 * Math.sin(t * 8.8);
           const p = easeOutBack(clamp((localTime - 0.25) / 0.45, 0, 1));
           if (p > 0) {
-            const ctaSize = Math.round(w * 0.042);
+            const ctaSize = Math.round(w * 0.042 * ((mode.ctaSize ?? 100) / 100));
+            const ctaY = h * ((mode.ctaY ?? 66) / 100);
             context.save();
             context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
             const tw = Math.min(context.measureText(cta).width, w * 0.78);
             const pillW = (tw + ctaSize * 2.3) * Math.max(0.01, p) * pulse;
             const pillH = ctaSize * 2.2 * Math.max(0.01, p) * pulse;
             context.globalAlpha = clamp(p * 1.7, 0, 1);
-            context.fillStyle = mode.accent;
-            roundRect(w / 2 - pillW / 2, h * 0.665 - pillH / 2, pillW, pillH, pillH / 2);
+            context.fillStyle = mode.ctaColor ?? mode.accent;
+            roundRect(w / 2 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
             context.fill();
-            context.fillStyle = '#ffffff';
+            context.fillStyle = mode.ctaTextColor ?? '#ffffff';
             context.textAlign = 'center';
             context.textBaseline = 'middle';
-            context.fillText(cta, w / 2, h * 0.665 + 1, w * 0.78);
+            context.fillText(cta, w / 2, ctaY + 1, w * 0.78);
             context.restore();
           }
           // Arrow to the bottom-left corner, where TikTok's cart button sits.
-          const arrowP = easeOut(clamp((localTime - 0.45) / 0.4, 0, 1));
+          const arrowP = mode.showArrow === false ? 0 : easeOut(clamp((localTime - 0.45) / 0.4, 0, 1));
           if (arrowP > 0) {
             const bob = Math.sin(t * 4.2) * h * 0.006;
             const tipX = w * 0.075;
@@ -735,7 +849,7 @@
             const len = w * 0.06;
             context.save();
             context.globalAlpha = arrowP;
-            context.strokeStyle = mode.accent;
+            context.strokeStyle = mode.arrowColor ?? mode.accent;
             context.lineWidth = Math.max(5, w * 0.012);
             context.lineCap = 'round';
             context.lineJoin = 'round';
@@ -753,7 +867,7 @@
         }
         if (mode.confetti) {
           const colors = [mode.accent, mode.accent2, '#ffffff', mode.ink];
-          for (let i = 0; i < 22; i += 1) {
+          for (let i = 0; i < (mode.confettiAmount ?? 22); i += 1) {
             const fx = ((i * 137) % 100) / 100 * w;
             const fy = 260 + ((i * 89) % 300);
             const speed = 60 + (i * 31) % 60;
@@ -761,7 +875,7 @@
             context.save();
             context.globalAlpha = 0.55;
             context.fillStyle = colors[i % colors.length];
-            const s = 6 + (i % 4) * 3;
+            const s = (6 + (i % 4) * 3) * ((mode.confettiSize ?? 100) / 100);
             roundRect(fx, yy, s, s * 0.62, 3);
             context.fill();
             context.restore();
@@ -801,13 +915,27 @@
         if (isEnd) {
           drawMotionEndcard(scene, mode, localTime, scene.duration, t, w, h);
         } else if (index === 0) {
-          drawChip(data.productName, mode, w / 2, h * 0.075, w, localTime, 0.05);
-          drawKineticText(scene.onScreenText || scene.title, mode, w / 2, h * 0.115, w, localTime, Math.round(w * 0.088), mode.ink);
+          drawChip(mode.badgeText || data.productName, mode, w * ((mode.badgeX ?? 50) / 100), h * ((mode.badgeY ?? 8) / 100), w, localTime, 0.05);
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.115 + h * ((mode.titleY ?? 0) / 100);
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
+          const headSize = Math.round(w * 0.088 * ((mode.titleSize ?? 100) / 100));
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink);
+          if (mode.supportText) {
+            context.save();
+            context.globalAlpha = easeOut(clamp((localTime - 0.35) / 0.4, 0, 1));
+            context.font = `600 ${Math.round(w * 0.036 * ((mode.supportSize ?? 100) / 100))}px 'Segoe UI', Arial, sans-serif`;
+            context.fillStyle = mode.supportColor ?? mode.ink;
+            context.textAlign = 'center';
+            context.fillText(mode.supportText, headCx, headTop + headSize * 2.6, w * 0.86);
+            context.restore();
+          }
         } else {
           if (scene.title && scene.title !== scene.onScreenText) {
-            drawChip(scene.title, mode, w / 2, h * 0.80, w, localTime, 0.1);
+            drawChip(scene.title, mode, w * ((mode.badgeX ?? 50) / 100), h * 0.80, w, localTime, 0.1);
           }
-          drawKineticText(scene.onScreenText || scene.title, mode, w / 2, h * 0.845, w, localTime, Math.round(w * 0.066), mode.ink);
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.845 + h * ((mode.titleY ?? 0) / 100);
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 50) / 100) : w / 2;
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.066 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         }
         context.restore();
       }
@@ -838,13 +966,13 @@
           drawMotionScene(scene, index, localTime, t, mode, 1);
         }
         // Progress bar in the mode accent.
-        if (data.durationSeconds) {
+        if (data.durationSeconds && mode.showProgress !== false) {
           const p = clamp(t / data.durationSeconds, 0, 1);
           const bh = Math.max(3, h * 0.0035);
           context.save();
           context.fillStyle = mode.dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.15)';
           context.fillRect(0, h - bh, w, bh);
-          context.fillStyle = mode.accent;
+          context.fillStyle = mode.progressColor ?? mode.accent;
           context.fillRect(0, h - bh, w * p, bh);
           context.restore();
         }

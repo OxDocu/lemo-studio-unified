@@ -223,3 +223,9 @@
     animation: none;
   }
 }
+.pa-text-preview { cursor: crosshair; touch-action: none; }
+.pa-text-pos-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 14px; margin: 8px 0; }
+.pa-text-pos-controls label > span { display: block; font-size: 0.8em; opacity: 0.85; margin-bottom: 3px; }
+.pa-text-pos-controls input[type='range'] { width: 58%; vertical-align: middle; }
+.pa-text-pos-controls input[type='number'] { width: 60px; margin-left: 6px; padding: 4px 6px; border-radius: 7px; border: 1px solid var(--border, #444); background: transparent; color: inherit; }
+.pa-text-pos-controls select { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border, #444); background: transparent; color: inherit; }

@@ -116,8 +116,16 @@ pub struct TextAnimationOptions {
     pub canvas_height: u32,
     /// Ukuran font dalam piksel kanvas; `None` = otomatis dari lebar kanvas.
     pub font_size: Option<u32>,
-    /// Posisi vertikal titik tengah teks, persen dari tinggi kanvas (0..=100).
+    /// Posisi vertikal titik jangkar teks, persen dari tinggi kanvas (0..=100).
     pub y_percent: f64,
+    /// Posisi horizontal titik jangkar teks, persen dari lebar kanvas.
+    pub x_percent: f64,
+    /// Perataan ASS: 4 = tengah-kiri, 5 = tengah, 6 = tengah-kanan.
+    pub align: u8,
+    /// Rotasi teks derajat (-45..=45, positif berlawanan jarum jam ala ASS).
+    pub rotation_deg: f64,
+    /// Skala ukuran teks persen (50..=250).
+    pub scale_percent: f64,
     /// Keluarga font ASS; `None` = Arial. Untuk burn-in dengan fontsdir
     /// pakai font yang dibundel, mis. "Poppins ExtraBold".
     pub font_family: Option<&'static str>,
@@ -132,6 +140,10 @@ impl Default for TextAnimationOptions {
             canvas_height: 1920,
             font_size: None,
             y_percent: 78.0,
+            x_percent: 50.0,
+            align: 5,
+            rotation_deg: 0.0,
+            scale_percent: 100.0,
             font_family: None,
         }
     }
@@ -170,19 +182,41 @@ impl TextAnimationOptions {
                 self.y_percent
             ));
         }
+        if !self.x_percent.is_finite() || !(0.0..=100.0).contains(&self.x_percent) {
+            return Err(format!(
+                "posisi horizontal harus 0..=100 persen, dapat {}",
+                self.x_percent
+            ));
+        }
+        if ![4, 5, 6].contains(&self.align) {
+            return Err(format!("perataan harus 4, 5, atau 6, dapat {}", self.align));
+        }
+        if !self.rotation_deg.is_finite() || !(-45.0..=45.0).contains(&self.rotation_deg) {
+            return Err(format!(
+                "rotasi harus -45..=45 derajat, dapat {}",
+                self.rotation_deg
+            ));
+        }
+        if !self.scale_percent.is_finite() || !(50.0..=250.0).contains(&self.scale_percent) {
+            return Err(format!(
+                "skala teks harus 50..=250 persen, dapat {}",
+                self.scale_percent
+            ));
+        }
         Ok(())
     }
 
     fn resolved_font_size(&self) -> u32 {
-        self.font_size.unwrap_or_else(|| {
+        let base = self.font_size.unwrap_or_else(|| {
             // 72px pada kanvas selebar 1080, diskalakan mengikuti sisi pendek.
             let short_side = self.canvas_width.min(self.canvas_height);
             (f64::from(short_side) * 72.0 / 1080.0).round().clamp(16.0, 200.0) as u32
-        })
+        });
+        ((f64::from(base) * self.scale_percent / 100.0).round() as u32).clamp(8, 600)
     }
 
     fn center_x(&self) -> u32 {
-        self.canvas_width / 2
+        (self.x_percent * f64::from(self.canvas_width) / 100.0).round() as u32
     }
 
     fn center_y(&self) -> u32 {
@@ -335,8 +369,10 @@ fn style_line(name: &str, preset_id: &str, options: &TextAnimationOptions) -> St
         None => ("Arial", -1),
     };
     format!(
-        "Style: {name},{font},{},{primary},{secondary},&H00000000,&H80000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},5,40,40,40,1",
-        options.resolved_font_size()
+        "Style: {name},{font},{},{primary},{secondary},&H00000000,&H80000000,{bold},0,0,0,100,100,0,{},1,{outline},{shadow},{},40,40,40,1",
+        options.resolved_font_size(),
+        options.rotation_deg,
+        options.align
     )
 }
 
@@ -365,7 +401,7 @@ fn event_pop(out: &mut String, style: &str, text: &str, o: &TextAnimationOptions
     let up = intro * 9 / 16; // ~180ms dari 320ms
     let fade_out = (o.duration_ms / 6).min(180);
     let tags = format!(
-        "{{\\an5\\pos({},{})\\fad(0,{fade_out})\\fscx40\\fscy40\\t(0,{up},0.6,\\fscx112\\fscy112)\\t({up},{intro},\\fscx100\\fscy100)}}",
+        "{{\\pos({},{})\\fad(0,{fade_out})\\fscx40\\fscy40\\t(0,{up},0.6,\\fscx112\\fscy112)\\t({up},{intro},\\fscx100\\fscy100)}}",
         o.center_x(),
         o.center_y()
     );
@@ -377,7 +413,7 @@ fn event_zoom_in(out: &mut String, style: &str, text: &str, o: &TextAnimationOpt
     let intro = (o.duration_ms * 2 / 5).min(600).max(50);
     let fade_out = (o.duration_ms / 6).min(180);
     let tags = format!(
-        "{{\\an5\\pos({},{})\\fad(0,{fade_out})\\fscx10\\fscy10\\alpha&HFF&\\t(0,{intro},0.7,\\fscx100\\fscy100\\alpha&H00&)}}",
+        "{{\\pos({},{})\\fad(0,{fade_out})\\fscx10\\fscy10\\alpha&HFF&\\t(0,{intro},0.7,\\fscx100\\fscy100\\alpha&H00&)}}",
         o.center_x(),
         o.center_y()
     );
@@ -391,7 +427,7 @@ fn event_slide_up(out: &mut String, style: &str, text: &str, o: &TextAnimationOp
     let offset = (f64::from(o.canvas_height) * 0.08).round() as u32;
     let (x, y) = (o.center_x(), o.center_y());
     let tags = format!(
-        "{{\\an5\\move({x},{},{x},{y},0,{intro})\\fad({intro},{fade_out})}}",
+        "{{\\move({x},{},{x},{y},0,{intro})\\fad({intro},{fade_out})}}",
         y + offset
     );
     dialogue(out, style, o.start_ms, o.start_ms + o.duration_ms, &format!("{tags}{text}"));
@@ -422,14 +458,14 @@ fn event_bounce(out: &mut String, style: &str, text: &str, o: &TextAnimationOpti
         elapsed += seg_ms;
         // Segmen terakhir pantulan turun kembali ke y lewat event diam di bawah.
         let tags = format!(
-            "{{\\an5\\move({x},{y_from},{x},{y_to},0,{seg_ms})}}"
+            "{{\\move({x},{y_from},{x},{y_to},0,{seg_ms})}}"
         );
         dialogue(out, style, cursor, cursor + seg_ms, &format!("{tags}{text}"));
         cursor += seg_ms;
     }
     let fade_out = (o.duration_ms / 6).min(180);
     let tags = format!(
-        "{{\\an5\\move({x},{},{x},{y},0,{})\\fad(0,{fade_out})}}",
+        "{{\\move({x},{},{x},{y},0,{})\\fad(0,{fade_out})}}",
         y.saturating_sub(drop / 8),
         (intro / 8).max(20)
     );
@@ -463,11 +499,11 @@ fn event_typewriter(out: &mut String, style: &str, text: &str, o: &TextAnimation
         };
         let body = if is_last_step {
             format!(
-                "{{\\an5\\pos({x},{y})\\fad(0,{fade_out})}}{}",
+                "{{\\pos({x},{y})\\fad(0,{fade_out})}}{}",
                 escape_text(&prefix)
             )
         } else {
-            format!("{{\\an5\\pos({x},{y})}}{}|", escape_text(&prefix))
+            format!("{{\\pos({x},{y})}}{}|", escape_text(&prefix))
         };
         dialogue(out, style, cursor, end, &body);
         cursor = end;
@@ -486,7 +522,7 @@ fn event_highlight_words(out: &mut String, style: &str, text: &str, o: &TextAnim
     let weight_sum: u32 = weights.iter().sum();
 
     let mut body = format!(
-        "{{\\an5\\pos({},{})\\fad(120,{})}}",
+        "{{\\pos({},{})\\fad(120,{})}}",
         o.center_x(),
         o.center_y(),
         (o.duration_ms / 6).min(180)
@@ -516,7 +552,7 @@ fn fade_out_ms(o: &TextAnimationOptions) -> u32 {
 fn event_fade(out: &mut String, style: &str, text: &str, o: &TextAnimationOptions) {
     let intro = (o.duration_ms * 2 / 5).min(600).max(50);
     let tags = format!(
-        "{{\\an5\\pos({},{})\\fad({intro},{})}}",
+        "{{\\pos({},{})\\fad({intro},{})}}",
         o.center_x(),
         o.center_y(),
         fade_out_ms(o)
@@ -537,7 +573,7 @@ fn event_slide_side(
     let (x, y) = (o.center_x() as i64, o.center_y());
     let x_from = if from_left { x - offset } else { x + offset };
     let tags = format!(
-        "{{\\an5\\move({x_from},{y},{x},{y},0,{intro})\\fad({intro},{})}}",
+        "{{\\move({x_from},{y},{x},{y},0,{intro})\\fad({intro},{})}}",
         fade_out_ms(o)
     );
     dialogue(out, style, o.start_ms, o.start_ms + o.duration_ms, &format!("{tags}{text}"));
@@ -550,7 +586,7 @@ fn event_drop_down(out: &mut String, style: &str, text: &str, o: &TextAnimationO
     let offset = (f64::from(o.canvas_height) * 0.22).round() as u32;
     let (x, y) = (o.center_x(), o.center_y());
     let tags = format!(
-        "{{\\an5\\move({x},{},{x},{y},0,{intro})\\fad({intro},{})}}",
+        "{{\\move({x},{},{x},{y},0,{intro})\\fad({intro},{})}}",
         y.saturating_sub(offset),
         fade_out_ms(o)
     );
@@ -563,7 +599,7 @@ fn event_wiggle(out: &mut String, style: &str, text: &str, o: &TextAnimationOpti
     let swing_ms = 160u32;
     let swings = ((o.duration_ms * 3 / 5) / swing_ms).clamp(2, 10);
     let mut tags = format!(
-        "{{\\an5\\pos({},{})\\fad(80,{})\\frz-4",
+        "{{\\pos({},{})\\fad(80,{})\\frz-4",
         o.center_x(),
         o.center_y(),
         fade_out_ms(o)
@@ -590,7 +626,7 @@ fn event_pulse(out: &mut String, style: &str, text: &str, o: &TextAnimationOptio
     let beat_ms = 420u32;
     let beats = ((o.duration_ms.saturating_sub(200)) / beat_ms).clamp(1, 12);
     let mut tags = format!(
-        "{{\\an5\\pos({},{})\\fad(80,{})\\fscx100\\fscy100",
+        "{{\\pos({},{})\\fad(80,{})\\fscx100\\fscy100",
         o.center_x(),
         o.center_y(),
         fade_out_ms(o)
@@ -626,9 +662,9 @@ fn event_word_by_word(out: &mut String, style: &str, text: &str, o: &TextAnimati
             (cursor + step_ms).min(o.start_ms + o.duration_ms)
         };
         let body = if is_last {
-            format!("{{\\an5\\pos({x},{y})\\fad(0,{})}}{shown}", fade_out_ms(o))
+            format!("{{\\pos({x},{y})\\fad(0,{})}}{shown}", fade_out_ms(o))
         } else {
-            format!("{{\\an5\\pos({x},{y})}}{shown}")
+            format!("{{\\pos({x},{y})}}{shown}")
         };
         dialogue(out, style, cursor, end, &body);
         cursor = end;
@@ -647,7 +683,7 @@ fn event_underline_grow(out: &mut String, style: &str, text: &str, o: &TextAnima
     let intro = (o.duration_ms * 2 / 5).min(600).max(50);
     let (x, y) = (o.center_x(), o.center_y());
     let tags = format!(
-        "{{\\an5\\pos({x},{y})\\fad({intro},{})}}",
+        "{{\\pos({x},{y})\\fad({intro},{})}}",
         fade_out_ms(o)
     );
     dialogue(

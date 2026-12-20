@@ -118,6 +118,254 @@ struct RenderDemoData {
     duration_seconds: u32,
     scenes: Vec<RenderDemoScene>,
     motion_mode: String,
+    /// Validated custom mode definition, present only when motion_mode is
+    /// "custom". The renderer re-validates it before use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    custom_motion_mode: Option<CustomMotionMode>,
+}
+
+/// User-made video mode: palette + pattern + motion choices. Only values
+/// the renderer supports survive `validated_custom_motion_mode`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct CustomMotionMode {
+    label: String,
+    bg: [String; 2],
+    ink: String,
+    accent: String,
+    accent2: String,
+    pattern: String,
+    enter: String,
+    text_fx: String,
+    transition: String,
+    #[serde(default)]
+    confetti: bool,
+    #[serde(default)]
+    dark: bool,
+    #[serde(default = "default_bg_angle")]
+    bg_angle: i32,
+    #[serde(default = "default_pattern_opacity")]
+    pattern_opacity: i32,
+    #[serde(default = "default_pattern_scale")]
+    pattern_scale: i32,
+    #[serde(default = "default_pattern_speed")]
+    pattern_speed: i32,
+    #[serde(default = "default_product_size")]
+    product_size: i32,
+    #[serde(default = "default_product_y")]
+    product_y: i32,
+    #[serde(default = "default_frame_radius")]
+    frame_radius: i32,
+    #[serde(default = "default_shadow_opacity")]
+    shadow_opacity: i32,
+    #[serde(default = "default_shadow_blur")]
+    shadow_blur: i32,
+    #[serde(default = "default_bob_amount")]
+    bob_amount: i32,
+    #[serde(default = "default_badge_size")]
+    badge_size: i32,
+    #[serde(default = "default_badge_y")]
+    badge_y: i32,
+    #[serde(default = "default_title_size")]
+    title_size: i32,
+    #[serde(default = "default_title_weight")]
+    title_weight: i32,
+    #[serde(default = "default_title_y")]
+    title_y: i32,
+    #[serde(default = "default_support_size")]
+    support_size: i32,
+    #[serde(default = "default_cta_size")]
+    cta_size: i32,
+    #[serde(default = "default_confetti_amount")]
+    confetti_amount: i32,
+    #[serde(default = "default_confetti_size")]
+    confetti_size: i32,
+    #[serde(default = "default_enter_speed")]
+    enter_speed: i32,
+    #[serde(default = "default_text_speed")]
+    text_speed: i32,
+    #[serde(default = "default_product_frame")]
+    product_frame: String,
+    #[serde(default = "default_frame_color")]
+    frame_color: String,
+    #[serde(default)]
+    badge_text: String,
+    #[serde(default)]
+    badge_color: Option<String>,
+    #[serde(default = "default_white")]
+    badge_text_color: String,
+    #[serde(default)]
+    title_color: Option<String>,
+    #[serde(default = "default_title_align")]
+    title_align: String,
+    #[serde(default)]
+    support_text: String,
+    #[serde(default)]
+    support_color: Option<String>,
+    #[serde(default)]
+    cta_color: Option<String>,
+    #[serde(default = "default_white")]
+    cta_text_color: String,
+    #[serde(default = "default_badge_x")]
+    badge_x: i32,
+    #[serde(default = "default_title_x")]
+    title_x: i32,
+    #[serde(default = "default_title_y_abs")]
+    title_y_abs: i32,
+    #[serde(default = "default_title_rotation")]
+    title_rotation: i32,
+    #[serde(default = "default_cta_y")]
+    cta_y: i32,
+    #[serde(default)]
+    title_free: bool,
+    #[serde(default = "default_true")]
+    cta_pulse: bool,
+    #[serde(default = "default_true")]
+    show_arrow: bool,
+    #[serde(default)]
+    arrow_color: Option<String>,
+    #[serde(default = "default_true")]
+    show_progress: bool,
+    #[serde(default)]
+    progress_color: Option<String>,
+}
+fn default_bg_angle() -> i32 { 180 }
+fn default_pattern_opacity() -> i32 { 100 }
+fn default_pattern_scale() -> i32 { 100 }
+fn default_pattern_speed() -> i32 { 100 }
+fn default_product_size() -> i32 { 100 }
+fn default_product_y() -> i32 { 56 }
+fn default_frame_radius() -> i32 { 100 }
+fn default_shadow_opacity() -> i32 { 100 }
+fn default_shadow_blur() -> i32 { 100 }
+fn default_bob_amount() -> i32 { 100 }
+fn default_badge_size() -> i32 { 100 }
+fn default_badge_y() -> i32 { 8 }
+fn default_title_size() -> i32 { 100 }
+fn default_title_weight() -> i32 { 800 }
+fn default_title_y() -> i32 { 0 }
+fn default_support_size() -> i32 { 100 }
+fn default_cta_size() -> i32 { 100 }
+fn default_confetti_amount() -> i32 { 22 }
+fn default_confetti_size() -> i32 { 100 }
+fn default_enter_speed() -> i32 { 100 }
+fn default_text_speed() -> i32 { 100 }
+fn default_frame_color() -> String { "#ffffff".to_string() }
+fn default_white() -> String { "#ffffff".to_string() }
+fn default_product_frame() -> String { "sticker".to_string() }
+fn default_title_align() -> String { "center".to_string() }
+fn default_badge_x() -> i32 { 50 }
+fn default_title_x() -> i32 { 50 }
+fn default_title_y_abs() -> i32 { 18 }
+fn default_title_rotation() -> i32 { 0 }
+fn default_cta_y() -> i32 { 66 }
+fn default_true() -> bool { true }
+
+fn is_hex_color(value: &str) -> bool {
+    value.len() == 7
+        && value.starts_with('#')
+        && value[1..].chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Returns a cleaned copy when every field is supported by the renderer,
+/// otherwise None (caller falls back to the classic renderer).
+fn validated_custom_motion_mode(mode: &CustomMotionMode) -> Option<CustomMotionMode> {
+    const PATTERNS: [&str; 8] = [
+        "blobs", "waves", "dots", "rays", "grid", "halftone", "stripes", "none",
+    ];
+    const ENTERS: [&str; 4] = ["pop", "rise", "slide", "zoom"];
+    const TEXT_FX: [&str; 3] = ["pop", "slide", "type"];
+    const TRANSITIONS: [&str; 13] = [
+        "zoom", "slide", "iris", "whip", "blur", "dissolve", "drop", "fade",
+        "glitch", "spin", "wipe", "flash", "cut",
+    ];
+    let label = mode.label.trim();
+    if label.is_empty()
+        || label.chars().count() > 40
+        || label.chars().any(|c| c.is_control())
+        || !mode.bg.iter().all(|c| is_hex_color(c))
+        || !is_hex_color(&mode.ink)
+        || !is_hex_color(&mode.accent)
+        || !is_hex_color(&mode.accent2)
+        || !PATTERNS.contains(&mode.pattern.as_str())
+        || !ENTERS.contains(&mode.enter.as_str())
+        || !TEXT_FX.contains(&mode.text_fx.as_str())
+        || !TRANSITIONS.contains(&mode.transition.as_str())
+        || !["sticker", "none", "rounded", "circle"].contains(&mode.product_frame.as_str())
+        || !["center", "left", "right"].contains(&mode.title_align.as_str())
+        || !is_hex_color(&mode.frame_color)
+        || !is_hex_color(&mode.badge_text_color)
+        || !is_hex_color(&mode.cta_text_color)
+        || mode.badge_text.chars().count() > 24
+        || mode.badge_text.chars().any(|c| c.is_control())
+        || mode.support_text.chars().count() > 60
+        || mode.support_text.chars().any(|c| c.is_control())
+    {
+        return None;
+    }
+    let opt_color = |value: &Option<String>| match value {
+        Some(color) if is_hex_color(color) => Some(color.to_ascii_lowercase()),
+        _ => None,
+    };
+    Some(CustomMotionMode {
+        label: label.to_string(),
+        bg: [
+            mode.bg[0].to_ascii_lowercase(),
+            mode.bg[1].to_ascii_lowercase(),
+        ],
+        ink: mode.ink.to_ascii_lowercase(),
+        accent: mode.accent.to_ascii_lowercase(),
+        accent2: mode.accent2.to_ascii_lowercase(),
+        pattern: mode.pattern.clone(),
+        enter: mode.enter.clone(),
+        text_fx: mode.text_fx.clone(),
+        transition: mode.transition.clone(),
+        confetti: mode.confetti,
+        dark: mode.dark,
+        bg_angle: mode.bg_angle.clamp(0, 360),
+        pattern_opacity: mode.pattern_opacity.clamp(0, 100),
+        pattern_scale: mode.pattern_scale.clamp(40, 250),
+        pattern_speed: mode.pattern_speed.clamp(0, 300),
+        product_size: mode.product_size.clamp(50, 130),
+        product_y: mode.product_y.clamp(30, 78),
+        frame_radius: mode.frame_radius.clamp(0, 300),
+        shadow_opacity: mode.shadow_opacity.clamp(0, 100),
+        shadow_blur: mode.shadow_blur.clamp(0, 300),
+        bob_amount: mode.bob_amount.clamp(0, 250),
+        badge_size: mode.badge_size.clamp(50, 200),
+        badge_y: mode.badge_y.clamp(3, 25),
+        title_size: mode.title_size.clamp(50, 180),
+        title_weight: mode.title_weight.clamp(400, 900),
+        title_y: mode.title_y.clamp(-12, 12),
+        support_size: mode.support_size.clamp(50, 200),
+        cta_size: mode.cta_size.clamp(50, 200),
+        confetti_amount: mode.confetti_amount.clamp(0, 80),
+        confetti_size: mode.confetti_size.clamp(40, 300),
+        enter_speed: mode.enter_speed.clamp(40, 300),
+        text_speed: mode.text_speed.clamp(40, 300),
+        product_frame: mode.product_frame.clone(),
+        frame_color: mode.frame_color.to_ascii_lowercase(),
+        badge_text: mode.badge_text.trim().to_string(),
+        badge_color: opt_color(&mode.badge_color),
+        badge_text_color: mode.badge_text_color.to_ascii_lowercase(),
+        title_color: opt_color(&mode.title_color),
+        title_align: mode.title_align.clone(),
+        support_text: mode.support_text.trim().to_string(),
+        support_color: opt_color(&mode.support_color),
+        cta_color: opt_color(&mode.cta_color),
+        cta_text_color: mode.cta_text_color.to_ascii_lowercase(),
+        badge_x: mode.badge_x.clamp(0, 100),
+        title_x: mode.title_x.clamp(0, 100),
+        title_y_abs: mode.title_y_abs.clamp(0, 100),
+        title_rotation: mode.title_rotation.clamp(-45, 45),
+        cta_y: mode.cta_y.clamp(30, 95),
+        title_free: mode.title_free,
+        cta_pulse: mode.cta_pulse,
+        show_arrow: mode.show_arrow,
+        arrow_color: opt_color(&mode.arrow_color),
+        show_progress: mode.show_progress,
+        progress_color: opt_color(&mode.progress_color),
+    })
 }
 
 #[derive(Serialize)]
@@ -257,6 +505,10 @@ struct AffiliateWorkflow {
     status: String,
     #[serde(default)]
     motion_mode: String,
+    /// Snapshot of the picked custom mode (motion_mode "custom:<id>"), so
+    /// rendering does not depend on the device-local mode library.
+    #[serde(default)]
+    custom_motion_mode: Option<CustomMotionMode>,
 }
 
 #[derive(Deserialize)]
@@ -1648,7 +1900,19 @@ fn prepare_render_job(
             "permen", "tropis", "emas-premium", "putih-bersih", "fajar",
             "elektrik", "stroberi", "kopi-susu",
         ];
-        let motion_mode = if MOTION_MODES.contains(&workflow.motion_mode.as_str()) {
+        // A picked custom mode ("custom:<id>") renders through the same
+        // engine with its validated definition snapshot from the workflow.
+        let custom_motion_mode = if workflow.motion_mode.starts_with("custom:") {
+            workflow
+                .custom_motion_mode
+                .as_ref()
+                .and_then(validated_custom_motion_mode)
+        } else {
+            None
+        };
+        let motion_mode = if custom_motion_mode.is_some() {
+            "custom".to_string()
+        } else if MOTION_MODES.contains(&workflow.motion_mode.as_str()) {
             workflow.motion_mode.clone()
         } else {
             "classic".to_string()
@@ -1665,6 +1929,7 @@ fn prepare_render_job(
             duration_seconds,
             scenes: render_scenes,
             motion_mode,
+            custom_motion_mode,
         };
         let data_json = serde_json::to_vec_pretty(&data)
             .map_err(|error| format!("Could not prepare render data: {error}"))?;
@@ -4390,6 +4655,7 @@ mod tests {
             audio: AffiliateAudioSettings::default(),
             status: "product".to_string(),
             motion_mode: "classic".to_string(),
+            custom_motion_mode: None,
         }
     }
 
@@ -5221,5 +5487,62 @@ mod tests {
                 .contains("25 MB")
         );
         assert!(!directory.exists());
+    }
+
+    #[test]
+    fn custom_motion_mode_validation_accepts_supported_and_rejects_the_rest() {
+        let valid: CustomMotionMode = serde_json::from_value(serde_json::json!({
+            "label": "  Ungu Brand Saya  ",
+            "bg": ["#DBEAFE", "#fdf4ff"],
+            "ink": "#1e1b4b",
+            "accent": "#7c3aed",
+            "accent2": "#f59e0b",
+            "pattern": "blobs",
+            "enter": "pop",
+            "textFx": "pop",
+            "transition": "zoom",
+            "confetti": true,
+            "bgAngle": 999,
+            "badgeText": "PROMO",
+            "productFrame": "circle"
+        }))
+        .expect("custom mode json");
+        let _unused = CustomMotionMode {
+            label: "  Ungu Brand Saya  ".to_string(),
+            bg: ["#DBEAFE".to_string(), "#fdf4ff".to_string()],
+            ink: "#1e1b4b".to_string(),
+            accent: "#7c3aed".to_string(),
+            accent2: "#f59e0b".to_string(),
+            pattern: "blobs".to_string(),
+            enter: "pop".to_string(),
+            text_fx: "pop".to_string(),
+            transition: "zoom".to_string(),
+            confetti: true,
+            dark: false,
+            ..valid.clone()
+        };
+        let cleaned = validated_custom_motion_mode(&valid).expect("valid custom mode");
+        assert_eq!(cleaned.label, "Ungu Brand Saya");
+        assert_eq!(cleaned.bg[0], "#dbeafe");
+        assert_eq!(cleaned.bg_angle, 360);
+        assert_eq!(cleaned.badge_text, "PROMO");
+        assert_eq!(cleaned.product_frame, "circle");
+        assert_eq!(cleaned.pattern_opacity, 100);
+
+        let mut bad_hex = valid.clone();
+        bad_hex.accent = "red; } </style><script>".to_string();
+        assert!(validated_custom_motion_mode(&bad_hex).is_none());
+
+        let mut bad_pattern = valid.clone();
+        bad_pattern.pattern = "checkerboard".to_string();
+        assert!(validated_custom_motion_mode(&bad_pattern).is_none());
+
+        let mut bad_transition = valid.clone();
+        bad_transition.transition = "explode".to_string();
+        assert!(validated_custom_motion_mode(&bad_transition).is_none());
+
+        let mut empty_label = valid;
+        empty_label.label = "   ".to_string();
+        assert!(validated_custom_motion_mode(&empty_label).is_none());
     }
 }

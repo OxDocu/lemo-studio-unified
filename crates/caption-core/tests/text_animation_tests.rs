@@ -81,7 +81,7 @@ fn pop_memakai_transform_skala_overshoot() {
     assert!(ass.contains("\\fscx40\\fscy40"), "{ass}");
     assert!(ass.contains("\\t(0,180,0.6,\\fscx112\\fscy112)"), "{ass}");
     assert!(ass.contains("\\t(180,320,\\fscx100\\fscy100)"), "{ass}");
-    assert!(ass.contains("\\an5\\pos(540,1498)"), "{ass}");
+    assert!(ass.contains("\\pos(540,1498)"), "{ass}");
     assert!(ass.contains("\\fad(0,180)"), "{ass}");
     assert_eq!(dialogues(&ass).len(), 1);
     assert!(ass.contains("Dialogue: 0,0:00:00.00,0:00:03.00,Default"), "{ass}");
@@ -179,6 +179,7 @@ fn timing_dan_kanvas_kustom_dihormati() {
         font_size: Some(48),
         y_percent: 50.0,
         font_family: None,
+        ..TextAnimationOptions::default()
     };
     let ass = render_text_animation_ass("pop", TEXT, &options).unwrap();
     assert!(ass.contains("PlayResX: 720"), "{ass}");
@@ -227,7 +228,7 @@ fn input_tidak_valid_ditolak() {
 #[test]
 fn fade_memakai_fad_tanpa_gerakan() {
     let ass = render("fade");
-    assert!(ass.contains("\\an5\\pos(540,1498)\\fad(600,180)"), "{ass}");
+    assert!(ass.contains("\\pos(540,1498)\\fad(600,180)"), "{ass}");
     assert!(!ass.contains("\\move("), "{ass}");
     assert_eq!(dialogues(&ass).len(), 1);
 }
@@ -347,4 +348,26 @@ fn linimasa_banyak_event_satu_dokumen() {
         options: base,
     }];
     assert!(render_text_animation_timeline_ass(&bad, 1080, 1920).is_err());
+}
+
+#[test]
+fn free_text_position_align_rotation_scale_reach_ass() {
+    // x=25%, y=70% on 1080x1920 -> \pos(270,1344), align left (4),
+    // rotation 12deg in style Angle, scale 150% of 76px font -> 114.
+    let options = TextAnimationOptions {
+        font_size: Some(76),
+        x_percent: 25.0,
+        y_percent: 70.0,
+        align: 4,
+        rotation_deg: 12.0,
+        scale_percent: 150.0,
+        ..TextAnimationOptions::default()
+    };
+    let ass = render_text_animation_ass("pop", "Posisi bebas", &options).unwrap();
+    assert!(ass.contains("\\pos(270,1344)"), "{ass}");
+    assert!(ass.contains(",114,"), "font terskala: {ass}");
+    assert!(ass.contains(",12,1,"), "angle rotasi: {ass}");
+    assert!(ass.contains(",4,40,40,40,1"), "alignment kiri: {ass}");
+    let bad = TextAnimationOptions { x_percent: 101.0, ..options };
+    assert!(render_text_animation_ass("pop", "x", &bad).is_err());
 }

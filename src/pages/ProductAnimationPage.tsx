@@ -53,6 +53,11 @@ function sceneTemplate(patch: Partial<ProductScene>): SceneItem {
     text: '',
     textAnimation: 'pop',
     textPosition: 'bawah',
+    textX: null,
+    textY: null,
+    textAlign: 'tengah',
+    textScale: 100,
+    textRotation: 0,
     ...patch,
   }
 }
@@ -303,6 +308,8 @@ export function ProductAnimationPage() {
                     onChange={(event) =>
                       updateScene(index, {
                         textPosition: event.target.value as ProductScene['textPosition'],
+                        textX: null,
+                        textY: null,
                       })
                     }
                   >
@@ -355,20 +362,76 @@ export function ProductAnimationPage() {
 
               <div className="form-field">
                 <span>Animasi teks ({TEXT_ANIMATION_OPTIONS.length} pilihan)</span>
-                <div className="pa-text-preview" aria-hidden="true">
+                <div
+                  className="pa-text-preview"
+                  onPointerDown={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    const move = (ev: PointerEvent) => {
+                      updateScene(index, {
+                        textX: Math.min(100, Math.max(0, Math.round(((ev.clientX - rect.left) / rect.width) * 100))),
+                        textY: Math.min(100, Math.max(0, Math.round(((ev.clientY - rect.top) / rect.height) * 100))),
+                      })
+                    }
+                    move(event.nativeEvent)
+                    const up = () => {
+                      window.removeEventListener('pointermove', move)
+                      window.removeEventListener('pointerup', up)
+                    }
+                    window.addEventListener('pointermove', move)
+                    window.addEventListener('pointerup', up)
+                  }}
+                  title="Klik / seret untuk menaruh teks di mana saja"
+                >
                   <span
                     className={`ta-preview-text ta-preview-card ta-anim-${scene.textAnimation}`}
                     style={{
-                      top:
-                        scene.textPosition === 'atas'
-                          ? '22%'
+                      left: `${scene.textX ?? 50}%`,
+                      right: 'auto',
+                      maxWidth: '86%',
+                      width: 'max-content',
+                      top: `${
+                        scene.textY ??
+                        (scene.textPosition === 'atas'
+                          ? 18
                           : scene.textPosition === 'tengah'
-                            ? '50%'
-                            : '78%',
+                            ? 50
+                            : 78)
+                      }%`,
+                      translate: '-50% -50%',
+                      textAlign: scene.textAlign === 'kiri' ? 'left' : scene.textAlign === 'kanan' ? 'right' : 'center',
+                      transform: `rotate(${scene.textRotation}deg) scale(${scene.textScale / 100})`,
                     }}
                   >
                     {scene.text.trim() || 'Teks contoh'}
                   </span>
+                </div>
+                <div className="pa-text-pos-controls">
+                  <label>
+                    <span>Posisi X: {scene.textX ?? 50}%</span>
+                    <input max={100} min={0} onChange={(e) => updateScene(index, { textX: Number(e.target.value) })} type="range" value={scene.textX ?? 50} />
+                    <input aria-label="Posisi X angka" max={100} min={0} onChange={(e) => updateScene(index, { textX: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} type="number" value={scene.textX ?? 50} />
+                  </label>
+                  <label>
+                    <span>Posisi Y: {scene.textY ?? (scene.textPosition === 'atas' ? 18 : scene.textPosition === 'tengah' ? 50 : 78)}%</span>
+                    <input max={100} min={0} onChange={(e) => updateScene(index, { textY: Number(e.target.value) })} type="range" value={scene.textY ?? (scene.textPosition === 'atas' ? 18 : scene.textPosition === 'tengah' ? 50 : 78)} />
+                    <input aria-label="Posisi Y angka" max={100} min={0} onChange={(e) => updateScene(index, { textY: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })} type="number" value={scene.textY ?? (scene.textPosition === 'atas' ? 18 : scene.textPosition === 'tengah' ? 50 : 78)} />
+                  </label>
+                  <label>
+                    <span>Perataan</span>
+                    <select onChange={(e) => updateScene(index, { textAlign: e.target.value as ProductScene['textAlign'] })} value={scene.textAlign}>
+                      <option value="kiri">Kiri</option>
+                      <option value="tengah">Tengah</option>
+                      <option value="kanan">Kanan</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>Skala teks: {scene.textScale}%</span>
+                    <input max={250} min={50} onChange={(e) => updateScene(index, { textScale: Number(e.target.value) })} type="range" value={scene.textScale} />
+                  </label>
+                  <label>
+                    <span>Rotasi: {scene.textRotation}°</span>
+                    <input max={45} min={-45} onChange={(e) => updateScene(index, { textRotation: Number(e.target.value) })} type="range" value={scene.textRotation} />
+                  </label>
                 </div>
                 <div className="pa-chip-grid pa-chip-grid-text" role="group" aria-label="Animasi teks">
                   {TEXT_ANIMATION_OPTIONS.map((option) => (

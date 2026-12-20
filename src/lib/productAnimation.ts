@@ -82,6 +82,13 @@ export interface ProductScene {
   text: string
   textAnimation: string
   textPosition: TextPosition
+  /** Posisi bebas titik jangkar teks (%); null = ikut preset textPosition. */
+  textX: number | null
+  textY: number | null
+  textAlign: 'kiri' | 'tengah' | 'kanan'
+  /** Skala ukuran teks % dan rotasi derajat. */
+  textScale: number
+  textRotation: number
 }
 
 export interface ProductAnimationRequest {

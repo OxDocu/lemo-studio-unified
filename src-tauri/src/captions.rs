@@ -112,6 +112,7 @@ fn render_text_animation_from_input(
             font_size,
             y_percent,
             font_family: None,
+            ..Default::default()
         },
     )
 }

@@ -6,6 +6,16 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Mode video custom: buat/edit/hapus mode sendiri di galeri Mode Video —
+  semua komponen editable (gradien+arah, pola+opacity/ukuran/kecepatan,
+  produk/bingkai/bayangan, badge teks+warna+posisi, judul warna/ukuran/
+  ketebalan/perataan/rotasi, teks pendukung, CTA/panah/confetti/progress,
+  gaya masuk/animasi teks/transisi + kecepatannya), pratinjau langsung,
+  tersimpan di perangkat + snapshot definisi di proyek, renderer
+  benar-benar memakainya (validasi frontend/Rust/renderer).
+- Penempatan teks bebas: posisi X/Y % via drag pratinjau + slider/angka,
+  perataan, skala, rotasi — di judul mode custom dan teks scene Animasi
+  Produk (ASS \\pos), preset atas/tengah/bawah tetap ada.
 - Galeri visual Mode Video di storyboard afiliasi: 21 mode (Klasik + 20
   motion graphic) sebagai kartu contoh 9:16 dengan warna/pola asli
   renderer + pratinjau besar mode terpilih, menggantikan dropdown nama.

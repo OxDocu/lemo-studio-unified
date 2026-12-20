@@ -1,3 +1,4 @@
+import type { CustomMotionModeDef } from '../lib/customVideoModes'
 import type { Project } from './project'
 
 export type AffiliateStage = 'product' | 'script' | 'storyboard' | 'preview'
@@ -77,6 +78,9 @@ export interface AffiliateWorkflow {
   scenes: StoryboardScene[]
   audio: AffiliateAudioSettings
   motionMode?: string
+  /** Snapshot of the picked custom mode definition (motionMode custom:<id>),
+   * so rendering works even if the local library entry changes/disappears. */
+  customMotionMode?: CustomMotionModeDef | null
   status: AffiliateStage
 }
 

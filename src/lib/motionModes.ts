@@ -34,5 +34,9 @@ export const MOTION_MODES: MotionModeOption[] = [
 ]
 
 export function isMotionMode(mode: string | undefined): boolean {
-  return !!mode && mode !== 'classic' && MOTION_MODES.some((option) => option.id === mode)
+  if (!mode || mode === 'classic') return false
+  // Custom modes (custom:<id>) render through the same motion-graphic
+  // engine; their definition travels in workflow.customMotionMode.
+  if (mode.startsWith('custom:')) return true
+  return MOTION_MODES.some((option) => option.id === mode)
 }
