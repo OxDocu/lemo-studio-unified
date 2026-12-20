@@ -238,7 +238,7 @@ fn default_pattern_opacity() -> i32 { 100 }
 fn default_pattern_scale() -> i32 { 100 }
 fn default_pattern_speed() -> i32 { 100 }
 fn default_product_size() -> i32 { 100 }
-fn default_product_y() -> i32 { 32 }
+fn default_product_y() -> i32 { 30 }
 fn default_frame_radius() -> i32 { 100 }
 fn default_shadow_opacity() -> i32 { 100 }
 fn default_shadow_blur() -> i32 { 100 }

@@ -162,3 +162,21 @@ PREVIEW-FIX-NOTES.md, CHANGELOG.md.
 - File push parent (batch ini): src/pages/AffiliateWorkflowPage.tsx,
   src/App.css, src/types/affiliate.ts, src-tauri/src/lib.rs,
   src-tauri/src/render-demo.html, PREVIEW-FIX-NOTES.md, CHANGELOG.md.
+
+## Batch varian C foto lebih atas + lebih lebar (pilihan user)
+- Kartu foto: atas 8,5%, lebar 78% frame pada slider 100% (persegi
+  berakhir 52,4%), pusat area aman 45%. Preview CSS max-width 78% /
+  max-height 43,9% x skala slider; renderer klasik box 0,78/0,439
+  top-anchor 0,085; motion stage 0,78/0,439, cy dari atas 8,5%
+  (mode bawaan), default productY mode custom baru 30 (lama tetap).
+- Teks panjang auto-perkecil: preview font bertingkat menurut panjang
+  teks; renderer klasik layoutSceneText memuat blok di pita
+  53,5–63,5% (feature 8,2% tinggi), motion drawKineticText
+  maxBottom 64,2% (judul bebas custom dikecualikan).
+- Tes: npm run build lulus; screenshot CSS preview asli dua frame
+  (teks normal + panjang) ~/workspace/lemo-ui-screenshots/31-foto-c-final.png
+  dilihat sendiri; terukur DOM (termasuk border frame) foto bawah
+  52,3%, teks 53,3/53,4–62,7% di atas garis 65%.
+- File push parent: src/App.css, src/pages/AffiliateWorkflowPage.tsx,
+  src/lib/customVideoModes.ts, src-tauri/src/lib.rs,
+  src-tauri/src/render-demo.html, PREVIEW-FIX-NOTES.md, CHANGELOG.md.

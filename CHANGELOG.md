@@ -83,3 +83,7 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 - Sidecar Audio/Clipper ikut bundle installer, error audio rapi,
   pencarian Python di Windows diperbaiki.
 - Teks literal `\u2014` di halaman Affiliate.
+- Varian C foto produk (pilihan user): kartu foto mulai 8,5% dari atas,
+  lebar 78% frame pada slider 100% (slider tetap relatif 55–110%),
+  preview + renderer klasik/motion konsisten; teks kinetik panjang
+  otomatis diperkecil agar selesai di atas garis 65%.

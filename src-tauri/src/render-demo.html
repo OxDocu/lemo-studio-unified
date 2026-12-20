@@ -62,13 +62,16 @@
         const maxWidth = width * 0.78; // safe area left 6% / right 16%, center 45%
         let fontSize = Math.round(width * (style === 'hook' ? 0.082 : 0.062));
         let lines = [];
-        // Shrink the font until the text fits in at most 3 lines.
-        for (let size = fontSize; size >= width * 0.036; size -= 2) {
+        // Shrink until <=3 lines AND the block fits the band below the
+        // variant-C photo card, ending above the 65% product-card line
+        // (feature cards also carry padding + title label).
+        const maxBlock = height * (style === 'feature' ? 0.082 : 0.10);
+        for (let size = fontSize; size >= width * 0.03; size -= 2) {
           context.font = `800 ${size}px 'Segoe UI', Arial, sans-serif`;
           lines = wrapLines(text, maxWidth, 3);
           const longest = Math.max(...lines.map((l) => context.measureText(l).width), 0);
-          if (lines.length <= 3 && longest <= maxWidth) { fontSize = size; break; }
           fontSize = size;
+          if (lines.length <= 3 && longest <= maxWidth && lines.length * size * 1.22 <= maxBlock) break;
         }
         return { text, lines, fontSize, lineHeight: fontSize * 1.22, inset, maxWidth };
       }
@@ -97,16 +100,17 @@
           try { context.filter = 'blur(42px) brightness(0.72) saturate(1.15)'; } catch { /* older engines */ }
           context.drawImage(image, (width - image.width * coverFit) / 2, (height - image.height * coverFit) / 2, image.width * coverFit, image.height * coverFit);
           context.restore();
-          // Whole photo in an upper-center box: below the 8% top tab zone,
-          // ending at 50% so the Shopee/TikTok product card (bottom 35%)
-          // and the kinetic text below it never cover the product.
-          const boxW = width * 0.82 * photoScaleK();
-          const boxH = height * 0.40 * photoScaleK();
+          // Variant C (user-approved): whole photo card starts at 8.5%
+          // from the top, 78% of frame width at slider 100% (square photo
+          // ends at 52.4%); slider scales this basis. Kinetic text below
+          // auto-shrinks so it still ends above the 65% product-card line.
+          const boxW = width * 0.78 * photoScaleK();
+          const boxH = height * 0.439 * photoScaleK();
           const containFit = Math.min(boxW / image.width, boxH / image.height);
           const w = image.width * containFit;
           const h = image.height * containFit;
           const x = width * 0.43 - w / 2;
-          const y = height * 0.10 + (boxH - h) / 2;
+          const y = height * 0.085; // top-anchored variant C card
           const radius = Math.round(width * 0.028);
           context.save();
           context.shadowColor = 'rgba(0,0,0,0.45)';
@@ -257,8 +261,8 @@
 
         if (style === 'hook') {
           // Big centered statement in the middle of the frame.
-          const centerY = height * 0.515; // clears the still photo card above, ends above the 65% line
-          const firstBaseline = centerY - blockHeight / 2 + fontSize * 0.85;
+          const centerY = height * 0.535 + blockHeight / 2; // below variant-C photo card (ends 52.4%)
+          const firstBaseline = height * 0.535 + fontSize * 0.92;
           context.textAlign = 'center';
           context.shadowColor = 'rgba(0,0,0,0.6)';
           context.shadowBlur = fontSize * 0.3;
@@ -272,7 +276,7 @@
           const barW = width * 0.3 * enter;
           const barH = Math.max(5, width * 0.009);
           context.fillStyle = ACCENT;
-          roundRect(width * 0.45 - barW / 2, centerY + blockHeight / 2 + height * 0.028, barW, barH, barH / 2);
+          roundRect(width * 0.45 - barW / 2, Math.min(centerY + blockHeight / 2 + height * 0.012, height * 0.642), barW, barH, barH / 2);
           context.fill();
           context.restore();
           return;
@@ -512,7 +516,7 @@
           patternScale: num(raw.patternScale, 100, 40, 250),
           patternSpeed: num(raw.patternSpeed, 100, 0, 300),
           productSize: num(raw.productSize, 100, 50, 130),
-          productY: num(raw.productY, 32, 20, 78),
+          productY: num(raw.productY, 30, 20, 78),
           productFrame: ['sticker', 'none', 'rounded', 'circle'].includes(raw.productFrame) ? raw.productFrame : 'sticker',
           frameColor: col(raw.frameColor, '#ffffff'),
           frameRadius: num(raw.frameRadius, 100, 0, 300),
@@ -702,13 +706,14 @@
       function drawMotionProduct(image, mode, scene, index, count, localTime, t, w, h) {
         const isEnd = index === count - 1 && count > 1;
         const sizeK = ((mode.productSize ?? 100) / 100) * photoScaleK();
-        const stageH = h * (isEnd ? 0.26 : index === 0 ? 0.28 : 0.30) * sizeK;
-        const stageW = w * (isEnd ? 0.52 : 0.74) * sizeK;
+        // Variant C: 78% frame width, top at 8.5% (square ends 52.4%).
+        const stageH = h * (isEnd ? 0.26 : 0.439) * sizeK;
+        const stageW = w * (isEnd ? 0.52 : 0.78) * sizeK;
         const fit = Math.min(stageW / image.width, stageH / image.height);
         const iw = image.width * fit;
         const ih = image.height * fit;
-        const cx = w / 2;
-        const cy = isEnd ? h * 0.24 : h * ((mode.productY ?? 32) / 100); // product upper-center, clear of bottom-35% card zone
+        const cx = w * 0.45; // safe-area center, clear of right rail
+        const cy = isEnd ? h * 0.24 : mode.productY === undefined ? h * 0.085 + ih / 2 : h * (mode.productY / 100);
         // Built-in modes: photo stays still; only the scene transition
         // moves it. Custom modes keep their user-edited enter/bob.
         const stillPhoto = mode.bobAmount === undefined;
@@ -811,7 +816,15 @@
 
       // Kinetic headline: each word animates in with a stagger, or follows
       // the voice-over word timings when syncWords are present.
-      function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color, syncWords = null, globalTime = null) {
+      function drawKineticText(text, mode, centerX, topY, w, localTime, fontSize, color, syncWords = null, globalTime = null, maxBottom = null) {
+        // Auto-shrink long text so the block ends above the 65% line.
+        if (maxBottom !== null) {
+          while (fontSize > w * 0.03) {
+            const trial = kineticLines(text, w * 0.78, fontSize, mode.titleWeight ?? 800);
+            if (topY + trial.length * fontSize * 1.22 <= maxBottom) break;
+            fontSize -= 2;
+          }
+        }
         const lines = kineticLines(text, w * 0.78, fontSize, mode.titleWeight ?? 800); // safe area left 6% / right 16%
         if (!lines.length) return 0;
         const lineHeight = fontSize * 1.22;
@@ -1032,26 +1045,26 @@
           // Hook kinetic text below the still photo (photo upper-center,
           // text plays underneath), ending above the 65% line even at
           // 3 lines. Free-position custom titles keep their own spot.
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.485 + h * ((mode.titleY ?? 0) / 100);
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.535 + h * ((mode.titleY ?? 0) / 100);
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
           const headSize = Math.round(w * 0.078 * ((mode.titleSize ?? 100) / 100));
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink, scene.syncWords, t);
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * 0.642);
           if (mode.supportText) {
             context.save();
             context.globalAlpha = easeOut(clamp((localTime - 0.35) / 0.4, 0, 1));
             context.font = `600 ${Math.round(w * 0.036 * ((mode.supportSize ?? 100) / 100))}px 'Segoe UI', Arial, sans-serif`;
             context.fillStyle = mode.supportColor ?? mode.ink;
             context.textAlign = 'center';
-            context.fillText(mode.supportText, headCx, headTop + headSize * 2.6, w * 0.76);
+            context.fillText(mode.supportText, headCx, Math.min(headTop + headSize * 2.6, h * 0.64), w * 0.76);
             context.restore();
           }
         } else {
           if (scene.title && scene.title !== scene.onScreenText) {
-            drawChip(scene.title, mode, w * ((mode.badgeX ?? 43) / 100), h * 0.485, w, localTime, 0.1);
+            drawChip(scene.title, mode, w * ((mode.badgeX ?? 43) / 100), h * 0.535, w, localTime, 0.1);
           }
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.51 + h * ((mode.titleY ?? 0) / 100); // kinetic text ends above the 65% line
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.555 + h * ((mode.titleY ?? 0) / 100); // below chip + variant-C photo
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink, scene.syncWords, t);
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * 0.642);
         }
         context.restore();
       }

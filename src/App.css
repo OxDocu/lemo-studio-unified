@@ -4380,12 +4380,15 @@ select:focus-visible {
 
 .affiliate-preview-photo-layer > img.affiliate-preview-photo {
   position: absolute;
-  top: 10%;
-  left: 50%;
+  /* Variant C (user-approved): card starts at 8.5% from the top and is
+     78% of frame width at slider 100%; centered in the safe area
+     (center 45%, clear of the right rail). Slider scales this basis. */
+  top: 8.5%;
+  left: 45%;
   width: auto;
   height: auto;
-  max-width: calc(86% * var(--photo-scale, 1));
-  max-height: calc(40% * var(--photo-scale, 1));
+  max-width: calc(78% * var(--photo-scale, 1));
+  max-height: calc(43.9% * var(--photo-scale, 1));
   border-radius: 12px;
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
   object-fit: contain;

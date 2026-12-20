@@ -151,7 +151,7 @@ export function sanitizeCustomModeDef(raw: unknown): CustomMotionModeDef | null 
     patternScale: num(d.patternScale, 100, 40, 250),
     patternSpeed: num(d.patternSpeed, 100, 0, 300),
     productSize: num(d.productSize, 100, 50, 130),
-    productY: num(d.productY, 32, 20, 78),
+    productY: num(d.productY, 30, 20, 78),
     productFrame: (['sticker', 'none', 'rounded', 'circle'].includes(d.productFrame as string)
       ? d.productFrame
       : 'sticker') as CustomMotionModeDef['productFrame'],
@@ -257,7 +257,7 @@ export function defaultCustomDef(): CustomMotionModeDef {
     patternScale: 100,
     patternSpeed: 100,
     productSize: 100,
-    productY: 32,
+    productY: 30,
     productFrame: 'sticker',
     frameColor: '#ffffff',
     frameRadius: 100,

@@ -1802,7 +1802,7 @@ export function AffiliateWorkflowPage() {
                   )}
                   <div className="affiliate-preview-gradient" />
                   <div className={`affiliate-preview-scene-copy scene-style-${currentScene.style ?? (previewIndex === 0 ? 'hook' : previewIndex === workflow.scenes.length - 1 ? 'endcard' : 'standard')}`} key={`copy-${currentScene.id}`}>
-                    <strong>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => {
+                    <strong style={{ fontSize: (currentScene.onScreenText || currentScene.title).length > 70 ? 11.5 : (currentScene.onScreenText || currentScene.title).length > 45 ? 12.5 : (currentScene.onScreenText || currentScene.title).length > 28 ? 16 : 19 }}>{(currentScene.onScreenText || currentScene.title).split(/\s+/).filter(Boolean).map((word, index, words) => {
                       const timed = currentSyncTiming?.words[index]
                       if (timed) {
                         const phase = previewClock < timed.start ? 'future' : previewClock <= timed.end ? 'active' : 'past'
