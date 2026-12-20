@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties } from 'react'
 import { Check, Copy, Download, Sparkles, TriangleAlert } from 'lucide-react'
 import {
   listTextAnimationPresets,
@@ -36,7 +36,7 @@ const FALLBACK_PRESETS: TextAnimationPreset[] = [
   { id: 'underline-grow', name: 'Garis Bawah Tumbuh', description: 'Teks muncul dengan garis kuning di bawahnya yang tumbuh memanjang.' },
 ]
 
-const DEFAULT_TEXT = 'sepatu kotor jadi bersih'
+const DEFAULT_TEXT = 'pegal pegangin HP terus?'
 const TICK_MS = 100
 
 function usePrefersReducedMotion(): boolean {
@@ -62,12 +62,19 @@ interface AnimatedTextProps {
   animate: boolean
   yPercent: number
   large?: boolean
+  /** Indeks chip: fase animasi digeser agar tidak semua hilang bersamaan. */
+  phase?: number
 }
 
-function AnimatedText({ presetId, text, tick, animate, yPercent, large }: AnimatedTextProps) {
+function AnimatedText({ presetId, text, tick, animate, yPercent, large, phase = 0 }: AnimatedTextProps) {
   const displayText = text.trim() || DEFAULT_TEXT
   const className = `ta-preview-text ${large ? 'ta-preview-large' : 'ta-preview-card'} ta-anim-${presetId}`
-  const style = { top: `${yPercent}%` }
+  const style = {
+    top: `${yPercent}%`,
+    '--ta-phase': phase,
+  } as CSSProperties
+  // Animasi JS ikut digeser fasenya per chip.
+  tick = tick + phase * 3
 
   if (presetId === 'typewriter') {
     const chars = [...displayText]
@@ -177,6 +184,9 @@ export function TextAnimationGallery() {
     [presets, presetId],
   )
 
+  // Chip mini hanya muat contoh pendek; teks penuh tetap dipakai render .ass.
+  const demoText = text.trim().split(/\s+/).filter(Boolean).slice(0, 2).join(' ') || DEFAULT_TEXT
+
   async function handleRender() {
     setBusy(true)
     setError('')
@@ -222,12 +232,12 @@ export function TextAnimationGallery() {
   }
 
   return (
-    <section className="ta-panel">
+    <section className="ta-panel ta-panel-mini">
       <div className="ta-head">
-        <h2>Animasi Teks</h2>
+        <h2>Animasi Teks — demo bergerak di tiap chip</h2>
         <p>
-          Satu teks utuh yang muncul beranimasi — untuk judul, harga, atau ajakan beli.
-          Klik kartu untuk memilih, ubah teksnya, lalu render jadi file .ass.
+          Tiap chip memutar contoh gerakannya sendiri. Klik untuk memilih; pengaturan
+          render .ass ada di bawah galeri.
         </p>
       </div>
 
@@ -238,7 +248,7 @@ export function TextAnimationGallery() {
       )}
 
       <div className="ta-gallery">
-        {presets.map((preset) => {
+        {presets.map((preset, index) => {
           const selected = preset.id === presetId
           return (
             <button
@@ -252,10 +262,11 @@ export function TextAnimationGallery() {
               <span className="ta-stage">
                 <AnimatedText
                   presetId={preset.id}
-                  text={text}
+                  text={demoText}
                   tick={tick}
                   animate={animate}
-                  yPercent={yPercent}
+                  yPercent={50}
+                  phase={index}
                 />
                 {selected && (
                   <span className="ta-card-check">
@@ -272,23 +283,14 @@ export function TextAnimationGallery() {
         })}
       </div>
 
+      <p className="ta-stage-caption">
+        Terpilih: <strong>{selectedPreset?.name ?? presetId}</strong>
+        {selectedPreset ? ` · ${selectedPreset.description}` : ''}
+      </p>
+
+      <details className="ta-controls-details">
+        <summary>Pengaturan render .ass — teks, waktu, kanvas</summary>
       <div className="ta-controls">
-        <div className="ta-stage-large-wrap">
-          <div className="ta-stage-large">
-            <AnimatedText
-              presetId={presetId}
-              text={text}
-              tick={tick}
-              animate={animate}
-              yPercent={yPercent}
-              large
-            />
-          </div>
-          <p className="ta-stage-caption">
-            Terpilih: <strong>{selectedPreset?.name ?? presetId}</strong>
-            {selectedPreset ? ` · ${selectedPreset.description}` : ''}
-          </p>
-        </div>
 
         <label className="form-field">
           <span>Teks</span>
@@ -412,6 +414,7 @@ export function TextAnimationGallery() {
           dalam aplikasi.
         </p>
       </div>
+      </details>
     </section>
   )
 }

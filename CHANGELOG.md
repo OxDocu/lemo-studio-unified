@@ -5,6 +5,16 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 
 ## [Belum rilis]
 
+### Diubah
+- Halaman Caption mini (visualisasi disetujui user): kartu model
+  caption jadi strip chip 56px, 12 preset dalam 2 baris padat (gaya
+  warna tetap kebaca, detail di tooltip), posisi caption satu baris
+  ringkas, dan chip animasi teks 64px tepat di bawahnya menampilkan
+  demo animasi bergerak masing-masing (15 preset, fase digeser per
+  chip, hormati prefers-reduced-motion). Pengaturan render .ass
+  dilipat di bawah galeri; alur video/transkrip/render/ekspor tidak
+  berubah. Model + posisi + animasi muat satu layar.
+
 ### Ditambah
 - Caption alur baru 4 langkah: 1 Masukkan Video ready (info
   durasi/resolusi/FPS/audio), 2 Transkrip & Perbaiki (Whisper per

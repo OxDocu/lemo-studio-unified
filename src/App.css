@@ -6047,3 +6047,76 @@ a.simple-flow-card:hover {
   font-size: 10.5px;
   overflow-wrap: anywhere;
 }
+
+/* Caption mini (visualisasi disetujui user): kartu model strip chip 56px
+   6 kolom x 2 baris, posisi satu baris ringkas, animasi teks tepat di
+   bawahnya — model + posisi + animasi muat satu layar. */
+.caption-step3-mini { gap: 10px; padding: 14px; }
+.caption-step3-mini .captions-gallery-head { align-items: center; gap: 12px; }
+.caption-step3-mini .captions-gallery-head h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; }
+.caption-step3-mini .captions-gallery-head p { font-size: 10.5px; }
+.caption-step3-mini .captions-preview-text-field { min-width: 180px; }
+.caption-step3-mini .captions-category-filter { gap: 6px; }
+.caption-step3-mini .captions-chip { padding: 3px 9px; font-size: 10px; }
+.caption-mini-gallery { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 900px) { .caption-mini-gallery { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .caption-mini-gallery { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.caption-mini-gallery .caption-card {
+  height: 56px;
+  gap: 0;
+  grid-template-rows: 36px 20px;
+  border-radius: 8px;
+}
+.caption-mini-gallery .caption-card-stage { aspect-ratio: auto; height: 36px; }
+.caption-mini-gallery .caption-preview-line { left: 2%; right: 2%; bottom: 6px; line-height: 1.1; }
+.caption-mini-gallery .caption-card-check { top: 3px; right: 3px; width: 14px; height: 14px; }
+.caption-mini-gallery .caption-card-meta { padding: 0 4px; align-content: center; }
+.caption-mini-gallery .caption-card-meta strong {
+  font-size: 8.5px;
+  font-weight: 550;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.caption-step3-mini .caption-placement {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 12px;
+}
+.caption-step3-mini .caption-placement-head { gap: 8px; }
+.caption-step3-mini .caption-placement-head small { display: none; }
+.caption-step3-mini .caption-placement-head .button { padding: 4px 10px; font-size: 10.5px; }
+.caption-step3-mini .caption-placement-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 10.5px;
+}
+.caption-step3-mini .caption-placement-row input[type='range'] { width: 90px; }
+.caption-step3-mini .caption-placement-number input { width: 48px; height: 26px; padding: 0 5px; font-size: 10.5px; }
+.caption-step3-mini .caption-align-group { gap: 4px; }
+.caption-step3-mini .caption-warning { flex-basis: 100%; }
+/* Baris posisi benar-benar satu baris di kolom kanan yang sempit. */
+.caption-step3-mini .caption-placement { flex-wrap: nowrap; gap: 6px 10px; overflow-x: auto; }
+.caption-step3-mini .caption-placement-head strong { white-space: nowrap; }
+.caption-step3-mini .caption-placement-row { flex: 0 0 auto; gap: 4px; white-space: nowrap; }
+.caption-step3-mini .caption-placement-row input[type='range'] { width: 52px; }
+.caption-step3-mini .caption-placement-number input { width: 42px; }
+.caption-step3-mini .caption-align-group .captions-chip { padding: 3px 7px; }
+.caption-step3-mini .caption-warning { flex-basis: auto; }
+@media (max-width: 900px) {
+  .caption-step3-mini .caption-placement { flex-wrap: wrap; overflow-x: visible; }
+}
+.caption-step3-mini .caption-placement-head { display: contents; }
+.caption-step3-mini .caption-align-row > span:first-child { display: none; }
+.caption-step3-mini .caption-placement { gap: 6px; padding: 8px 10px; }
+.caption-step3-mini .caption-placement-row input[type='range'] { width: 40px; }
+.caption-step3-mini .caption-placement-number input { width: 38px; }
+.caption-step3-mini .caption-placement { gap: 4px; }
+.caption-step3-mini .caption-placement-row input[type='range'] { width: 32px; }
+.caption-step3-mini .caption-placement-head .button { padding: 4px 7px; }
+.caption-step3-mini .caption-placement-row input[type='range'] { width: 28px; }
+.caption-step3-mini .caption-placement-number input { width: 44px; }

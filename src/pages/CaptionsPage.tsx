@@ -1286,7 +1286,7 @@ export function CaptionsPage() {
           </section>
 
           {/* 3 · Pilih Model Caption */}
-          <section className="caption-step-panel" id="caption-step-3">
+          <section className="caption-step-panel caption-step3-mini" id="caption-step-3">
             <div className="captions-gallery-head">
               <div>
                 <h3>3 · Pilih model caption</h3>
@@ -1335,7 +1335,7 @@ export function CaptionsPage() {
             {presets.length === 0 ? (
               <p className="captions-gallery-empty">Memuat preset…</p>
             ) : (
-              <div className="captions-gallery caption-flow-gallery">
+              <div className="captions-gallery caption-flow-gallery caption-mini-gallery">
                 {visiblePresets.map((preset) => {
                   const selected = preset.id === presetId
                   return (
@@ -1345,14 +1345,14 @@ export function CaptionsPage() {
                       className={`caption-card${selected ? ' caption-card-selected' : ''}`}
                       onClick={() => setPresetId(preset.id)}
                       aria-pressed={selected}
-                      title={`${preset.name} · ${preset.fontFamily} · ${preset.wordsPerLine} kata/baris`}
+                      title={`${preset.name} · ${CAPTION_CATEGORY_LABELS[preset.category] ?? preset.category} · ${preset.fontFamily} · ${preset.wordsPerLine} kata/baris`}
                     >
                       <span className="caption-card-stage">
                         <CaptionPreview
                           preset={preset}
                           words={sampleWords.length > 0 ? sampleWords : ['caption']}
                           activeWord={sampleActiveWord}
-                          baseFontSize={21}
+                          baseFontSize={13}
                         />
                         {selected && (
                           <span className="caption-card-check">
@@ -1362,10 +1362,6 @@ export function CaptionsPage() {
                       </span>
                       <span className="caption-card-meta">
                         <strong>{preset.name}</strong>
-                        <small>
-                          {CAPTION_CATEGORY_LABELS[preset.category] ?? preset.category} ·{' '}
-                          {preset.wordsPerLine} kata/baris
-                        </small>
                       </span>
                     </button>
                   )
@@ -1381,16 +1377,17 @@ export function CaptionsPage() {
 
             <div className="caption-placement">
               <div className="caption-placement-head">
-                <strong>Posisi caption</strong>
+                <strong title="Posisi caption">Posisi</strong>
                 <small>
                   Seret langsung di frame, atau atur presisi di sini. Bawaan aman X 45% · Y 58%.
                 </small>
                 <button
                   type="button"
                   className="button button-secondary"
+                  title="Kembalikan ke posisi aman X 45% · Y 58%"
                   onClick={() => setPlacement(SAFE_PLACEMENT)}
                 >
-                  <RotateCcw size={14} /> Posisi Aman
+                  <RotateCcw size={13} /> Aman
                 </button>
               </div>
               <PlacementRow
@@ -1410,7 +1407,7 @@ export function CaptionsPage() {
                 onChange={(yPercent) => setPlacement((prev) => ({ ...prev, yPercent }))}
               />
               <PlacementRow
-                label="Skala teks"
+                label="Skala"
                 value={placement.scalePercent}
                 min={50}
                 max={250}
@@ -1420,7 +1417,7 @@ export function CaptionsPage() {
                   setPlacement((prev) => ({ ...prev, scalePercent: Math.round(scalePercent) }))
                 }
               />
-              <div className="caption-placement-row">
+              <div className="caption-placement-row caption-align-row">
                 <span>Perataan</span>
                 <div className="caption-align-group" role="group" aria-label="Perataan caption">
                   {(
@@ -1437,9 +1434,11 @@ export function CaptionsPage() {
                         placement.align === value ? ' captions-chip-active' : ''
                       }`}
                       aria-pressed={placement.align === value}
+                      aria-label={`Perataan ${label}`}
+                      title={`Perataan ${label}`}
                       onClick={() => setPlacement((prev) => ({ ...prev, align: value }))}
                     >
-                      <Icon size={13} /> {label}
+                      <Icon size={13} />
                     </button>
                   ))}
                 </div>
@@ -1453,9 +1452,8 @@ export function CaptionsPage() {
                 </p>
               )}
             </div>
+            <TextAnimationGallery />
           </section>
-
-          <TextAnimationGallery />
 
           {/* 4 · Render MP4 */}
           <section className="caption-step-panel" id="caption-step-4">
