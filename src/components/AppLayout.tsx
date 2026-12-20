@@ -16,6 +16,7 @@ import {
   Download,
   RefreshCcw,
   Sparkles,
+  Palette,
   Settings2,
   SwatchBook,
 } from 'lucide-react'
@@ -48,6 +49,7 @@ const navigation: {
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
       { label: 'Animasi Produk', to: '/animasi-produk', icon: Images },
       { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
+      { label: 'Mode Video Saya', to: '/pra-produksi/mode-video', icon: Palette },
       { label: 'Unduh File', to: '/unduh-file', icon: Download },
       { label: 'Konverter', to: '/konverter', icon: RefreshCcw },
       { label: 'My projects', to: '/projects', icon: FolderOpen },
@@ -67,7 +69,6 @@ const simpleGroups: {
     label: 'MENU',
     items: [
       { label: 'Beranda', to: '/', icon: LayoutDashboard },
-      { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
       { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
       { label: 'Animasi Produk', to: '/animasi-produk', icon: Images },
@@ -78,8 +79,10 @@ const simpleGroups: {
     ],
   },
   {
-    label: 'ALAT',
+    label: 'PRA-PRODUKSI',
     items: [
+      { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
+      { label: 'Mode Video Saya', to: '/pra-produksi/mode-video', icon: Palette },
       { label: 'Unduh File', to: '/unduh-file', icon: Download },
       { label: 'Konverter', to: '/konverter', icon: RefreshCcw },
     ],
@@ -101,6 +104,7 @@ const pageNames: Record<string, string> = {
   '/styles': 'Style library',
   '/sambung-klip': 'Sambung Klip',
   '/pra-produksi': 'Pra-Produksi',
+  '/pra-produksi/mode-video': 'Mode Video Saya',
   '/unduh-file': 'Unduh File',
   '/konverter': 'Konverter',
   '/animasi-produk': 'Animasi Produk',
@@ -147,7 +151,7 @@ export function AppLayout() {
                 {group.items.map(({ label, to, icon: Icon }) => (
                   <NavLink
                     className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-                    end={to === '/' || to === '/projects'}
+                    end={to === '/' || to === '/projects' || to === '/pra-produksi'}
                     key={to}
                     to={to}
                   >
@@ -164,7 +168,7 @@ export function AppLayout() {
                 {group.items.map(({ label, to, icon: Icon }) => (
                   <NavLink
                     className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
-                    end={to === '/' || to === '/projects'}
+                    end={to === '/' || to === '/projects' || to === '/pra-produksi'}
                     key={to}
                     to={to}
                   >

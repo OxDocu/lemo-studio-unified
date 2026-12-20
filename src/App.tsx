@@ -16,6 +16,7 @@ import { ClipperPage } from './pages/ClipperPage'
 import { SkillsPage } from './pages/SkillsPage'
 import { JoinClipsPage } from './pages/JoinClipsPage'
 import { PreProductionPage } from './pages/PreProductionPage'
+import { VideoModesPage } from './pages/VideoModesPage'
 import { DownloaderPage } from './pages/DownloaderPage'
 import { ConverterPage } from './pages/ConverterPage'
 import { ProductAnimationPage } from './pages/ProductAnimationPage'
@@ -55,6 +56,7 @@ function App() {
             <Route path="skills" element={<SkillsPage />} />
             <Route path="sambung-klip" element={<JoinClipsPage />} />
             <Route path="pra-produksi" element={<PreProductionPage />} />
+            <Route path="pra-produksi/mode-video" element={<VideoModesPage />} />
             <Route path="unduh-file" element={<DownloaderPage />} />
             <Route path="konverter" element={<ConverterPage />} />
             <Route path="animasi-produk" element={<ProductAnimationPage />} />

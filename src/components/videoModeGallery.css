@@ -190,7 +190,7 @@
   letter-spacing: 0.06em; padding: 2px 7px; border-radius: 999px; text-transform: uppercase;
 }
 .video-mode-card-actions {
-  position: absolute; right: 6px; bottom: 26px; z-index: 2; display: inline-flex; gap: 4px;
+  position: absolute; right: 6px; bottom: 42px; z-index: 2; display: inline-flex; gap: 4px;
 }
 .video-mode-card-actions button {
   width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer;
@@ -211,3 +211,31 @@
 .video-mode-stage-progress { position: absolute; left: 0; bottom: 35%; height: 4px; width: 62%; }
 .video-mode-stage-confetti { position: absolute; inset: 0; pointer-events: none; }
 .video-mode-stage-confetti i { position: absolute; border-radius: 2px; opacity: 0.65; }
+
+/* Mode Video Saya page (manage) vs storyboard picker (compact) */
+.video-mode-manage-link {
+  font-size: 0.85em; font-weight: 600; color: var(--accent, #e8a33d);
+  text-decoration: none; white-space: nowrap;
+}
+.video-mode-manage-link:hover { text-decoration: underline; }
+.video-mode-gallery-manage .video-mode-grid { max-height: none; overflow: visible; }
+.video-mode-gallery-manage .video-mode-gallery-body { grid-template-columns: minmax(0, 1fr) 240px; }
+@media (max-width: 900px) {
+  .video-mode-gallery-manage .video-mode-gallery-body { grid-template-columns: 1fr; }
+}
+.video-mode-editor-manage { grid-template-columns: 230px minmax(0, 1fr); }
+@media (max-width: 700px) { .video-mode-editor-manage { grid-template-columns: 150px minmax(0, 1fr); } }
+.video-mode-editor-stage-wrap { position: relative; }
+.video-mode-safezone {
+  position: absolute; z-index: 3; pointer-events: none;
+  font-size: 0.58em; font-weight: 700; letter-spacing: 0.04em;
+  color: #ffd166; text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+  background: repeating-linear-gradient(45deg, rgba(0,0,0,0.28) 0 8px, rgba(0,0,0,0.12) 8px 16px);
+  border: 1px dashed rgba(255, 209, 102, 0.75); box-sizing: border-box;
+  display: grid; place-items: center; text-align: center; padding: 2px;
+}
+.video-mode-safezone-top { top: 0; left: 0; right: 0; height: 8%; border-radius: 9px 9px 0 0; }
+.video-mode-safezone-rail { top: 45%; right: 0; width: 14%; bottom: 0; }
+.video-mode-safezone-bottom { left: 0; right: 0; bottom: 0; height: 35%; border-radius: 0 0 9px 9px; }
+.video-mode-delete-button { color: #f87171; border-color: rgba(248, 113, 113, 0.5); }
+.video-mode-editor-manage .video-mode-editor-preview { position: sticky; top: 16px; }

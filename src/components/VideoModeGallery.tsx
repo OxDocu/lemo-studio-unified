@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { Check, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Check, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { MOTION_MODES } from '../lib/motionModes'
 import { MOTION_MODE_STYLES, type MotionModeStyle } from '../lib/motionModeStyles'
 import {
@@ -290,13 +291,18 @@ export default function VideoModeGallery({
   value,
   customValue,
   onChange,
+  variant = 'compact',
 }: {
   value: string
   /** Snapshot stored in the project, used when the picked custom mode is
    * no longer in this device's library. */
   customValue?: CustomMotionModeDef | null
   onChange: (modeId: string, customDef?: CustomMotionModeDef | null) => void
+  /** compact = storyboard picker only; manage = full library + editor on
+   * the Mode Video Saya page (Pra-Produksi). */
+  variant?: 'compact' | 'manage'
 }) {
+  const manage = variant === 'manage'
   const [customModes, setCustomModes] = useState<CustomVideoMode[]>(() => loadCustomVideoModes())
   const [editor, setEditor] = useState<EditorState | null>(null)
 
@@ -343,32 +349,71 @@ export default function VideoModeGallery({
     if (value === mode.id) onChange('classic', null)
   }
 
+  function duplicateDef(def: CustomMotionModeDef): CustomVideoMode | null {
+    const label = def.label.endsWith(' salinan')
+      ? def.label
+      : `${def.label.slice(0, 32)} salinan`
+    const clean = sanitizeCustomModeDef({ ...def, label })
+    if (!clean) return null
+    const mode: CustomVideoMode = { id: newCustomModeId(clean.label), def: clean }
+    persist([...customModes, mode])
+    return mode
+  }
+
+  function duplicateMode(mode: CustomVideoMode) {
+    const copy = duplicateDef(mode.def)
+    if (copy) onChange(copy.id, copy.def)
+  }
+
+  function duplicateEditor() {
+    if (!editor) return
+    const copy = duplicateDef(editor.def)
+    if (!copy) return
+    onChange(copy.id, copy.def)
+    setEditor({ editingId: copy.id, def: { ...copy.def, bg: [...copy.def.bg] } })
+  }
+
   const draftValid = editor ? sanitizeCustomModeDef(editor.def) !== null : false
   const set = (patch: Partial<CustomMotionModeDef>) =>
     editor && setEditor({ ...editor, def: { ...editor.def, ...patch } })
 
   return (
-    <div className="video-mode-gallery">
+    <div className={`video-mode-gallery${manage ? ' video-mode-gallery-manage' : ''}`}>
       <div className="video-mode-gallery-head">
         <div>
-          <strong>Mode video</strong>
-          <span>Pilih gaya visualnya dari contoh di bawah, bukan dari nama saja.</span>
+          <strong>{manage ? 'Galeri mode video' : 'Mode video'}</strong>
+          <span>
+            {manage
+              ? '21 mode bawaan plus mode custom buatanmu. Edit, duplikat, atau hapus dari sini.'
+              : 'Pilih gaya visualnya dari contoh di bawah, bukan dari nama saja.'}
+          </span>
         </div>
         <span className="video-mode-selected-name">{selectedLabel}</span>
-        <button
-          className="video-mode-create-button"
-          onClick={() => setEditor({ editingId: null, def: defaultCustomDef() })}
-          type="button"
-        >
-          <Plus size={14} /> Buat Mode Sendiri
-        </button>
+        {manage ? (
+          <button
+            className="video-mode-create-button"
+            onClick={() => setEditor({ editingId: null, def: defaultCustomDef() })}
+            type="button"
+          >
+            <Plus size={14} /> Buat Mode Sendiri
+          </button>
+        ) : (
+          <Link className="video-mode-manage-link" to="/pra-produksi/mode-video">
+            Kelola mode di Pra-Produksi
+          </Link>
+        )}
       </div>
 
-      {editor && (
-        <div className="video-mode-editor">
+      {manage && editor && (
+        <div className="video-mode-editor video-mode-editor-manage">
           <div className="video-mode-editor-preview">
-            <ModeStage def={editor.def} large modeId="custom:draft" onDragTitle={(x,y)=>setEditor({...editor,def:{...editor.def,titleFree:true,titleX:x,titleYAbs:y}})} styleOverride={defToStyle(editor.def)} />
-            <span>Pratinjau langsung</span>
+            <div className="video-mode-editor-stage-wrap">
+              <ModeStage def={editor.def} large modeId="custom:draft" onDragTitle={(x,y)=>setEditor({...editor,def:{...editor.def,titleFree:true,titleX:x,titleYAbs:y}})} styleOverride={defToStyle(editor.def)} />
+              <span className="video-mode-safezone video-mode-safezone-top" aria-hidden="true">Tab atas 8%</span>
+              <span className="video-mode-safezone video-mode-safezone-rail" aria-hidden="true">Rel kanan</span>
+              <span className="video-mode-safezone video-mode-safezone-bottom" aria-hidden="true">Kartu produk 35% — kosongkan</span>
+            </div>
+            <span>Pratinjau langsung + panduan zona aman</span>
           </div>
           <div className="video-mode-editor-fields">
             <label className="video-mode-editor-name">
@@ -587,8 +632,28 @@ export default function VideoModeGallery({
                 onClick={saveEditor}
                 type="button"
               >
-                {editor.editingId ? 'Simpan perubahan' : 'Simpan & pakai mode ini'}
+                {editor.editingId ? 'Simpan Mode' : 'Simpan & pakai mode ini'}
               </button>
+              <button
+                className="video-mode-cancel-button"
+                disabled={!draftValid}
+                onClick={duplicateEditor}
+                type="button"
+              >
+                Duplikat
+              </button>
+              {editor.editingId && (
+                <button
+                  className="video-mode-cancel-button video-mode-delete-button"
+                  onClick={() => {
+                    const mode = customModes.find((item) => item.id === editor.editingId)
+                    if (mode) deleteMode(mode)
+                  }}
+                  type="button"
+                >
+                  Hapus
+                </button>
+              )}
               <button className="video-mode-cancel-button" onClick={() => setEditor(null)} type="button">
                 Batal
               </button>
@@ -636,24 +701,34 @@ export default function VideoModeGallery({
                 </button>
                 <span className="video-mode-custom-badge">Custom</span>
                 {active && <span className="video-mode-card-check"><Check size={13} /></span>}
-                <span className="video-mode-card-actions">
-                  <button
-                    aria-label={`Edit mode ${mode.def.label}`}
-                    onClick={() => setEditor({ editingId: mode.id, def: { ...mode.def, bg: [...mode.def.bg] } })}
-                    title="Edit"
-                    type="button"
-                  >
-                    <Pencil size={12} />
-                  </button>
-                  <button
-                    aria-label={`Hapus mode ${mode.def.label}`}
-                    onClick={() => deleteMode(mode)}
-                    title="Hapus"
-                    type="button"
-                  >
-                    <Trash2 size={12} />
-                  </button>
-                </span>
+                {manage && (
+                  <span className="video-mode-card-actions">
+                    <button
+                      aria-label={`Edit mode ${mode.def.label}`}
+                      onClick={() => setEditor({ editingId: mode.id, def: { ...mode.def, bg: [...mode.def.bg] } })}
+                      title="Edit"
+                      type="button"
+                    >
+                      <Pencil size={12} />
+                    </button>
+                    <button
+                      aria-label={`Duplikat mode ${mode.def.label}`}
+                      onClick={() => duplicateMode(mode)}
+                      title="Duplikat"
+                      type="button"
+                    >
+                      <Copy size={12} />
+                    </button>
+                    <button
+                      aria-label={`Hapus mode ${mode.def.label}`}
+                      onClick={() => deleteMode(mode)}
+                      title="Hapus"
+                      type="button"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </span>
+                )}
               </div>
             )
           })}

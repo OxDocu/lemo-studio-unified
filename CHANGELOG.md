@@ -6,6 +6,18 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Halaman **Mode Video Saya** terpisah dari alur produksi, di grup menu
+  Pra-Produksi (route `/pra-produksi/mode-video`): galeri 21 mode bawaan
+  plus mode custom (badge Custom, Edit/Duplikat/Hapus di kartu), tombol
+  Buat Mode Sendiri, editor komponen lengkap dengan pratinjau besar
+  sticky + panduan zona aman (tab atas 8%, rel kanan 14%, kartu produk
+  bawah 35%), aksi Simpan Mode/Duplikat/Hapus. Storyboard sekarang
+  galeri ringkas pilih mode saja plus tautan "Kelola mode di
+  Pra-Produksi"; pustaka custom localStorage yang sama sehingga mode
+  lama tidak hilang dan snapshot mode di proyek tetap render. Sidebar
+  mode sederhana: grup PRA-PRODUKSI berisi Pra-Produksi, Mode Video
+  Saya, Unduh File, dan Konverter (grup ALAT dihapus; route/fitur
+  Unduh File dan Konverter tidak berubah).
 - Teks kinetik sinkron suara di storyboard afiliasi: panel "Sinkronkan
   teks dengan suara" di tab Render mentranskripsikan voice-over word-level
   secara lokal memakai Whisper mesin Potong Jadi Shorts (faster-whisper,

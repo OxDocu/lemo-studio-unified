@@ -108,3 +108,25 @@ Berubah:
 - `crates/caption-core/src/text_animation.rs`
 - `crates/caption-core/tests/text_animation_tests.rs`
 - `CHANGELOG.md`
+
+## Halaman Mode Video Saya (20 Des 2026 malam)
+
+Editor mode custom dipindah keluar dari storyboard ke halaman sendiri
+**Mode Video Saya** (`/pra-produksi/mode-video`), masuk grup menu
+Pra-Produksi di sidebar mode sederhana bersama Pra-Produksi, Unduh
+File, dan Konverter (grup ALAT lama dihapus; route/fitur tidak
+berubah). `VideoModeGallery` kini punya dua varian: `manage` (halaman
+Mode Video Saya: galeri 21 bawaan + custom dengan Edit/Duplikat/Hapus,
+tombol Buat Mode Sendiri, editor komponen lengkap, pratinjau besar
+sticky + panduan zona aman tab atas 8% / rel kanan 14% / kartu produk
+bawah 35%, aksi Simpan Mode/Duplikat/Hapus) dan `compact` (storyboard:
+pilih mode saja, tanpa editor, tautan "Kelola mode di Pra-Produksi").
+Duplikat membuat salinan berlabel "… salinan" dengan id baru. Pustaka
+localStorage (`lemo-custom-video-modes-v1`) tidak berubah, mode custom
+lama tetap ada, dan snapshot `customMotionMode` di proyek tetap
+tampil/terpilih di storyboard walau pustakanya berubah.
+
+Bukti: `npm run build` lulus; screenshot mock Tauri (mode sederhana,
+satu mode custom tersimpan) membuktikan 22 kartu, sidebar grup
+PRA-PRODUKSI, editor terbuka dengan panduan zona aman, dan storyboard
+tanpa tombol buat/editor (createBtn 0, editor 0, tautan kelola 1).
