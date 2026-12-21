@@ -31,6 +31,15 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   berubah. Model + posisi + animasi muat satu layar.
 
 ### Ditambah
+- Editor Custom profil Shopee (visualisasi 57 disetujui user): profil
+  bawaan tetap terkunci dan tidak tertimpa; tombol Custom profil
+  membuka editor Profil Shopee saya (safe zone bawah/rel kanan/tab
+  atas, foto posisi X/mulai atas/lebar, garis akhir teks, posisi blok
+  teks, teks CTA) dengan pratinjau 9:16, peringatan bila garis teks
+  melewati zona keranjang, Kembalikan ke bawaan, Batal, dan Simpan
+  sebagai profil saya. Profil tersimpan persisten di perangkat +
+  snapshot workflow proyek; render Shopee/Keduanya mengikuti profil
+  saya bila dipilih, validasi rentang di frontend, Rust, dan renderer.
 - Segmen afiliasi tahap 1 (visualisasi 54/55 disetujui user): pilihan
   awal proyek Shopee Video / Sosial Media / Keduanya. Profil Shopee
   terkunci (1080x1920, zona bawah 35%, rel kanan 14%, tab atas 8%, teks

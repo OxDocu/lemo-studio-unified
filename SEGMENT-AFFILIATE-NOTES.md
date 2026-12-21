@@ -37,6 +37,29 @@ kembangkan Sosmed/Instagram bertahap.
   kartu nonaktif berlabel "tahap berikutnya, belum aktif" — belum bisa
   dipilih/dirender.
 
+## Custom profil Shopee
+
+- Visualisasi 57 disetujui user. **Bawaan Shopee tetap konstanta
+  terkunci** dan tidak pernah ditimpa editor.
+- Tombol **Custom profil** membuka editor **Profil Shopee saya**:
+  safe zone bawah 20-45%, rel kanan 0-25%, tab atas 0-18%, foto
+  posisi X 30-60%, mulai atas 4-25%, lebar 50-95%, garis akhir teks
+  45-80%, posisi blok teks 35-75%, teks CTA maks 80 karakter.
+- Pratinjau 9:16 mengikuti draft (tab/rel/zona keranjang/garis teks,
+  foto, blok teks, CTA). Peringatan tampil bila garis teks melewati
+  zona keranjang atau blok teks terlalu dekat garis akhir.
+- **Kembalikan ke bawaan** mengisi draft dari profil terkunci,
+  **Batal** membuang draft, **Simpan sebagai profil saya** menyimpan
+  persisten di localStorage perangkat dan snapshot workflow proyek,
+  lalu memilihnya untuk proyek itu. Tombol Pakai bawaan/Pakai profil
+  saya berpindah tanpa menghapus custom.
+- Render Shopee dan versi Shopee pada Keduanya mengikuti profil
+  tersimpan bila dipilih (termasuk CTA endcard, foto, blok teks,
+  progress, panah). Validasi rentang ada di frontend, Rust
+  (`validate_workflow` menolak di luar rentang; profil render
+  di-clamp defensif), dan renderer HTML meng-clamp ulang. Profil
+  custom tanpa snapshot valid jatuh ke bawaan terkunci.
+
 ## Bukti tes
 
 - `tests/affiliateSegments.test.mjs` 5/5: profil Shopee terkunci persis,
@@ -49,6 +72,15 @@ kembangkan Sosmed/Instagram bertahap.
   4,5 detik + AAC. Frame dilihat sendiri: CTA/progress Shopee berhenti di
   garis 65% dengan panah keranjang; CTA Reels "Klik link di bio!" di 74%
   dan progress di 80%, tanpa panah.
+- Custom Shopee: unit frontend total segmen 7/7 (profil custom
+  terpisah, bawaan tetap terkunci, clamp rentang, peringatan zona
+  keranjang); harness Chromium + FFmpeg memakai `render-demo.html`
+  asli dengan profil custom bawah 30/rel 10/tab 6/foto X48/atas
+  12/lebar 68/garis teks 70/blok 62/CTA custom -> MP4 H.264
+  1080x1920 24fps 4,5 detik + AAC, frame hook/CTA dilihat sendiri.
+- Screenshot UI final custom `58-custom-shopee-final.png` dari build
+  asli (mock Tauri): editor terbuka, draft custom tampil di slider +
+  pratinjau, tanpa overflow horizontal.
 - Screenshot UI final `56-segmen-final.png` dari build asli (mock Tauri):
   3 kartu segmen, 3 platform Sosmed, 3 dimensi berikutnya nonaktif,
   label terkunci tampil, tanpa overflow horizontal.

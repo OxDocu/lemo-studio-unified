@@ -43,12 +43,20 @@ import {
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import { isMotionMode } from '../lib/motionModes'
 import {
+  customShopeeProfileRanges,
+  defaultCustomShopeeProfileSettings,
   futureSocialDimensions,
+  loadCustomShopeeProfile,
+  normalizeCustomShopeeProfile,
   normalizeSegmentSelection,
+  normalizeShopeeProfileChoice,
   normalizeSocialPlatform,
   renderProfilesFor,
+  saveCustomShopeeProfile,
+  shopeeProfileWarning,
   socialPlatformOptions,
   type AffiliateSegmentSelection,
+  type CustomShopeeProfileSettings,
   type SocialPlatform,
 } from '../lib/affiliateSegments'
 import {
@@ -271,6 +279,9 @@ export function AffiliateWorkflowPage() {
   const [previewIndex, setPreviewIndex] = useState(0)
   const [previewProfileId, setPreviewProfileId] = useState<string>('shopee-video')
   const [showSafeZone, setShowSafeZone] = useState(true)
+  const [savedCustomShopeeProfile, setSavedCustomShopeeProfile] = useState<CustomShopeeProfileSettings | null>(() => loadCustomShopeeProfile())
+  const [shopeeProfileEditorOpen, setShopeeProfileEditorOpen] = useState(false)
+  const [shopeeProfileDraft, setShopeeProfileDraft] = useState<CustomShopeeProfileSettings>(() => loadCustomShopeeProfile() ?? defaultCustomShopeeProfileSettings())
   // Previous scene's photo layer, kept briefly so Next/Previous scene
   // plays the incoming scene's transition (fade/slide/zoom/blur/...)
   // instead of a hard cut. The photo itself stays still within a scene.
@@ -1292,9 +1303,15 @@ export function AffiliateWorkflowPage() {
   const photoScale = workflow.photoScale ? Math.min(110, Math.max(55, workflow.photoScale)) : 100
   const segmentSelection = normalizeSegmentSelection(workflow.segmentSelection)
   const socialPlatform = normalizeSocialPlatform(workflow.socialPlatform)
-  const renderProfiles = renderProfilesFor(segmentSelection, socialPlatform)
+  const shopeeProfileChoice = normalizeShopeeProfileChoice(workflow.shopeeProfileChoice)
+  const effectiveCustomShopeeProfile = workflow.customShopeeProfile
+    ? normalizeCustomShopeeProfile(workflow.customShopeeProfile)
+    : savedCustomShopeeProfile
+  const renderProfiles = renderProfilesFor(segmentSelection, socialPlatform, shopeeProfileChoice, effectiveCustomShopeeProfile)
   const previewProfile = renderProfiles.find((profile) => profile.id === previewProfileId) ?? renderProfiles[0]
-  const previewPhotoScale = previewProfile.locked ? 100 : photoScale
+  const previewPhotoScale = previewProfile.segment === 'shopee' ? 100 : photoScale
+  const shopeeDraftWarning = shopeeProfileWarning(shopeeProfileDraft)
+  const shopeeDraftDirty = JSON.stringify(shopeeProfileDraft) !== JSON.stringify(effectiveCustomShopeeProfile ?? defaultCustomShopeeProfileSettings())
   const textSync = activeTextSync(workflow)
   const syncedTimings = syncSceneTimings(workflow)
   const syncedTotal = syncTotalDuration(workflow)
@@ -1429,7 +1446,7 @@ export function AffiliateWorkflowPage() {
             </div>
             <div className="affiliate-segment-grid" role="radiogroup" aria-label="Segmen posting">
               {([
-                { id: 'shopee', title: 'Shopee Video', note: 'Profil terkunci · 9:16 · zona bawah 35% · CTA keranjang kiri bawah' },
+                { id: 'shopee', title: 'Shopee Video', note: shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil Shopee saya · 9:16 · setting custom tersimpan' : 'Profil bawaan terkunci · 9:16 · zona bawah 35% · CTA keranjang kiri bawah' },
                 { id: 'sosmed', title: 'Sosial Media', note: 'TikTok / Instagram Reels / YouTube Shorts · 9:16' },
                 { id: 'keduanya', title: 'Keduanya', note: 'Satu proyek, render versi Shopee + versi Sosmed' },
               ] as { id: AffiliateSegmentSelection; title: string; note: string }[]).map((option) => (
@@ -1445,14 +1462,98 @@ export function AffiliateWorkflowPage() {
                   role="radio"
                   type="button"
                 >
-                  <strong>{option.title}{option.id !== 'sosmed' && <span className="affiliate-locked-badge"><Lock size={11} /> Shopee terkunci</span>}</strong>
+                  <strong>{option.title}{option.id !== 'sosmed' && <span className="affiliate-locked-badge"><Lock size={11} /> {shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil saya' : 'Shopee terkunci'}</span>}</strong>
                   <small>{option.note}</small>
                 </button>
               ))}
             </div>
-            <div className="affiliate-profile-summary">
-              <span><Lock size={13} /> <strong>Shopee Video terkunci:</strong> 1080 × 1920 · bawah 35% · rel kanan 14% · tab atas 8% · teks selesai di atas 65% · foto varian C · CTA keranjang kiri bawah. Setting ini tidak bisa kegeser.</span>
+            <div className="affiliate-shopee-profile-row">
+              <div className={`affiliate-profile-summary${shopeeProfileChoice === 'bawaan' ? ' selected' : ''}`}>
+                <span><Lock size={13} /> <strong>Bawaan Shopee terkunci:</strong> 1080 × 1920 · bawah 35% · rel kanan 14% · tab atas 8% · teks selesai di atas 65% · foto varian C · CTA keranjang kiri bawah. Tidak tertimpa custom.</span>
+                {shopeeProfileChoice !== 'bawaan' && <button className="button button-secondary" onClick={() => { setWorkflow((current) => ({ ...current, shopeeProfileChoice: 'bawaan' })); setSaveMessage(null) }} type="button">Pakai bawaan</button>}
+              </div>
+              <div className={`affiliate-profile-summary${shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? ' selected' : ''}`}>
+                <span><strong>Profil Shopee saya:</strong> {effectiveCustomShopeeProfile ? `bawah ${effectiveCustomShopeeProfile.safeBottomPercent}% · rel ${effectiveCustomShopeeProfile.safeRightPercent}% · tab ${effectiveCustomShopeeProfile.safeTopPercent}% · foto X ${effectiveCustomShopeeProfile.photoCenterXPercent}% · lebar ${effectiveCustomShopeeProfile.photoWidthPercent}% · CTA “${effectiveCustomShopeeProfile.ctaText}”` : 'belum dibuat. Bawaan aman tetap dipakai sampai kamu simpan custom.'}</span>
+                <span className="affiliate-shopee-profile-actions">
+                  {effectiveCustomShopeeProfile && shopeeProfileChoice !== 'saya' && <button className="button button-secondary" onClick={() => { setWorkflow((current) => ({ ...current, shopeeProfileChoice: 'saya', customShopeeProfile: effectiveCustomShopeeProfile })); setSaveMessage(null) }} type="button">Pakai profil saya</button>}
+                  <button className="button button-secondary" onClick={() => { setShopeeProfileDraft(effectiveCustomShopeeProfile ?? defaultCustomShopeeProfileSettings()); setShopeeProfileEditorOpen(true) }} type="button">Custom profil</button>
+                </span>
+              </div>
             </div>
+            {shopeeProfileEditorOpen && (
+              <section className="affiliate-shopee-editor" aria-label="Editor custom profil Shopee">
+                <div className="affiliate-shopee-editor-heading">
+                  <div><h4>Custom profil Shopee</h4><p>Bawaan aman tetap terkunci. Ubah hanya kalau kamu memang mau, lalu simpan sebagai profilmu.</p></div>
+                  <span>{shopeeDraftDirty ? 'Belum disimpan' : 'Editor terbuka'}</span>
+                </div>
+                <div className="affiliate-shopee-editor-layout">
+                  <div className="affiliate-shopee-editor-preview-wrap">
+                    <div className="affiliate-shopee-editor-preview" aria-label="Pratinjau profil Shopee 9 banding 16">
+                      <div className="affiliate-shopee-editor-zone top" style={{ height: `${shopeeProfileDraft.safeTopPercent}%` }}><span>TAB ATAS {shopeeProfileDraft.safeTopPercent}%</span></div>
+                      <div className="affiliate-shopee-editor-photo" style={{ left: `${shopeeProfileDraft.photoCenterXPercent}%`, top: `${shopeeProfileDraft.photoTopPercent}%`, width: `${shopeeProfileDraft.photoWidthPercent}%` }}><span>FOTO PRODUK</span><strong>🛍️</strong></div>
+                      <div className="affiliate-shopee-editor-copy" style={{ left: `${Math.min(55, Math.max(35, shopeeProfileDraft.photoCenterXPercent))}%`, top: `${shopeeProfileDraft.textBlockYPercent}%` }}>
+                        <strong>SEPATU KOTOR<br /><em>JADI BERSIH</em></strong>
+                        <span>{shopeeProfileDraft.ctaText}</span>
+                      </div>
+                      <div className="affiliate-shopee-editor-textline" style={{ top: `${shopeeProfileDraft.textBottomPercent}%` }}><span>GARIS TEKS {shopeeProfileDraft.textBottomPercent}%</span></div>
+                      <div className="affiliate-shopee-editor-zone right" style={{ width: `${shopeeProfileDraft.safeRightPercent}%` }}><span>REL KANAN {shopeeProfileDraft.safeRightPercent}%</span></div>
+                      <div className="affiliate-shopee-editor-zone bottom" style={{ height: `${shopeeProfileDraft.safeBottomPercent}%` }}><span>ZONA KERANJANG SHOPEE · {shopeeProfileDraft.safeBottomPercent}%<small>Kosongkan area ini dari teks penting.</small></span></div>
+                    </div>
+                    <small>Pratinjau 9:16 · 1080×1920</small>
+                  </div>
+                  <div className="affiliate-shopee-editor-controls">
+                    {([
+                      { title: 'Safe zone Shopee', note: 'ZONA AMAN', fields: [
+                        ['safeBottomPercent', 'Zona bawah', '%'], ['safeRightPercent', 'Rel kanan', '%'], ['safeTopPercent', 'Tab atas', '%'],
+                      ] },
+                      { title: 'Foto produk', note: 'POSISI + UKURAN', fields: [
+                        ['photoCenterXPercent', 'Posisi X', '%'], ['photoTopPercent', 'Mulai dari atas', '%'], ['photoWidthPercent', 'Lebar foto', '%'],
+                      ] },
+                      { title: 'Teks & CTA', note: 'GARIS TEKS', fields: [
+                        ['textBottomPercent', 'Teks selesai maksimal', '%'], ['textBlockYPercent', 'Posisi blok teks', '%'],
+                      ] },
+                    ] as const).map((group) => (
+                      <fieldset key={group.title}>
+                        <legend><span>{group.title}</span><small>{group.note}</small></legend>
+                        <div className="affiliate-shopee-editor-grid">
+                          {group.fields.map(([key, label, unit]) => {
+                            const [min, max] = customShopeeProfileRanges[key]
+                            const value = shopeeProfileDraft[key]
+                            return (
+                              <label key={key}>
+                                <span>{label} <strong>{Number.isInteger(value) ? value : value.toFixed(1).replace('.', ',')}{unit}</strong></span>
+                                <input aria-label={label} max={max} min={min} onChange={(event) => setShopeeProfileDraft((current) => ({ ...current, [key]: Number(event.target.value) }))} step={key === 'photoTopPercent' ? 0.5 : 1} type="range" value={value} />
+                                <small><span>{min}%</span><span>{max}%</span></small>
+                              </label>
+                            )
+                          })}
+                        </div>
+                      </fieldset>
+                    ))}
+                    <label className="affiliate-shopee-editor-cta">
+                      <span>Teks CTA <small>Endcard</small></span>
+                      <input maxLength={80} onChange={(event) => setShopeeProfileDraft((current) => ({ ...current, ctaText: event.target.value }))} value={shopeeProfileDraft.ctaText} />
+                    </label>
+                    {shopeeDraftWarning && <p className="affiliate-shopee-editor-warning" role="alert">⚠ {shopeeDraftWarning} Profil bawaan tidak ikut berubah.</p>}
+                    <div className="affiliate-shopee-editor-actions">
+                      <button className="button button-secondary" onClick={() => setShopeeProfileDraft(defaultCustomShopeeProfileSettings())} type="button"><RefreshCw size={14} /> Kembalikan ke bawaan</button>
+                      <span>
+                        <button className="button button-secondary" onClick={() => { setShopeeProfileDraft(effectiveCustomShopeeProfile ?? defaultCustomShopeeProfileSettings()); setShopeeProfileEditorOpen(false) }} type="button">Batal</button>
+                        <button className="button button-primary" onClick={() => {
+                          const saved = saveCustomShopeeProfile(shopeeProfileDraft)
+                          setSavedCustomShopeeProfile(saved)
+                          setShopeeProfileDraft(saved)
+                          setWorkflow((current) => ({ ...current, shopeeProfileChoice: 'saya', customShopeeProfile: saved }))
+                          setShopeeProfileEditorOpen(false)
+                          setPreviewProfileId('shopee-video')
+                          setSaveMessage('Profil Shopee saya tersimpan dan dipakai untuk render Shopee proyek ini.')
+                        }} type="button"><Save size={14} /> Simpan sebagai profil saya</button>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
             {segmentSelection !== 'shopee' && (
               <div className="affiliate-social-picker">
                 <span className="eyebrow">PLATFORM SOSMED · TAHAP 1 (9:16)</span>
@@ -1858,7 +1959,7 @@ export function AffiliateWorkflowPage() {
           {currentScene ? (
             <div className="affiliate-preview-layout">
               <div className="affiliate-phone-wrap">
-                <span className="affiliate-preview-device-label">9:16 · {previewProfile.label.toUpperCase()}{previewProfile.locked ? ' · TERKUNCI' : ''}</span>
+                <span className="affiliate-preview-device-label">9:16 · {previewProfile.label.toUpperCase()}{previewProfile.locked ? ' · TERKUNCI' : previewProfile.custom ? ' · PROFIL SAYA' : ''}</span>
                 {renderProfiles.length > 1 && (
                   <div className="affiliate-preview-profile-tabs" role="tablist" aria-label="Profil pratinjau">
                     {renderProfiles.map((profile) => (
@@ -1938,10 +2039,10 @@ export function AffiliateWorkflowPage() {
                   <button aria-pressed={currentScene.imageFit === 'cover'} className={currentScene.imageFit === 'cover' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'cover' })} type="button">Penuhi layar (crop)</button>
                 </div>
                 <label className="affiliate-photo-scale">
-                  <span>Ukuran foto: <strong>{previewPhotoScale}%</strong>{previewProfile.locked ? " · terkunci Shopee" : ""}</span>
+                  <span>Ukuran foto: <strong>{previewPhotoScale}%</strong>{previewProfile.segment === 'shopee' ? (previewProfile.custom ? " · profil Shopee saya" : " · terkunci Shopee") : ""}</span>
                   <input
                     aria-label="Ukuran foto produk"
-                    disabled={previewProfile.locked || (currentScene.imageFit ?? 'contain') === 'cover'}
+                    disabled={previewProfile.segment === 'shopee' || (currentScene.imageFit ?? 'contain') === 'cover'}
                     max={110}
                     min={55}
                     onChange={(event) => {
@@ -1953,7 +2054,7 @@ export function AffiliateWorkflowPage() {
                     type="range"
                     value={previewPhotoScale}
                   />
-                  <small>{previewProfile.locked ? "Foto varian C Shopee dikunci 78% lebar frame mulai 8,5% dari atas." : "Kecilkan bila teks kinetik menabrak foto. Tersimpan di proyek, dipakai saat render Sosmed."}</small>
+                  <small>{previewProfile.segment === 'shopee' ? `Foto Shopee ${previewProfile.photoWidthPercent}% lebar frame mulai ${previewProfile.photoTopPercent}% dari atas, posisi X ${previewProfile.photoCenterXPercent}%. Ubah lewat Custom profil.` : "Kecilkan bila teks kinetik menabrak foto. Tersimpan di proyek, dipakai saat render Sosmed."}</small>
                 </label>
                 <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman {previewProfile.label} (bawah {previewProfile.safeBottomPercent}%, rel kanan {previewProfile.safeRightPercent}%, atas {previewProfile.safeTopPercent}%)</label>
                 <div className="affiliate-preview-nav">
@@ -2016,7 +2117,7 @@ export function AffiliateWorkflowPage() {
           {productionSpecificationError && <StatusNotice message={productionSpecificationError} />}
 
           <div className="affiliate-render-specs">
-            <span><strong>{renderProfiles.map((profile) => profile.label).join(" + ")}</strong><small>1080 × 1920 · Portrait 9:16{renderProfiles.some((profile) => profile.locked) ? " · Shopee terkunci" : ""}</small></span>
+            <span><strong>{renderProfiles.map((profile) => profile.label).join(" + ")}</strong><small>1080 × 1920 · Portrait 9:16{renderProfiles.some((profile) => profile.locked) ? " · Shopee terkunci" : renderProfiles.some((profile) => profile.custom) ? " · Profil Shopee saya" : ""}</small></span>
             <span><strong>24 FPS</strong><small>H.264 MP4</small></span>
             <span><strong>{syncedTotal ? `${syncedTotal.toFixed(1)} dtk` : formatSeconds(totalSceneDuration)}</strong><small>{syncedTotal ? 'Durasi sinkron suara' : 'Storyboard duration'}</small></span>
             <span><strong>{workflow.scenes.length} scenes</strong><small>Saved order</small></span>

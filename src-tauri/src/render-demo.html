@@ -29,18 +29,37 @@
       function profile() {
         const raw = data && data.profile && typeof data.profile === 'object' ? data.profile : {};
         const num = (v, fb, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fb);
-        const locked = raw.locked === true || raw.id === 'shopee-video' || !raw.id;
+        const locked = raw.locked === true || !raw.id;
         if (locked) {
           return {
-            id: 'shopee-video', label: 'Shopee Video', safeBottomPercent: 35,
+            id: 'shopee-video', segment: 'shopee', label: 'Shopee Video', safeBottomPercent: 35,
             safeRightPercent: 14, safeTopPercent: 8, textBottomPercent: 65,
             centerXPercent: 45, photoCenterXPercent: 43, photoTopPercent: 8.5,
             photoWidthPercent: 78, ctaText: 'Cek keranjang kiri bawah!',
-            ctaYPercent: 60, showArrow: true, locked: true,
+            ctaYPercent: 60, textBlockYPercent: 58, showArrow: true, locked: true, custom: false,
+          };
+        }
+        if (raw.id === 'shopee-video' && raw.custom === true) {
+          const textBottomPercent = num(raw.textBottomPercent, 65, 45, 80);
+          const textBlockYPercent = num(raw.textBlockYPercent, 58, 35, 75);
+          const photoCenterXPercent = num(raw.photoCenterXPercent, 43, 30, 60);
+          return {
+            id: 'shopee-video', segment: 'shopee', label: 'Profil Shopee saya',
+            safeBottomPercent: num(raw.safeBottomPercent, 35, 20, 45),
+            safeRightPercent: num(raw.safeRightPercent, 14, 0, 25),
+            safeTopPercent: num(raw.safeTopPercent, 8, 0, 18),
+            textBottomPercent,
+            centerXPercent: clamp(photoCenterXPercent, 35, 55),
+            photoCenterXPercent,
+            photoTopPercent: num(raw.photoTopPercent, 8.5, 4, 25),
+            photoWidthPercent: num(raw.photoWidthPercent, 78, 50, 95),
+            ctaText: typeof raw.ctaText === 'string' && raw.ctaText.trim() ? raw.ctaText.trim().slice(0, 80) : 'Cek keranjang kiri bawah!',
+            ctaYPercent: clamp(textBlockYPercent + 2, 45, textBottomPercent - 3),
+            textBlockYPercent, showArrow: true, locked: false, custom: true,
           };
         }
         return {
-          id: typeof raw.id === 'string' ? raw.id : 'tiktok',
+          id: typeof raw.id === 'string' ? raw.id : 'tiktok', segment: 'sosmed',
           label: typeof raw.label === 'string' ? raw.label : 'TikTok',
           safeBottomPercent: num(raw.safeBottomPercent, 22, 0, 45),
           safeRightPercent: num(raw.safeRightPercent, 14, 0, 30),
@@ -52,8 +71,9 @@
           photoWidthPercent: num(raw.photoWidthPercent, 78, 40, 95),
           ctaText: typeof raw.ctaText === 'string' && raw.ctaText ? raw.ctaText.slice(0, 80) : 'Klik keranjang kuning!',
           ctaYPercent: num(raw.ctaYPercent, 72, 45, 88),
+          textBlockYPercent: num(raw.textBlockYPercent, 58, 35, 75),
           showArrow: raw.showArrow === true,
-          locked: false,
+          locked: false, custom: false,
         };
       }
       const textBottomK = () => profile().textBottomPercent / 100;
@@ -122,7 +142,7 @@
       // Project photo size slider (percent, default 100; 0/unset = 100,
       // a project that set its own value keeps it).
       function photoScaleK() {
-        const v = profile().locked ? 100 : data && typeof data.photoScale === 'number' && data.photoScale > 0 ? data.photoScale : 100;
+        const v = profile().segment === 'shopee' ? 100 : data && typeof data.photoScale === 'number' && data.photoScale > 0 ? data.photoScale : 100;
         return Math.min(110, Math.max(55, v)) / 100;
       }
 
@@ -296,8 +316,9 @@
 
         if (style === 'hook') {
           // Big centered statement in the middle of the frame.
-          const centerY = height * 0.535 + blockHeight / 2; // below variant-C photo card (ends 52.4%)
-          const firstBaseline = height * 0.535 + fontSize * 0.92;
+          const textTop = height * ((profile().textBlockYPercent - 4.5) / 100);
+          const centerY = textTop + blockHeight / 2;
+          const firstBaseline = textTop + fontSize * 0.92;
           context.textAlign = 'center';
           context.shadowColor = 'rgba(0,0,0,0.6)';
           context.shadowBlur = fontSize * 0.3;
@@ -326,7 +347,7 @@
           const cardX = inset;
           const cardW = meta.maxWidth; // safe area left 6% / right 16%
           const cardH = padY * 2 + titleGap + blockHeight;
-          const cardY = height * (textBottomK() - 0.002) - cardH + rise; // ends above product-card zone (bottom 35%)
+          const cardY = Math.min(height * (textBottomK() - 0.002) - cardH, height * ((profile().textBlockYPercent - 4.5) / 100)) + rise;
           context.fillStyle = 'rgba(8,10,14,0.68)';
           roundRect(cardX, cardY, cardW, cardH, Math.round(width * 0.02));
           context.fill();
@@ -357,7 +378,7 @@
 
         // standard: centered block in the safe area (left 6% / right 16%)
         // with a growing accent underline.
-        const baseY = height * (textBottomK() - 0.005) - blockHeight; // last line ends above bottom-35% product-card zone
+        const baseY = Math.min(height * (textBottomK() - 0.005) - blockHeight, height * ((profile().textBlockYPercent + 4.5) / 100));
         context.textAlign = 'center';
         const barW = width * 0.18 * enter;
         const barH = Math.max(4, width * 0.008);
@@ -400,7 +421,7 @@
         context.shadowBlur = nameSize * 0.3;
         context.shadowOffsetY = nameSize * 0.05;
         context.fillStyle = INK;
-        const nameTop = height * 0.34 - nameHeight / 2;
+        const nameTop = height * ((profile().textBlockYPercent - 24) / 100) - nameHeight / 2;
         nameLines.forEach((line, i) => {
           context.fillText(line, width * centerXK(), nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
         });
@@ -414,7 +435,7 @@
           const pillW = textWidth + ctaSize * 2.2;
           const pillH = ctaSize * 2.15;
           const pillX = width * centerXK() - pillW / 2;
-          const pillY = nameTop + nameHeight + height * 0.04 + rise;
+          const pillY = (profile().segment === 'shopee' ? height * (profile().ctaYPercent / 100) - pillH / 2 : nameTop + nameHeight + height * 0.04) + rise;
           const pillEnter = easeOut((localTime - 0.18) / 0.5);
           context.save();
           context.globalAlpha = alpha * pillEnter;
@@ -604,10 +625,10 @@
         mode.titleRotation = 0;
         mode.showArrow = profile().showArrow && mode.showArrow !== false;
         mode.showProgress = true;
-        if (profile().locked) {
+        if (profile().segment === 'shopee') {
           mode.productSize = 100;
           mode.bobAmount = 0;
-          mode.titleY = 0;
+          mode.titleY = profile().textBlockYPercent - 58;
           mode.ctaY = profile().ctaYPercent;
         }
         return mode;
@@ -762,8 +783,8 @@
         const fit = Math.min(stageW / image.width, stageH / image.height);
         const iw = image.width * fit;
         const ih = image.height * fit;
-        const cx = w * centerXK(); // profile safe-area center
-        const cy = isEnd ? h * 0.24 : mode.productY === undefined || profile().locked ? h * (profile().photoTopPercent / 100) + ih / 2 : h * (mode.productY / 100);
+        const cx = w * ((profile().segment === 'shopee' ? profile().photoCenterXPercent : profile().centerXPercent) / 100);
+        const cy = isEnd ? h * ((profile().segment === 'shopee' ? profile().photoTopPercent + 15.5 : 24) / 100) : mode.productY === undefined || profile().segment === 'shopee' ? h * (profile().photoTopPercent / 100) + ih / 2 : h * (mode.productY / 100);
         // Built-in modes: photo stays still; only the scene transition
         // moves it. Custom modes keep their user-edited enter/bob.
         const stillPhoto = mode.bobAmount === undefined;
@@ -960,7 +981,7 @@
       function drawMotionEndcard(scene, mode, localTime, sceneDur, t, w, h) {
         // Product name as the hero line.
         const name = data.productName || scene.title || '';
-        const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.40 + h * ((mode.titleY ?? 0) / 100);
+        const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * ((profile().textBlockYPercent - 18) / 100) + h * ((profile().segment === 'shopee' ? 0 : mode.titleY ?? 0) / 100);
         const titleCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * centerXK();
         drawKineticText(name, mode, titleCx, titleTop, w, localTime, Math.round(w * 0.082 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         if (mode.supportText) {
@@ -978,7 +999,7 @@
           const p = easeOutBack(clamp((localTime - 0.25) / 0.45, 0, 1));
           if (p > 0) {
             const ctaSize = Math.round(w * 0.042 * ((mode.ctaSize ?? 100) / 100));
-            const ctaY = h * ((profile().locked ? profile().ctaYPercent : Math.min(mode.ctaY ?? profile().ctaYPercent, profile().textBottomPercent - 3)) / 100);
+            const ctaY = h * ((profile().segment === 'shopee' ? profile().ctaYPercent : Math.min(mode.ctaY ?? profile().ctaYPercent, profile().textBottomPercent - 3)) / 100);
             context.save();
             context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
             const tw = Math.min(context.measureText(cta).width, w * 0.68);
@@ -1095,7 +1116,7 @@
           // Hook kinetic text below the still photo (photo upper-center,
           // text plays underneath), ending above the 65% line even at
           // 3 lines. Free-position custom titles keep their own spot.
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.535 + h * ((mode.titleY ?? 0) / 100);
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * ((profile().textBlockYPercent - 4.5) / 100) + h * ((profile().segment === 'shopee' ? 0 : mode.titleY ?? 0) / 100);
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * centerXK();
           const headSize = Math.round(w * 0.078 * ((mode.titleSize ?? 100) / 100));
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * (textBottomK() - 0.008));
@@ -1110,9 +1131,9 @@
           }
         } else {
           if (scene.title && scene.title !== scene.onScreenText) {
-            drawChip(scene.title, mode, w * centerXK(), h * 0.535, w, localTime, 0.1);
+            drawChip(scene.title, mode, w * centerXK(), h * ((profile().textBlockYPercent - 4.5) / 100), w, localTime, 0.1);
           }
-          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.555 + h * ((mode.titleY ?? 0) / 100); // below chip + variant-C photo
+          const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * ((profile().textBlockYPercent - 2.5) / 100) + h * ((profile().segment === 'shopee' ? 0 : mode.titleY ?? 0) / 100);
           const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * centerXK();
           drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * (textBottomK() - 0.008));
         }

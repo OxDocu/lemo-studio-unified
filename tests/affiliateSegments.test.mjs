@@ -2,9 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   SHOPEE_VIDEO_PROFILE,
+  customShopeeRenderProfile,
+  defaultCustomShopeeProfileSettings,
   futureSocialDimensions,
+  normalizeCustomShopeeProfile,
   renderProfilesFor,
   segmentCtaInstruction,
+  shopeeProfileWarning,
 } from '../src/lib/affiliateSegments.ts'
 
 test('Shopee profile is locked to the approved composition', () => {
@@ -61,4 +65,47 @@ test('future dimensions are explicitly staged, not silently enabled', () => {
     futureSocialDimensions.map((d) => d.label),
     ['Instagram Feed 4:5', 'Instagram Feed 1:1', 'YouTube 16:9'],
   )
+})
+
+
+test('custom Shopee profile is separate and default remains locked', () => {
+  const custom = {
+    ...defaultCustomShopeeProfileSettings(),
+    safeBottomPercent: 30,
+    safeRightPercent: 10,
+    safeTopPercent: 6,
+    photoCenterXPercent: 48,
+    photoTopPercent: 12,
+    photoWidthPercent: 68,
+    textBottomPercent: 70,
+    textBlockYPercent: 62,
+    ctaText: 'Klik keranjangnya ya!',
+  }
+  const [profile] = renderProfilesFor('shopee', 'tiktok', 'saya', custom)
+  assert.deepEqual(
+    [profile.label, profile.locked, profile.custom, profile.safeBottomPercent, profile.photoCenterXPercent, profile.photoTopPercent, profile.photoWidthPercent, profile.textBottomPercent, profile.textBlockYPercent, profile.ctaYPercent, profile.ctaText],
+    ['Profil Shopee saya', false, true, 30, 48, 12, 68, 70, 62, 64, 'Klik keranjangnya ya!'],
+  )
+  assert.equal(SHOPEE_VIDEO_PROFILE.safeBottomPercent, 35)
+  assert.equal(SHOPEE_VIDEO_PROFILE.locked, true)
+  assert.equal(renderProfilesFor('shopee', 'tiktok', 'bawaan', custom)[0].locked, true)
+  assert.equal(renderProfilesFor('keduanya', 'tiktok', 'saya', custom)[0].custom, true)
+  assert.match(segmentCtaInstruction('shopee', 'tiktok', 'saya', custom), /Klik keranjangnya ya/)
+})
+
+test('custom Shopee ranges clamp and cart-zone warning is explicit', () => {
+  const normalized = normalizeCustomShopeeProfile({
+    safeBottomPercent: 99,
+    safeRightPercent: -4,
+    photoWidthPercent: 120,
+    textBottomPercent: 79,
+    textBlockYPercent: 74,
+    ctaText: '  Halo\u0000 dunia  ',
+  })
+  assert.deepEqual(
+    [normalized.safeBottomPercent, normalized.safeRightPercent, normalized.photoWidthPercent, normalized.ctaText],
+    [45, 0, 95, 'Halo dunia'],
+  )
+  assert.match(shopeeProfileWarning(normalized), /zona keranjang/)
+  assert.equal(customShopeeRenderProfile(normalized).ctaYPercent, 76)
 })

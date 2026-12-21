@@ -1,5 +1,5 @@
 import type { CustomMotionModeDef } from '../lib/customVideoModes'
-import type { AffiliateSegmentSelection, SocialPlatform } from '../lib/affiliateSegments'
+import type { AffiliateSegmentSelection, CustomShopeeProfileSettings, ShopeeProfileChoice, SocialPlatform } from '../lib/affiliateSegments'
 import type { Project } from './project'
 
 export type AffiliateStage = 'product' | 'script' | 'storyboard' | 'preview'
@@ -114,6 +114,11 @@ export interface AffiliateWorkflow {
   segmentSelection?: AffiliateSegmentSelection
   /** Social platform used by the Sosmed segment (stage 1: 9:16 only). */
   socialPlatform?: SocialPlatform
+  /** Shopee profile used by this project. Missing/old = locked default. */
+  shopeeProfileChoice?: ShopeeProfileChoice
+  /** Snapshot of the user's saved Shopee profile, so render does not
+   * depend only on this device's localStorage. */
+  customShopeeProfile?: CustomShopeeProfileSettings | null
   product: ProductBrief
   photos: ProductPhoto[]
   script: AdScript | null
@@ -164,6 +169,8 @@ export function emptyAffiliateWorkflow(productName = '', description = ''): Affi
   return {
     segmentSelection: 'shopee',
     socialPlatform: 'tiktok',
+    shopeeProfileChoice: 'bawaan',
+    customShopeeProfile: null,
     product: {
       productName,
       category: '',

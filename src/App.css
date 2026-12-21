@@ -6409,3 +6409,50 @@ a.simple-flow-card:hover {
 .affiliate-render-variants { display: grid; gap: 7px; margin-top: 8px; }
 .affiliate-render-variants > span { display: grid; gap: 2px; }
 @media (max-width: 820px) { .affiliate-segment-grid, .affiliate-social-grid, .affiliate-future-dimensions { grid-template-columns: 1fr; } }
+
+/* Custom Shopee profile editor: default remains locked, saved profile is separate. */
+.affiliate-shopee-profile-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.affiliate-profile-summary { display: grid; gap: 9px; align-content: start; }
+.affiliate-profile-summary.selected { border-style: solid; border-color: rgba(226,161,95,.75); background: rgba(226,161,95,.08); }
+.affiliate-profile-summary .button { justify-self: start; }
+.affiliate-shopee-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.affiliate-shopee-editor { display: grid; gap: 14px; padding: 16px; border: 1px solid #4a3a29; border-radius: 12px; background: #141311; }
+.affiliate-shopee-editor-heading { display: flex; justify-content: space-between; gap: 14px; align-items: flex-start; }
+.affiliate-shopee-editor-heading h4 { margin: 0; color: #f6ecdd; font-size: 19px; }
+.affiliate-shopee-editor-heading p { margin: 4px 0 0; color: #aaa195; font-size: 11.5px; }
+.affiliate-shopee-editor-heading > span { padding: 5px 9px; border: 1px solid rgba(226,161,95,.5); border-radius: 999px; color: #f3c48d; font-size: 10px; white-space: nowrap; }
+.affiliate-shopee-editor-layout { display: grid; grid-template-columns: minmax(210px, 300px) 1fr; gap: 18px; align-items: start; }
+.affiliate-shopee-editor-preview-wrap { display: grid; gap: 7px; justify-items: center; color: #c9b99f; font-size: 10.5px; }
+.affiliate-shopee-editor-preview { position: relative; width: min(100%, 270px); aspect-ratio: 9 / 16; overflow: hidden; border: 1px solid #55483a; border-radius: 18px; background: linear-gradient(180deg,#dff3f2,#fff7df 62%,#f7ead2); color: #17324a; box-shadow: 0 18px 45px rgba(0,0,0,.35); }
+.affiliate-shopee-editor-zone { position: absolute; z-index: 4; display: grid; color: #8a3b12; font-size: 8px; font-weight: 800; letter-spacing: .35px; }
+.affiliate-shopee-editor-zone.top { inset: 0 0 auto; align-content: start; padding: 5px 7px; background: repeating-linear-gradient(45deg,rgba(249,115,22,.16) 0 7px,rgba(255,255,255,.08) 7px 14px); border-bottom: 1px dashed rgba(194,65,12,.65); }
+.affiliate-shopee-editor-zone.right { inset: 45% 0 0 auto; place-items: center; background: repeating-linear-gradient(45deg,rgba(249,115,22,.16) 0 7px,rgba(255,255,255,.08) 7px 14px); border-left: 1px dashed rgba(194,65,12,.65); }
+.affiliate-shopee-editor-zone.right span { writing-mode: vertical-rl; }
+.affiliate-shopee-editor-zone.bottom { inset: auto 0 0; align-content: start; padding: 18px 10px; background: repeating-linear-gradient(45deg,rgba(249,115,22,.24) 0 9px,rgba(255,255,255,.10) 9px 18px); border-top: 2px solid #f43f5e; }
+.affiliate-shopee-editor-zone.bottom span { display: grid; gap: 3px; font-size: 9px; }
+.affiliate-shopee-editor-zone.bottom small { font-size: 8px; font-weight: 600; letter-spacing: 0; }
+.affiliate-shopee-editor-photo { position: absolute; z-index: 2; aspect-ratio: 1; transform: translateX(-50%); display: grid; place-items: center; align-content: center; gap: 10px; border-radius: 14px; background: #fff; box-shadow: 0 12px 28px rgba(15,23,42,.20); }
+.affiliate-shopee-editor-photo span { position: absolute; top: 9px; left: 9px; padding: 3px 7px; border-radius: 999px; background: #f97316; color: white; font-size: 7.5px; font-weight: 800; }
+.affiliate-shopee-editor-photo strong { font-size: 54px; }
+.affiliate-shopee-editor-copy { position: absolute; z-index: 3; width: 78%; transform: translate(-50%,-50%); display: grid; justify-items: center; gap: 8px; text-align: center; }
+.affiliate-shopee-editor-copy strong { font-size: clamp(17px,2.2vw,25px); line-height: 1.05; letter-spacing: -.4px; }
+.affiliate-shopee-editor-copy em { color: #d97706; font-style: normal; }
+.affiliate-shopee-editor-copy > span { max-width: 92%; padding: 6px 11px; border-radius: 999px; background: #ec008c; color: white; font-size: 10px; font-weight: 800; }
+.affiliate-shopee-editor-textline { position: absolute; z-index: 5; left: 0; right: 0; border-top: 2px solid #16a34a; }
+.affiliate-shopee-editor-textline span { position: absolute; top: 3px; left: 7px; padding: 2px 5px; border-radius: 4px; background: #16a34a; color: white; font-size: 7.5px; font-weight: 800; }
+.affiliate-shopee-editor-controls { display: grid; gap: 14px; }
+.affiliate-shopee-editor-controls fieldset { margin: 0; padding: 0; border: 0; }
+.affiliate-shopee-editor-controls legend { width: 100%; display: flex; justify-content: space-between; margin-bottom: 9px; color: #f3eadc; font-size: 13px; font-weight: 800; }
+.affiliate-shopee-editor-controls legend small { color: #e2a15f; font-size: 9px; letter-spacing: .8px; }
+.affiliate-shopee-editor-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; }
+.affiliate-shopee-editor-grid label, .affiliate-shopee-editor-cta { display: grid; gap: 6px; color: #cbbda7; font-size: 11px; }
+.affiliate-shopee-editor-grid label > span, .affiliate-shopee-editor-cta > span { display: flex; justify-content: space-between; gap: 8px; }
+.affiliate-shopee-editor-grid strong { color: #fff; }
+.affiliate-shopee-editor-grid input[type='range'] { width: 100%; accent-color: #e2a15f; }
+.affiliate-shopee-editor-grid label small { display: flex; justify-content: space-between; color: #857b6d; font-size: 9px; }
+.affiliate-shopee-editor-cta input { width: 100%; box-sizing: border-box; padding: 11px 12px; border: 1px solid #45413c; border-radius: 8px; background: #1c1b19; color: #f6ecdd; font: inherit; }
+.affiliate-shopee-editor-warning { margin: 0; padding: 10px 12px; border: 1px solid rgba(245,158,11,.45); border-radius: 8px; background: rgba(245,158,11,.09); color: #fcd9a0; font-size: 11px; line-height: 1.5; }
+.affiliate-shopee-editor-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; }
+.affiliate-shopee-editor-actions > span { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 980px) { .affiliate-shopee-editor-layout { grid-template-columns: 1fr; } .affiliate-shopee-editor-preview { width: min(72vw,300px); } }
+@media (max-width: 820px) { .affiliate-shopee-profile-row, .affiliate-shopee-editor-grid { grid-template-columns: 1fr; } }

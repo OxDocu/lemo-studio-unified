@@ -137,8 +137,24 @@ struct AffiliateRenderProfile {
     photo_width_percent: f64,
     cta_text: String,
     cta_y_percent: f64,
+    text_block_y_percent: f64,
     show_arrow: bool,
     locked: bool,
+    custom: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct CustomShopeeProfileSettings {
+    safe_bottom_percent: f64,
+    safe_right_percent: f64,
+    safe_top_percent: f64,
+    photo_center_x_percent: f64,
+    photo_top_percent: f64,
+    photo_width_percent: f64,
+    text_bottom_percent: f64,
+    text_block_y_percent: f64,
+    cta_text: String,
 }
 
 fn shopee_video_profile() -> AffiliateRenderProfile {
@@ -161,8 +177,69 @@ fn shopee_video_profile() -> AffiliateRenderProfile {
         photo_width_percent: 78.0,
         cta_text: "Cek keranjang kiri bawah!".to_string(),
         cta_y_percent: 60.0,
+        text_block_y_percent: 58.0,
         show_arrow: true,
         locked: true,
+        custom: false,
+    }
+}
+
+fn validated_custom_shopee_profile(
+    settings: &CustomShopeeProfileSettings,
+) -> CustomShopeeProfileSettings {
+    let clamp = |value: f64, fallback: f64, min: f64, max: f64| {
+        if value.is_finite() { value.clamp(min, max) } else { fallback }
+    };
+    let cta_text: String = settings
+        .cta_text
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(80)
+        .collect();
+    CustomShopeeProfileSettings {
+        safe_bottom_percent: clamp(settings.safe_bottom_percent, 35.0, 20.0, 45.0),
+        safe_right_percent: clamp(settings.safe_right_percent, 14.0, 0.0, 25.0),
+        safe_top_percent: clamp(settings.safe_top_percent, 8.0, 0.0, 18.0),
+        photo_center_x_percent: clamp(settings.photo_center_x_percent, 43.0, 30.0, 60.0),
+        photo_top_percent: clamp(settings.photo_top_percent, 8.5, 4.0, 25.0),
+        photo_width_percent: clamp(settings.photo_width_percent, 78.0, 50.0, 95.0),
+        text_bottom_percent: clamp(settings.text_bottom_percent, 65.0, 45.0, 80.0),
+        text_block_y_percent: clamp(settings.text_block_y_percent, 58.0, 35.0, 75.0),
+        cta_text: if cta_text.is_empty() {
+            "Cek keranjang kiri bawah!".to_string()
+        } else {
+            cta_text
+        },
+    }
+}
+
+fn custom_shopee_video_profile(settings: &CustomShopeeProfileSettings) -> AffiliateRenderProfile {
+    let settings = validated_custom_shopee_profile(settings);
+    AffiliateRenderProfile {
+        id: "shopee-video".to_string(),
+        segment: "shopee".to_string(),
+        label: "Profil Shopee saya".to_string(),
+        width: 1080,
+        height: 1920,
+        aspect_ratio: "9:16".to_string(),
+        safe_bottom_percent: settings.safe_bottom_percent,
+        safe_right_percent: settings.safe_right_percent,
+        safe_top_percent: settings.safe_top_percent,
+        text_bottom_percent: settings.text_bottom_percent,
+        center_x_percent: settings.photo_center_x_percent.clamp(35.0, 55.0),
+        photo_center_x_percent: settings.photo_center_x_percent,
+        photo_top_percent: settings.photo_top_percent,
+        photo_width_percent: settings.photo_width_percent,
+        cta_text: settings.cta_text,
+        cta_y_percent: (settings.text_block_y_percent + 2.0)
+            .clamp(45.0, settings.text_bottom_percent - 3.0),
+        text_block_y_percent: settings.text_block_y_percent,
+        show_arrow: true,
+        locked: false,
+        custom: true,
     }
 }
 
@@ -199,19 +276,27 @@ fn social_render_profile(platform: &str) -> AffiliateRenderProfile {
         photo_width_percent: 78.0,
         cta_text: cta.to_string(),
         cta_y_percent: cta_y,
+        text_block_y_percent: 58.0,
         show_arrow: arrow,
         locked: false,
+        custom: false,
     }
 }
 
 fn render_profiles_for_workflow(workflow: &AffiliateWorkflow) -> Vec<AffiliateRenderProfile> {
+    let shopee = if workflow.shopee_profile_choice == "saya" {
+        workflow
+            .custom_shopee_profile
+            .as_ref()
+            .map(custom_shopee_video_profile)
+            .unwrap_or_else(shopee_video_profile)
+    } else {
+        shopee_video_profile()
+    };
     match workflow.segment_selection.as_str() {
         "sosmed" => vec![social_render_profile(&workflow.social_platform)],
-        "keduanya" => vec![
-            shopee_video_profile(),
-            social_render_profile(&workflow.social_platform),
-        ],
-        _ => vec![shopee_video_profile()],
+        "keduanya" => vec![shopee, social_render_profile(&workflow.social_platform)],
+        _ => vec![shopee],
     }
 }
 
@@ -662,6 +747,10 @@ struct AffiliateWorkflow {
     segment_selection: String,
     #[serde(default)]
     social_platform: String,
+    #[serde(default)]
+    shopee_profile_choice: String,
+    #[serde(default)]
+    custom_shopee_profile: Option<CustomShopeeProfileSettings>,
     product: ProductBrief,
     photos: Vec<ProductPhoto>,
     script: Option<AdScript>,
@@ -877,6 +966,26 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
         )
     {
         return Err("Pilih segmen Shopee/Sosmed dan platform sosmed yang didukung.".to_string());
+    }
+    if !matches!(workflow.shopee_profile_choice.as_str(), "" | "bawaan" | "saya") {
+        return Err("Pilih profil Shopee bawaan atau Profil Shopee saya.".to_string());
+    }
+    if let Some(profile) = &workflow.custom_shopee_profile {
+        let in_range = |value: f64, min: f64, max: f64| value.is_finite() && (min..=max).contains(&value);
+        if !in_range(profile.safe_bottom_percent, 20.0, 45.0)
+            || !in_range(profile.safe_right_percent, 0.0, 25.0)
+            || !in_range(profile.safe_top_percent, 0.0, 18.0)
+            || !in_range(profile.photo_center_x_percent, 30.0, 60.0)
+            || !in_range(profile.photo_top_percent, 4.0, 25.0)
+            || !in_range(profile.photo_width_percent, 50.0, 95.0)
+            || !in_range(profile.text_bottom_percent, 45.0, 80.0)
+            || !in_range(profile.text_block_y_percent, 35.0, 75.0)
+            || profile.cta_text.trim().is_empty()
+            || profile.cta_text.chars().count() > 80
+            || profile.cta_text.chars().any(|character| character.is_control())
+        {
+            return Err("Pengaturan Profil Shopee saya di luar rentang yang didukung.".to_string());
+        }
     }
     if !matches!(
         workflow.status.as_str(),
@@ -2229,11 +2338,11 @@ fn prepare_render_job(
             mode.cta_y = profile.cta_y_percent.round() as i32;
             mode.show_arrow = profile.show_arrow;
             mode.show_progress = true;
-            if profile.locked {
+            if profile.segment == "shopee" {
                 mode.product_size = 100;
-                mode.product_y = 30;
+                mode.product_y = (profile.photo_top_percent + 21.5).round() as i32;
                 mode.bob_amount = 0;
-                mode.title_y = 0;
+                mode.title_y = (profile.text_block_y_percent - 58.0).round() as i32;
             }
         }
         let motion_mode = if custom_motion_mode.is_some() {
@@ -2256,7 +2365,7 @@ fn prepare_render_job(
             scenes: render_scenes,
             motion_mode,
             custom_motion_mode,
-            photo_scale: if profile.locked || workflow.photo_scale == 0 {
+            photo_scale: if profile.segment == "shopee" || workflow.photo_scale == 0 {
                 100
             } else {
                 workflow.photo_scale.clamp(55, 110)
@@ -5058,6 +5167,8 @@ mod tests {
         AffiliateWorkflow {
             segment_selection: "shopee".to_string(),
             social_platform: "tiktok".to_string(),
+            shopee_profile_choice: "bawaan".to_string(),
+            custom_shopee_profile: None,
             product: ProductBrief {
                 product_name: "Ceramic cup".to_string(),
                 category: "Homeware".to_string(),
@@ -6024,6 +6135,38 @@ mod tests {
         let social = render_profiles_for_workflow(&workflow);
         assert_eq!(social[0].text_bottom_percent, 82.0);
         assert!(!social[0].locked);
+    }
+
+    #[test]
+    fn custom_shopee_profile_is_validated_and_default_stays_locked() {
+        let mut workflow = test_workflow();
+        workflow.shopee_profile_choice = "saya".to_string();
+        workflow.custom_shopee_profile = Some(CustomShopeeProfileSettings {
+            safe_bottom_percent: 30.0,
+            safe_right_percent: 10.0,
+            safe_top_percent: 6.0,
+            photo_center_x_percent: 48.0,
+            photo_top_percent: 12.0,
+            photo_width_percent: 68.0,
+            text_bottom_percent: 70.0,
+            text_block_y_percent: 62.0,
+            cta_text: "Klik keranjangnya ya!".to_string(),
+        });
+        assert!(validate_workflow(&workflow).is_ok());
+        let profiles = render_profiles_for_workflow(&workflow);
+        assert_eq!(profiles[0].label, "Profil Shopee saya");
+        assert!(!profiles[0].locked);
+        assert!(profiles[0].custom);
+        assert_eq!(profiles[0].safe_bottom_percent, 30.0);
+        assert_eq!(profiles[0].photo_center_x_percent, 48.0);
+        assert_eq!(profiles[0].cta_y_percent, 64.0);
+        assert_eq!(shopee_video_profile().safe_bottom_percent, 35.0);
+        assert!(shopee_video_profile().locked);
+
+        workflow.custom_shopee_profile.as_mut().unwrap().safe_bottom_percent = 99.0;
+        assert!(validate_workflow(&workflow).is_err());
+        let clamped = custom_shopee_video_profile(workflow.custom_shopee_profile.as_ref().unwrap());
+        assert_eq!(clamped.safe_bottom_percent, 45.0);
     }
 
     #[test]

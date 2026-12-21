@@ -153,7 +153,7 @@ function briefContext(workflow: AffiliateWorkflow): string {
     `Target penonton: ${product.targetAudience || 'umum'}`,
     `Call to action yang diinginkan: ${product.callToAction || 'Lihat informasi produk selengkapnya'}`,
     `Durasi video: ${product.duration} detik (vertikal 9:16)`,
-    `Segmen posting: ${renderProfilesFor(workflow.segmentSelection, workflow.socialPlatform).map((profile) => profile.label).join(' + ')}`,
+    `Segmen posting: ${renderProfilesFor(workflow.segmentSelection, workflow.socialPlatform, workflow.shopeeProfileChoice, workflow.customShopeeProfile).map((profile) => profile.label).join(' + ')}`,
   ]
   return lines.join('\n')
 }
@@ -216,7 +216,7 @@ export async function generateBriefWithGemini(
     '- description: 2-3 kalimat natural tentang produk dan kegunaannya.',
     '- category: kategori produk singkat, misalnya "Skincare", "Dapur", "Fashion".',
     '- targetAudience: siapa yang paling cocok membeli, 1 frasa singkat.',
-    `- callToAction: 1 kalimat ajakan ringan. ${segmentCtaInstruction(workflow.segmentSelection, workflow.socialPlatform)}`,
+    `- callToAction: 1 kalimat ajakan ringan. ${segmentCtaInstruction(workflow.segmentSelection, workflow.socialPlatform, workflow.shopeeProfileChoice, workflow.customShopeeProfile)}`,
     '- Bahasa Indonesia yang natural.',
     '',
     'Balas HANYA dengan JSON sesuai skema.',
@@ -442,7 +442,7 @@ export async function generateScriptWithGemini(workflow: AffiliateWorkflow): Pro
     '- productIntroduction: perkenalkan produk dengan konteks pemakaian yang konkret, 1-2 kalimat.',
     '- mainBenefits: manfaat utama dari fitur di brief, ditulis sebagai pengalaman pengguna, bukan daftar spesifikasi. 2-3 kalimat.',
     '- supportingInformation: info pendukung yang ada di brief (harga bila ada, cara pakai, untuk siapa). 1-2 kalimat. Bila brief tidak punya info pendukung, tulis kalimat netral tentang memeriksa detail produk.',
-    `- closingCta: ajakan bertindak yang spesifik dan ringan, 1 kalimat. ${segmentCtaInstruction(workflow.segmentSelection, workflow.socialPlatform)}`,
+    `- closingCta: ajakan bertindak yang spesifik dan ringan, 1 kalimat. ${segmentCtaInstruction(workflow.segmentSelection, workflow.socialPlatform, workflow.shopeeProfileChoice, workflow.customShopeeProfile)}`,
     `- narration: gabungan semua bagian di atas menjadi satu teks narasi yang mengalir untuk dibacakan voice-over, total sekitar ${targetWords} kata (untuk ${product.duration} detik).`,
     '',
     'Balas HANYA dengan JSON sesuai skema.',
@@ -589,7 +589,7 @@ export async function generateStoryboardWithGemini(
     '- cameraMovement: SELALU "static". Foto produk diam utuh di tengah-atas; permainan visualnya di teks kinetik dan transisi antar adegan, bukan gerakan kamera.',
     '- transition: "cut" untuk tempo cepat, "dissolve" untuk perpindahan halus, "fade" lembut, "zoom" untuk penekanan dramatis, "whip" untuk energi tinggi, "glitch" untuk kesan digital, "spin" untuk kesan playful, "flash" untuk kejutan, "iris" untuk fokus ke produk, "blur" untuk perpindahan lembut, "slide"/"wipe" untuk perpindahan bersih, "drop" untuk kesan santai. Variasikan, dan jangan pakai efek heboh (whip/glitch/spin/flash) di dua adegan berurutan.',
     '- style: gaya visual adegan — variasikan supaya video tidak monoton. Adegan pertama WAJIB "hook" (teks besar di tengah layar), adegan terakhir WAJIB "endcard" (layar penutup dengan tombol CTA), adegan manfaat/detail produk pakai "feature" (teks di dalam kartu), sisanya "standard".',
-    `- onScreenText adegan terakhir (endcard): CTA singkat maksimal 5 kata. ${segmentCtaInstruction(workflow.segmentSelection, workflow.socialPlatform)}`,
+    `- onScreenText adegan terakhir (endcard): CTA singkat maksimal 5 kata. ${segmentCtaInstruction(workflow.segmentSelection, workflow.socialPlatform, workflow.shopeeProfileChoice, workflow.customShopeeProfile)}`,
     '- visualDescription: 1 kalimat menjelaskan apa yang terlihat di adegan itu.',
     ...(isMotionMode(workflow.motionMode)
       ? [
