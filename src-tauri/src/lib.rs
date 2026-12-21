@@ -87,6 +87,25 @@ struct AffiliateRenderResult {
     duration_seconds: f64,
     has_audio: bool,
     created_at: u64,
+    /// Hasil Produksi metadata (missing on renders before this feature).
+    #[serde(default)]
+    project_id: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    product_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    file_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    description: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hashtags: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    description_source: String,
+    #[serde(default)]
+    posted: bool,
+    #[serde(default)]
+    size_bytes: u64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    thumbnail_path: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -2137,6 +2156,7 @@ fn validate_motion_duration(motion_mode: &str, duration_seconds: f64) -> Result<
 
 fn prepare_render_job(
     app_data: &Path,
+    output_root: &Path,
     project_id: i64,
     workflow: &AffiliateWorkflow,
     audio_sources: &std::collections::HashMap<String, (PathBuf, f64)>,
@@ -2209,9 +2229,7 @@ fn prepare_render_job(
         .duration_since(UNIX_EPOCH)
         .map_err(|error| format!("Could not determine render time: {error}"))?
         .as_millis();
-    let render_root = app_data
-        .join("affiliate-renders")
-        .join(project_id.to_string());
+    let render_root = output_root.join(project_id.to_string());
     fs::create_dir_all(&render_root)
         .map_err(|error| format!("Could not prepare the project render folder: {error}"))?;
     let render_directory = render_root.join(format!("render-{created_at}-{}", profile.id));
@@ -2945,6 +2963,7 @@ fn run_renderer(
     audio: &PreparedAudio,
     path: Option<&std::ffi::OsStr>,
     profile: &AffiliateRenderProfile,
+    meta: &ProductionMeta,
 ) -> Result<AffiliateRenderResult, String> {
     emit_render_progress(
         app,
@@ -2954,7 +2973,17 @@ fn run_renderer(
         total_frames,
         format!("Rendering {} frames with Cinematic Engine V1…", profile.label),
     );
-    let output_path = render_directory.join("video.mp4");
+    let render_started_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as u64)
+        .unwrap_or(0);
+    let file_name = production_file_name(
+        &meta.product_name,
+        &profile.id,
+        f64::from(total_frames) / 24.0,
+        render_started_ms,
+    );
+    let output_path = render_directory.join(&file_name);
     let renderer_output_path = render_directory.join("video-rendered.mp4");
     let mut command = Command::new("node");
     command
@@ -3096,6 +3125,8 @@ fn run_renderer(
         .as_millis()
         .try_into()
         .map_err(|_| "Render completion time is out of range.".to_string())?;
+    let thumbnail_path =
+        extract_production_thumbnail(&output_path, render_directory, path);
     let result = AffiliateRenderResult {
         profile_id: profile.id.clone(),
         profile_label: profile.label.clone(),
@@ -3108,6 +3139,15 @@ fn run_renderer(
         duration_seconds: f64::from(total_frames) / 24.0,
         has_audio,
         created_at,
+        project_id: meta.project_id,
+        product_name: meta.product_name.clone(),
+        file_name,
+        description: meta.description.clone(),
+        hashtags: meta.hashtags.clone(),
+        description_source: meta.description_source.clone(),
+        posted: false,
+        size_bytes: fs::metadata(&output_path).map(|meta| meta.len()).unwrap_or(0),
+        thumbnail_path,
     };
     let manifest = serde_json::to_vec_pretty(&result)
         .map_err(|error| format!("Could not save render details: {error}"))?;
@@ -3116,51 +3156,437 @@ fn run_renderer(
     Ok(result)
 }
 
+// ---------- Hasil Produksi (production library) ----------
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+struct ProductionSettings {
+    /// Folder pilihan pengguna (mis. F:\Lemo Hasil Produksi).
+    /// Kosong = folder bawaan di app data.
+    output_root: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProductionLibrary {
+    output_root: String,
+    default_root: String,
+    using_custom_folder: bool,
+    /// Video yang masih di folder lama (di luar folder aktif).
+    legacy_count: usize,
+    legacy_bytes: u64,
+    notice: String,
+    items: Vec<AffiliateRenderResult>,
+}
+
+#[derive(Clone, Debug)]
+struct ProductionMeta {
+    project_id: i64,
+    product_name: String,
+    description: String,
+    hashtags: Vec<String>,
+    description_source: String,
+}
+
+fn production_settings_path(app_data: &Path) -> PathBuf {
+    app_data.join("production-settings.json")
+}
+
+fn load_production_settings(app_data: &Path) -> ProductionSettings {
+    fs::read(production_settings_path(app_data))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn default_production_root(app_data: &Path) -> PathBuf {
+    app_data.join("affiliate-renders")
+}
+
+/// Folder aktif untuk render baru.
+fn resolved_production_root(app_data: &Path) -> PathBuf {
+    let settings = load_production_settings(app_data);
+    let custom = settings.output_root.trim();
+    if custom.is_empty() {
+        default_production_root(app_data)
+    } else {
+        PathBuf::from(custom)
+    }
+}
+
+/// Semua folder yang dipindai: folder aktif dulu, lalu folder bawaan
+/// (hasil lama tetap kelihatan sebelum dipindah).
+fn production_roots(app_data: &Path) -> Vec<PathBuf> {
+    let active = resolved_production_root(app_data);
+    let default = default_production_root(app_data);
+    if active == default {
+        vec![active]
+    } else {
+        vec![active, default]
+    }
+}
+
+/// "HABOTEST HT123!" -> "habotest-ht123" (aman untuk nama file Windows).
+fn slugify_production_name(value: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = true;
+    for ch in value.chars() {
+        let folded = match ch {
+            'à'..='å' | 'À'..='Å' => 'a',
+            'è'..='ë' | 'È'..='Ë' => 'e',
+            'ì'..='ï' | 'Ì'..='Ï' => 'i',
+            'ò'..='ö' | 'Ò'..='Ö' => 'o',
+            'ù'..='ü' | 'Ù'..='Ü' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            'ç' | 'Ç' => 'c',
+            other => other,
+        };
+        if folded.is_ascii_alphanumeric() {
+            slug.push(folded.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+        if slug.chars().count() >= 60 {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('-').to_string();
+    if slug.is_empty() {
+        "produk".to_string()
+    } else {
+        slug
+    }
+}
+
+/// produk-platform-durasi-tanggal-jam.mp4
+/// contoh: habotest-ht123-facebook-reels-27dtk-20261221-1802.mp4
+fn production_file_name(
+    product_name: &str,
+    profile_id: &str,
+    duration_seconds: f64,
+    created_at_ms: u64,
+) -> String {
+    let platform = match profile_id {
+        "shopee-video" | "shopee" => "shopee".to_string(),
+        "" => "video".to_string(),
+        other => slugify_production_name(other),
+    };
+    let seconds = duration_seconds.round().max(1.0) as u64;
+    let stamp = chrono::DateTime::from_timestamp_millis(created_at_ms as i64)
+        .map(|utc| {
+            utc.with_timezone(&chrono::Local)
+                .format("%Y%m%d-%H%M")
+                .to_string()
+        })
+        .unwrap_or_else(|| "00000000-0000".to_string());
+    format!(
+        "{}-{platform}-{seconds}dtk-{stamp}.mp4",
+        slugify_production_name(product_name)
+    )
+}
+
+/// Deskripsi + hashtag posting dari brief & script yang sudah dibuat
+/// di awal proses (script biasanya hasil generate AI). CTA mengikuti
+/// platform, jadi versi Shopee dan sosmed beda sendiri.
+fn build_posting_copy(
+    workflow: &AffiliateWorkflow,
+    profile: &AffiliateRenderProfile,
+) -> (String, Vec<String>, String) {
+    let product = &workflow.product;
+    let mut parts: Vec<String> = Vec::new();
+    let mut source = "brief".to_string();
+    if let Some(script) = workflow.script.as_ref() {
+        source = "brief-script-ai".to_string();
+        for text in [
+            script.hook.trim(),
+            script.product_introduction.trim(),
+            script.main_benefits.trim(),
+        ] {
+            if !text.is_empty() && !parts.iter().any(|part| part == text) {
+                parts.push(text.to_string());
+            }
+        }
+    }
+    if parts.is_empty() && !product.description.trim().is_empty() {
+        parts.push(product.description.trim().to_string());
+    }
+    if parts.is_empty() && !product.features.trim().is_empty() {
+        parts.push(product.features.trim().replace('\n', ", "));
+    }
+    if parts.is_empty() {
+        parts.push(product.product_name.trim().to_string());
+    }
+    let cta = if profile.cta_text.trim().is_empty() {
+        product.call_to_action.trim().to_string()
+    } else {
+        profile.cta_text.trim().to_string()
+    };
+    if !cta.is_empty() && !parts.iter().any(|part| part.contains(&cta)) {
+        parts.push(cta);
+    }
+    let description = parts.join(" ");
+
+    let mut hashtags: Vec<String> = Vec::new();
+    let mut push_tag = |raw: &str, tags: &mut Vec<String>| {
+        let slug = slugify_production_name(raw).replace('-', "");
+        if slug.chars().count() >= 3 {
+            let tag = format!("#{slug}");
+            if !tags.contains(&tag) && tags.len() < 8 {
+                tags.push(tag);
+            }
+        }
+    };
+    push_tag(&product.product_name, &mut hashtags);
+    push_tag(&product.category, &mut hashtags);
+    for word in product.product_name.split_whitespace() {
+        if word.chars().count() >= 4 {
+            push_tag(word, &mut hashtags);
+        }
+    }
+    for generic in ["rekomendasiproduk", "racunshopee", "fyp"] {
+        if profile.id.starts_with("shopee") || generic != "racunshopee" {
+            push_tag(generic, &mut hashtags);
+        }
+    }
+    (description, hashtags, source)
+}
+
+fn read_render_manifest(directory: &Path) -> Option<AffiliateRenderResult> {
+    let bytes = fs::read(directory.join("render-result.json")).ok()?;
+    let mut result: AffiliateRenderResult = serde_json::from_slice(&bytes).ok()?;
+    let output = PathBuf::from(&result.output_path);
+    // Manifest harus menunjuk MP4 di folder render itu sendiri.
+    if output.parent() != Some(directory)
+        || output.extension().and_then(|ext| ext.to_str()) != Some("mp4")
+        || !output.is_file()
+    {
+        return None;
+    }
+    result.output_directory = directory.to_string_lossy().into_owned();
+    if result.file_name.is_empty() {
+        result.file_name = output
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+    }
+    if result.size_bytes == 0 {
+        result.size_bytes = fs::metadata(&output).map(|meta| meta.len()).unwrap_or(0);
+    }
+    if result.thumbnail_path.is_empty() {
+        let thumb = directory.join("thumbnail.jpg");
+        if thumb.is_file() {
+            result.thumbnail_path = thumb.to_string_lossy().into_owned();
+        }
+    }
+    Some(result)
+}
+
+/// Pindai root/<id-proyek>/render-*/render-result.json di semua root.
+fn scan_production_items(
+    roots: &[PathBuf],
+    project_names: &std::collections::HashMap<i64, String>,
+) -> Vec<AffiliateRenderResult> {
+    let mut items = Vec::new();
+    let mut seen = HashSet::new();
+    for root in roots {
+        let Ok(project_entries) = fs::read_dir(root) else {
+            continue;
+        };
+        for project_entry in project_entries.flatten() {
+            let project_dir = project_entry.path();
+            if !project_dir.is_dir() {
+                continue;
+            }
+            let folder_project_id: i64 = project_dir
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.parse().ok())
+                .unwrap_or(0);
+            let Ok(render_entries) = fs::read_dir(&project_dir) else {
+                continue;
+            };
+            for render_entry in render_entries.flatten() {
+                let directory = render_entry.path();
+                if !directory.is_dir() || !seen.insert(directory.clone()) {
+                    continue;
+                }
+                let Some(mut item) = read_render_manifest(&directory) else {
+                    continue;
+                };
+                if item.project_id <= 0 {
+                    item.project_id = folder_project_id;
+                }
+                if item.product_name.is_empty() {
+                    if let Some(name) = project_names.get(&item.project_id) {
+                        item.product_name = name.clone();
+                    }
+                }
+                item.variants = Vec::new();
+                items.push(item);
+            }
+        }
+    }
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    items
+}
+
+fn production_library(
+    app_data: &Path,
+    project_names: &std::collections::HashMap<i64, String>,
+    notice: String,
+) -> ProductionLibrary {
+    let roots = production_roots(app_data);
+    let active = roots[0].clone();
+    let items = scan_production_items(&roots, project_names);
+    let legacy: Vec<&AffiliateRenderResult> = items
+        .iter()
+        .filter(|item| !Path::new(&item.output_directory).starts_with(&active))
+        .collect();
+    ProductionLibrary {
+        using_custom_folder: active != default_production_root(app_data),
+        output_root: active.to_string_lossy().into_owned(),
+        default_root: default_production_root(app_data)
+            .to_string_lossy()
+            .into_owned(),
+        legacy_count: legacy.len(),
+        legacy_bytes: legacy.iter().map(|item| item.size_bytes).sum(),
+        notice,
+        items,
+    }
+}
+
+/// Folder render yang sah: tepat root/<proyek>/<render> di salah satu
+/// root yang dikenal, dengan manifest valid. Menolak path sembarangan.
+fn validate_production_directory(
+    app_data: &Path,
+    directory: &Path,
+) -> Result<AffiliateRenderResult, String> {
+    let known = production_roots(app_data).iter().any(|root| {
+        directory
+            .strip_prefix(root)
+            .map(|relative| relative.components().count() == 2)
+            .unwrap_or(false)
+    });
+    if !known {
+        return Err("Folder hasil produksi tidak dikenal, muat ulang daftar.".to_string());
+    }
+    read_render_manifest(directory)
+        .ok_or_else(|| "Video hasil produksi tidak ditemukan di folder itu.".to_string())
+}
+
+fn write_render_manifest(directory: &Path, result: &AffiliateRenderResult) -> Result<(), String> {
+    let manifest = serde_json::to_vec_pretty(result)
+        .map_err(|error| format!("Gagal menyimpan data hasil produksi: {error}"))?;
+    fs::write(directory.join("render-result.json"), manifest)
+        .map_err(|error| format!("Gagal menyimpan data hasil produksi: {error}"))
+}
+
+/// Bersihkan sisa render saja: assets/, index.html, render.json,
+/// video-rendered.mp4. MP4, manifest, dan thumbnail tetap aman.
+/// Mengembalikan (jumlah item terhapus, byte terbebas).
+fn cleanup_render_leftovers(directory: &Path) -> Result<(usize, u64), String> {
+    fn dir_size(path: &Path) -> u64 {
+        if path.is_file() {
+            return fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+        }
+        fs::read_dir(path)
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|entry| dir_size(&entry.path()))
+                    .sum()
+            })
+            .unwrap_or(0)
+    }
+    let mut removed = 0usize;
+    let mut freed = 0u64;
+    for name in ["assets", "index.html", "render.json", "video-rendered.mp4"] {
+        let target = directory.join(name);
+        if !target.exists() {
+            continue;
+        }
+        let size = dir_size(&target);
+        let result = if target.is_dir() {
+            fs::remove_dir_all(&target)
+        } else {
+            fs::remove_file(&target)
+        };
+        result.map_err(|error| format!("Gagal membersihkan {name}: {error}"))?;
+        removed += 1;
+        freed += size;
+    }
+    Ok((removed, freed))
+}
+
+/// Pindah satu folder render, lintas drive pun bisa (salin lalu hapus).
+fn move_render_directory(source: &Path, destination: &Path) -> Result<(), String> {
+    if destination.exists() {
+        return Err("tujuan sudah ada".to_string());
+    }
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("Gagal menyiapkan folder tujuan: {error}"))?;
+    }
+    if fs::rename(source, destination).is_ok() {
+        return Ok(());
+    }
+    fn copy_tree(source: &Path, destination: &Path) -> Result<(), String> {
+        fs::create_dir_all(destination)
+            .map_err(|error| format!("Gagal menyalin folder: {error}"))?;
+        for entry in fs::read_dir(source)
+            .map_err(|error| format!("Gagal membaca folder lama: {error}"))?
+            .flatten()
+        {
+            let target = destination.join(entry.file_name());
+            if entry.path().is_dir() {
+                copy_tree(&entry.path(), &target)?;
+            } else {
+                fs::copy(entry.path(), &target)
+                    .map_err(|error| format!("Gagal menyalin file: {error}"))?;
+            }
+        }
+        Ok(())
+    }
+    copy_tree(source, destination)?;
+    fs::remove_dir_all(source)
+        .map_err(|error| format!("Sudah tersalin, tetapi folder lama gagal dihapus: {error}"))
+}
+
+/// Ambil satu frame jadi thumbnail.jpg. Gagal = diam saja, video tetap jadi.
+fn extract_production_thumbnail(
+    video_path: &Path,
+    directory: &Path,
+    path: Option<&std::ffi::OsStr>,
+) -> String {
+    let thumbnail = directory.join("thumbnail.jpg");
+    let mut command = Command::new("ffmpeg");
+    command
+        .args(["-hide_banner", "-loglevel", "error", "-y", "-ss", "1", "-i"])
+        .arg(video_path)
+        .args(["-frames:v", "1", "-vf", "scale=270:-2", "-q:v", "4"])
+        .arg(&thumbnail);
+    if let Some(path) = path {
+        command.env("PATH", path);
+    }
+    match command.output() {
+        Ok(output) if output.status.success() && thumbnail.is_file() => {
+            thumbnail.to_string_lossy().into_owned()
+        }
+        _ => String::new(),
+    }
+}
+
 fn latest_render_for_project(
     app_data: &Path,
     project_id: i64,
 ) -> Result<Option<AffiliateRenderResult>, String> {
-    let project_directory = app_data
-        .join("affiliate-renders")
-        .join(project_id.to_string());
-    if !project_directory.exists() {
-        return Ok(None);
-    }
-    let entries = fs::read_dir(&project_directory)
-        .map_err(|error| format!("Could not read the project's render folder: {error}"))?;
-    let mut latest = None;
-    for entry in entries {
-        let entry = entry.map_err(|error| format!("Could not read a render entry: {error}"))?;
-        if !entry
-            .file_type()
-            .map_err(|error| format!("Could not inspect a render entry: {error}"))?
-            .is_dir()
-        {
-            continue;
-        }
-        let directory = entry.path();
-        let manifest_path = directory.join("render-result.json");
-        if !manifest_path.is_file() {
-            continue;
-        }
-        let contents = fs::read(&manifest_path)
-            .map_err(|error| format!("Could not read saved render details: {error}"))?;
-        let result: AffiliateRenderResult = serde_json::from_slice(&contents)
-            .map_err(|error| format!("Saved render details are invalid: {error}"))?;
-        if Path::new(&result.output_directory) != directory
-            || Path::new(&result.output_path) != directory.join("video.mp4")
-            || !Path::new(&result.output_path).is_file()
-        {
-            continue;
-        }
-        if latest
-            .as_ref()
-            .is_none_or(|current: &AffiliateRenderResult| current.created_at < result.created_at)
-        {
-            latest = Some(result);
-        }
-    }
-    Ok(latest)
+    let roots = production_roots(app_data);
+    let items = scan_production_items(&roots, &std::collections::HashMap::new());
+    Ok(items
+        .into_iter()
+        .find(|item| item.project_id == project_id))
 }
 
 fn production_specifications_in(
@@ -3570,6 +3996,12 @@ fn delete_project(
     id: i64,
 ) -> Result<DeletedProject, String> {
     let asset_root = app.path().app_data_dir().ok();
+    if let Some(root) = asset_root.as_deref() {
+        let custom_project = resolved_production_root(root).join(id.to_string());
+        if custom_project != root.join("affiliate-renders").join(id.to_string()) {
+            let _ = fs::remove_dir_all(custom_project);
+        }
+    }
     let connection = store
         .0
         .lock()
@@ -4112,6 +4544,7 @@ async fn render_affiliate_video(
         (workflow, audio_paths)
     };
     let active_render = renders.claim()?;
+    let output_root = resolved_production_root(&app_data);
     let require_audio = workflow.audio.voice_over.is_some() || workflow.audio.music.is_some();
     let render_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -4136,6 +4569,7 @@ async fn render_affiliate_video(
         for profile in &profiles {
             let (render_directory, total_frames, audio) = prepare_render_job(
                 &app_data,
+                &output_root,
                 project_id,
                 &workflow,
                 &audio_sources,
@@ -4149,6 +4583,15 @@ async fn render_affiliate_video(
                 total_frames,
                 format!("Assets are ready. Rendering {}…", profile.label),
             );
+            let (description, hashtags, description_source) =
+                build_posting_copy(&workflow, profile);
+            let meta = ProductionMeta {
+                project_id,
+                product_name: workflow.product.product_name.clone(),
+                description,
+                hashtags,
+                description_source,
+            };
             let render_result = run_renderer(
                 &render_app,
                 project_id,
@@ -4158,6 +4601,7 @@ async fn render_affiliate_video(
                 &audio,
                 path.as_deref(),
                 profile,
+                &meta,
             );
             match render_result {
                 Ok(render) => variants.push(render),
@@ -4559,6 +5003,284 @@ fn open_affiliate_render_folder(
     }
 }
 
+fn project_names_in(
+    connection: &Connection,
+) -> Result<std::collections::HashMap<i64, String>, String> {
+    let mut statement = connection
+        .prepare("SELECT id, name FROM projects")
+        .map_err(|error| format!("Gagal membaca daftar proyek: {error}"))?;
+    let rows = statement
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
+        .map_err(|error| format!("Gagal membaca daftar proyek: {error}"))?;
+    let mut names = std::collections::HashMap::new();
+    for row in rows {
+        let (id, name) = row.map_err(|error| format!("Gagal membaca proyek: {error}"))?;
+        names.insert(id, name);
+    }
+    Ok(names)
+}
+
+fn production_app_data(app: &AppHandle) -> Result<PathBuf, String> {
+    app.path()
+        .app_data_dir()
+        .map_err(|error| format!("Folder data aplikasi tidak ditemukan: {error}"))
+}
+
+#[tauri::command]
+fn get_production_library(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+) -> Result<ProductionLibrary, String> {
+    let app_data = production_app_data(&app)?;
+    let connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Penyimpanan proyek tidak tersedia: {error}"))?;
+    let names = project_names_in(&connection)?;
+    Ok(production_library(&app_data, &names, String::new()))
+}
+
+/// Atur folder hasil produksi. folder kosong = kembali ke bawaan.
+/// move_existing memindah hasil lama ke folder baru (tidak menimpa).
+#[tauri::command]
+fn set_production_output_folder(
+    app: AppHandle,
+    store: State<'_, ProjectStore>,
+    folder: String,
+    move_existing: bool,
+) -> Result<ProductionLibrary, String> {
+    let app_data = production_app_data(&app)?;
+    let folder = folder.trim().to_string();
+    let new_root = if folder.is_empty() {
+        default_production_root(&app_data)
+    } else {
+        let path = PathBuf::from(&folder);
+        if !path.is_absolute() {
+            return Err(
+                "Pilih folder dengan alamat lengkap, contoh F:\\Lemo Hasil Produksi."
+                    .to_string(),
+            );
+        }
+        path
+    };
+    fs::create_dir_all(&new_root).map_err(|error| {
+        format!(
+            "Folder {} tidak bisa dibuat/dipakai: {error}",
+            new_root.display()
+        )
+    })?;
+    // Pastikan benar-benar bisa ditulis sebelum disimpan.
+    let probe = new_root.join(".lemo-write-test");
+    fs::write(&probe, b"ok").map_err(|error| {
+        format!(
+            "Folder {} tidak bisa ditulis: {error}",
+            new_root.display()
+        )
+    })?;
+    let _ = fs::remove_file(&probe);
+
+    let old_roots = production_roots(&app_data);
+    let settings = ProductionSettings {
+        output_root: if folder.is_empty() {
+            String::new()
+        } else {
+            folder.clone()
+        },
+    };
+    fs::create_dir_all(&app_data)
+        .map_err(|error| format!("Folder data aplikasi tidak bisa dibuat: {error}"))?;
+    let bytes = serde_json::to_vec_pretty(&settings)
+        .map_err(|error| format!("Gagal menyimpan pengaturan folder: {error}"))?;
+    fs::write(production_settings_path(&app_data), bytes)
+        .map_err(|error| format!("Gagal menyimpan pengaturan folder: {error}"))?;
+
+    let mut notice = String::new();
+    if move_existing {
+        let mut moved = 0usize;
+        let mut skipped = 0usize;
+        for root in old_roots.iter().filter(|root| *root != &new_root) {
+            let Ok(project_entries) = fs::read_dir(root) else {
+                continue;
+            };
+            for project_entry in project_entries.flatten() {
+                let project_dir = project_entry.path();
+                if !project_dir.is_dir() {
+                    continue;
+                }
+                let Some(project_folder) = project_dir.file_name().map(|n| n.to_owned())
+                else {
+                    continue;
+                };
+                let Ok(render_entries) = fs::read_dir(&project_dir) else {
+                    continue;
+                };
+                for render_entry in render_entries.flatten() {
+                    let source = render_entry.path();
+                    if !source.is_dir() || read_render_manifest(&source).is_none() {
+                        continue;
+                    }
+                    let destination = new_root
+                        .join(&project_folder)
+                        .join(render_entry.file_name());
+                    match move_render_directory(&source, &destination) {
+                        Ok(()) => {
+                            moved += 1;
+                            if let Some(mut item) = read_render_manifest(&destination) {
+                                item.output_directory =
+                                    destination.to_string_lossy().into_owned();
+                                item.output_path = destination
+                                    .join(&item.file_name)
+                                    .to_string_lossy()
+                                    .into_owned();
+                                if !item.thumbnail_path.is_empty() {
+                                    item.thumbnail_path = destination
+                                        .join("thumbnail.jpg")
+                                        .to_string_lossy()
+                                        .into_owned();
+                                }
+                                let _ = write_render_manifest(&destination, &item);
+                            }
+                        }
+                        Err(_) => skipped += 1,
+                    }
+                }
+            }
+        }
+        notice = format!("{moved} video dipindah ke folder baru");
+        if skipped > 0 {
+            notice.push_str(&format!(
+                ", {skipped} dilewati karena tujuan sudah ada atau gagal dipindah"
+            ));
+        }
+        notice.push('.');
+    }
+
+    let connection = store
+        .0
+        .lock()
+        .map_err(|error| format!("Penyimpanan proyek tidak tersedia: {error}"))?;
+    let names = project_names_in(&connection)?;
+    Ok(production_library(&app_data, &names, notice))
+}
+
+#[tauri::command]
+fn update_production_item(
+    app: AppHandle,
+    output_directory: String,
+    description: String,
+    hashtags: Vec<String>,
+    posted: bool,
+) -> Result<AffiliateRenderResult, String> {
+    let app_data = production_app_data(&app)?;
+    let directory = PathBuf::from(&output_directory);
+    let mut item = validate_production_directory(&app_data, &directory)?;
+    if description.chars().count() > 4000 {
+        return Err("Deskripsi maksimal 4.000 karakter.".to_string());
+    }
+    item.description = description.trim().to_string();
+    item.hashtags = hashtags
+        .into_iter()
+        .map(|tag| {
+            let tag = tag.trim().trim_start_matches('#');
+            format!("#{}", slugify_production_name(tag).replace('-', ""))
+        })
+        .filter(|tag| tag.chars().count() > 1)
+        .take(20)
+        .collect();
+    item.posted = posted;
+    item.description_source = "edit-sendiri".to_string();
+    write_render_manifest(&directory, &item)?;
+    Ok(item)
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProductionCleanupResult {
+    removed_items: usize,
+    freed_bytes: u64,
+    item: AffiliateRenderResult,
+}
+
+/// Bersihkan sisa render; video + deskripsi tetap aman.
+#[tauri::command]
+fn cleanup_production_render(
+    app: AppHandle,
+    output_directory: String,
+) -> Result<ProductionCleanupResult, String> {
+    let app_data = production_app_data(&app)?;
+    let directory = PathBuf::from(&output_directory);
+    let item = validate_production_directory(&app_data, &directory)?;
+    let (removed_items, freed_bytes) = cleanup_render_leftovers(&directory)?;
+    Ok(ProductionCleanupResult {
+        removed_items,
+        freed_bytes,
+        item,
+    })
+}
+
+/// Hapus video beserta folder rendernya. Wajib konfirmasi nama file persis.
+#[tauri::command]
+fn delete_production_video(
+    app: AppHandle,
+    output_directory: String,
+    confirm_file_name: String,
+) -> Result<(), String> {
+    let app_data = production_app_data(&app)?;
+    let directory = PathBuf::from(&output_directory);
+    let item = validate_production_directory(&app_data, &directory)?;
+    if confirm_file_name.trim() != item.file_name {
+        return Err(format!(
+            "Konfirmasi tidak cocok. Ketik nama file persis: {}",
+            item.file_name
+        ));
+    }
+    fs::remove_dir_all(&directory)
+        .map_err(|error| format!("Gagal menghapus video: {error}"))
+}
+
+#[tauri::command]
+fn open_production_folder(
+    app: AppHandle,
+    output_directory: Option<String>,
+) -> Result<(), String> {
+    let app_data = production_app_data(&app)?;
+    let directory = match output_directory {
+        Some(value) if !value.trim().is_empty() => {
+            let directory = PathBuf::from(value.trim());
+            validate_production_directory(&app_data, &directory)?;
+            directory
+        }
+        _ => {
+            let root = resolved_production_root(&app_data);
+            fs::create_dir_all(&root)
+                .map_err(|error| format!("Folder hasil produksi tidak bisa dibuat: {error}"))?;
+            root
+        }
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = Command::new("explorer.exe");
+        command.arg(&directory);
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = Command::new("open");
+        command.arg(&directory);
+        command
+    };
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    let mut command = {
+        let mut command = Command::new("xdg-open");
+        command.arg(&directory);
+        command
+    };
+    command
+        .spawn()
+        .map_err(|error| format!("Gagal membuka folder: {error}"))?;
+    Ok(())
+}
+
 fn resolve_generation_reference_image(
     connection: &Connection,
     storage_root: &Path,
@@ -4854,6 +5576,12 @@ pub fn run() {
             render_affiliate_video,
             get_latest_affiliate_render,
             open_affiliate_render_folder,
+            get_production_library,
+            set_production_output_folder,
+            update_production_item,
+            cleanup_production_render,
+            delete_production_video,
+            open_production_folder,
             get_motion_graphics_demo_scene,
             render_motion_graphics_video,
             render_production_specification_video,
@@ -5963,6 +6691,7 @@ mod tests {
 
         let (render_directory, total_frames, audio) = prepare_render_job(
             &directory,
+            &directory.join("affiliate-renders"),
             project_id,
             &workflow,
             &std::collections::HashMap::new(),
@@ -6274,5 +7003,45 @@ mod tests {
         let mut empty_label = valid;
         empty_label.label = "   ".to_string();
         assert!(validated_custom_motion_mode(&empty_label).is_none());
+    }
+
+    #[test]
+    fn production_file_name_uses_product_platform_duration_stamp() {
+        // 2026-12-21 18:02 WIB = 11:02 UTC; stamp follows local time,
+        // so only shape + slug + duration are asserted here.
+        let name = super::production_file_name(
+            "HABOTEST Multimeter HT123!",
+            "facebook-reels",
+            27.4,
+            1_797_888_120_000,
+        );
+        assert!(name.starts_with("habotest-multimeter-ht123-facebook-reels-27dtk-"), "{name}");
+        assert!(name.ends_with(".mp4"));
+        let shopee = super::production_file_name("Tisu Sepatu", "shopee-video", 20.0, 0);
+        assert!(shopee.starts_with("tisu-sepatu-shopee-20dtk-"), "{shopee}");
+        assert_eq!(super::slugify_production_name("  !!!  "), "produk");
+    }
+
+    #[test]
+    fn cleanup_leftovers_keeps_video_and_manifest() {
+        let directory = std::env::temp_dir().join(format!(
+            "lemo-cleanup-test-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(directory.join("assets")).expect("assets");
+        fs::write(directory.join("assets/photo-1.jpg"), b"photo").expect("photo");
+        fs::write(directory.join("index.html"), b"<html>").expect("index");
+        fs::write(directory.join("render.json"), b"{}").expect("render json");
+        fs::write(directory.join("video.mp4"), b"mp4").expect("video");
+        fs::write(directory.join("render-result.json"), b"{}").expect("manifest");
+        let (removed, freed) =
+            super::cleanup_render_leftovers(&directory).expect("cleanup");
+        assert_eq!(removed, 3);
+        assert!(freed > 0);
+        assert!(directory.join("video.mp4").is_file());
+        assert!(directory.join("render-result.json").is_file());
+        assert!(!directory.join("assets").exists());
+        let _ = fs::remove_dir_all(&directory);
     }
 }

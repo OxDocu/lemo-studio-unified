@@ -20,6 +20,15 @@ export interface AffiliateRenderResult {
   durationSeconds: number
   hasAudio: boolean
   createdAt: number
+  projectId?: number
+  productName?: string
+  fileName?: string
+  description?: string
+  hashtags?: string[]
+  descriptionSource?: string
+  posted?: boolean
+  sizeBytes?: number
+  thumbnailPath?: string
 }
 
 export interface AffiliateRenderProgress {

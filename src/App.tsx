@@ -20,6 +20,7 @@ import { VideoModesPage } from './pages/VideoModesPage'
 import { DownloaderPage } from './pages/DownloaderPage'
 import { ConverterPage } from './pages/ConverterPage'
 import { ProductAnimationPage } from './pages/ProductAnimationPage'
+import { ProductionLibraryPage } from './pages/ProductionLibraryPage'
 import './App.css'
 
 function App() {
@@ -60,6 +61,7 @@ function App() {
             <Route path="unduh-file" element={<DownloaderPage />} />
             <Route path="konverter" element={<ConverterPage />} />
             <Route path="animasi-produk" element={<ProductAnimationPage />} />
+            <Route path="hasil-produksi" element={<ProductionLibraryPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />

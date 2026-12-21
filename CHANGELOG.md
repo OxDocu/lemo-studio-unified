@@ -6,6 +6,17 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Hasil Produksi (visualisasi 70 disetujui user, tanpa akun/antrean):
+  pengaturan folder hasil produksi (mis. F:\Lemo Hasil Produksi) dengan
+  pindah hasil lama tanpa menimpa, nama file otomatis
+  produk-platform-durasi-tanggal-jam.mp4, halaman Hasil Produksi grup
+  per proyek dengan waktu dibuat, thumbnail frame, status
+  sudah/belum diposting, deskripsi + hashtag dari brief & script AI
+  awal tersimpan per video/platform (salin deskripsi/hashtag/semua,
+  edit simpan), Bersihkan sisa render yang aman vs Hapus video dengan
+  konfirmasi nama file persis. Render lama tetap terbaca.
+
+### Ditambah
 - Multi API key Gemini + Groq cadangan teks (visualisasi 65 disetujui
   user): daftar key tambah/hapus/tes, status aktif/siaga/habis
   kuota/bermasalah, rotasi otomatis dengan cooldown, migrasi key lama

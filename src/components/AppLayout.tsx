@@ -52,6 +52,7 @@ const navigation: {
       { label: 'Mode Video Saya', to: '/pra-produksi/mode-video', icon: Palette },
       { label: 'Unduh File', to: '/unduh-file', icon: Download },
       { label: 'Konverter', to: '/konverter', icon: RefreshCcw },
+      { label: 'Hasil Produksi', to: '/hasil-produksi', icon: Clapperboard },
       { label: 'My projects', to: '/projects', icon: FolderOpen },
     ],
   },
@@ -75,6 +76,7 @@ const simpleGroups: {
       { label: 'Potong Jadi Shorts', to: '/clipper', icon: Scissors },
       { label: 'Caption', to: '/captions', icon: Captions },
       { label: 'Audio', to: '/audio', icon: AudioLines },
+      { label: 'Hasil Produksi', to: '/hasil-produksi', icon: Clapperboard },
       { label: 'Proyek Saya', to: '/projects', icon: FolderOpen },
     ],
   },
@@ -108,6 +110,7 @@ const pageNames: Record<string, string> = {
   '/unduh-file': 'Unduh File',
   '/konverter': 'Konverter',
   '/animasi-produk': 'Animasi Produk',
+  '/hasil-produksi': 'Hasil Produksi',
   '/settings': 'Settings & AI providers',
 }
 

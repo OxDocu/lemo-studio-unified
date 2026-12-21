@@ -22,6 +22,7 @@ tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
 base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Merged from the caption-maker repository; see CAPTIONS-MERGE-NOTES.md.
 caption-core = { path = "../crates/caption-core", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
