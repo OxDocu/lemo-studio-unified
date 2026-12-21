@@ -21,6 +21,10 @@ kembangkan Sosmed/Instagram bertahap.
     foto mulai 12,5%, CTA "Klik link di bio!".
   - YouTube Shorts: zona bawah 18%, teks di atas 82%,
     CTA "Cek link di deskripsi!".
+  - Facebook Reels (visualisasi 59, revisi 60 disetujui user): zona
+    bawah diperluas 32% untuk caption + nama halaman, rel kanan reaksi
+    14%, teks/CTA selesai di atas garis 68%, CTA "Klik link-nya ya!"
+    (link/kirim pesan). Grid platform jadi 4 kolom.
 - Pilihan **Keduanya** me-render dua job berurutan dari proyek yang sama
   (Shopee dulu, lalu platform Sosmed terpilih), hasil menyimpan daftar
   `variants` berisi path tiap versi; pratinjau hasil menampilkan versi
@@ -81,6 +85,16 @@ kembangkan Sosmed/Instagram bertahap.
 - Screenshot UI final custom `58-custom-shopee-final.png` dari build
   asli (mock Tauri): editor terbuka, draft custom tampil di slider +
   pratinjau, tanpa overflow horizontal.
+- Facebook Reels: unit frontend segmen tetap 7/7 (profil FB
+  bawah 32/rel 14/garis 68/CTA, Keduanya Shopee->Facebook Reels,
+  instruksi prompt link/kirim pesan tanpa keranjang); harness Chromium
+  + FFmpeg memakai `render-demo.html` asli profil Facebook Reels,
+  72 frame -> MP4 H.264 1080x1920 24fps 3,0 detik + AAC (ffprobe),
+  frame hook/endcard dilihat sendiri: teks, CTA "Klik link-nya ya!",
+  dan progress selesai di atas garis 68%, zona bawah 32% kosong.
+  Screenshot UI final `61-facebook-final.png` dari build asli (mock
+  Tauri): Keduanya + Facebook Reels terpilih, 4 platform sebaris,
+  tanpa overflow horizontal.
 - Screenshot UI final `56-segmen-final.png` dari build asli (mock Tauri):
   3 kartu segmen, 3 platform Sosmed, 3 dimensi berikutnya nonaktif,
   label terkunci tampil, tanpa overflow horizontal.

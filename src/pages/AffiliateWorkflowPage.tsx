@@ -1447,7 +1447,7 @@ export function AffiliateWorkflowPage() {
             <div className="affiliate-segment-grid" role="radiogroup" aria-label="Segmen posting">
               {([
                 { id: 'shopee', title: 'Shopee Video', note: shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil Shopee saya · 9:16 · setting custom tersimpan' : 'Profil bawaan terkunci · 9:16 · zona bawah 35% · CTA keranjang kiri bawah' },
-                { id: 'sosmed', title: 'Sosial Media', note: 'TikTok / Instagram Reels / YouTube Shorts · 9:16' },
+                { id: 'sosmed', title: 'Sosial Media', note: 'TikTok / Instagram Reels / Facebook Reels / YouTube Shorts · 9:16' },
                 { id: 'keduanya', title: 'Keduanya', note: 'Satu proyek, render versi Shopee + versi Sosmed' },
               ] as { id: AffiliateSegmentSelection; title: string; note: string }[]).map((option) => (
                 <button

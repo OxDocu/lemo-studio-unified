@@ -38,11 +38,13 @@ test('old or invalid projects default to Shopee only', () => {
 test('social stage 1 profiles are 9:16 with platform safe zone and CTA', () => {
   const tiktok = renderProfilesFor('sosmed', 'tiktok')[0]
   const reels = renderProfilesFor('sosmed', 'instagram-reels')[0]
+  const facebook = renderProfilesFor('sosmed', 'facebook-reels')[0]
   const shorts = renderProfilesFor('sosmed', 'youtube-shorts')[0]
   assert.deepEqual([tiktok.safeBottomPercent, tiktok.textBottomPercent, tiktok.ctaText], [22, 78, 'Klik keranjang kuning!'])
   assert.deepEqual([reels.safeBottomPercent, reels.safeTopPercent, reels.textBottomPercent, reels.ctaText], [20, 12, 80, 'Klik link di bio!'])
+  assert.deepEqual([facebook.safeBottomPercent, facebook.safeRightPercent, facebook.textBottomPercent, facebook.ctaYPercent, facebook.ctaText], [32, 14, 68, 62, 'Klik link-nya ya!'])
   assert.deepEqual([shorts.safeBottomPercent, shorts.textBottomPercent, shorts.ctaText], [18, 82, 'Cek link di deskripsi!'])
-  for (const profile of [tiktok, reels, shorts]) {
+  for (const profile of [tiktok, reels, facebook, shorts]) {
     assert.equal(profile.width, 1080)
     assert.equal(profile.height, 1920)
     assert.equal(profile.aspectRatio, '9:16')
@@ -58,6 +60,13 @@ test('keduanya renders Shopee first then the chosen social profile', () => {
   assert.match(segmentCtaInstruction('keduanya', 'instagram-reels'), /dua versi/)
   assert.match(segmentCtaInstruction('sosmed', 'instagram-reels'), /link di bio/)
   assert.doesNotMatch(segmentCtaInstruction('sosmed', 'instagram-reels'), /keranjang kiri bawah/)
+  assert.deepEqual(
+    renderProfilesFor('keduanya', 'facebook-reels').map((p) => p.id),
+    ['shopee-video', 'facebook-reels'],
+  )
+  assert.match(segmentCtaInstruction('sosmed', 'facebook-reels'), /Facebook Reels.*link atau kirim pesan/)
+  assert.doesNotMatch(segmentCtaInstruction('sosmed', 'facebook-reels'), /keranjang kuning/)
+  assert.match(segmentCtaInstruction('keduanya', 'facebook-reels'), /Facebook Reels "Klik link-nya ya!"/)
 })
 
 test('future dimensions are explicitly staged, not silently enabled', () => {

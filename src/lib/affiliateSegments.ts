@@ -1,5 +1,5 @@
 export type AffiliateSegmentSelection = 'shopee' | 'sosmed' | 'keduanya'
-export type SocialPlatform = 'tiktok' | 'instagram-reels' | 'youtube-shorts'
+export type SocialPlatform = 'tiktok' | 'instagram-reels' | 'facebook-reels' | 'youtube-shorts'
 export type AffiliateRenderProfileId = 'shopee-video' | SocialPlatform
 export type ShopeeProfileChoice = 'bawaan' | 'saya'
 
@@ -128,6 +128,30 @@ export const SOCIAL_PROFILES: Readonly<Record<SocialPlatform, Readonly<Affiliate
     locked: false,
     custom: false,
   }),
+  'facebook-reels': Object.freeze({
+    id: 'facebook-reels',
+    segment: 'sosmed',
+    label: 'Facebook Reels',
+    width: 1080,
+    height: 1920,
+    aspectRatio: '9:16',
+    // User revision (visual 60): bottom zone widened 24% -> 32% so text/CTA
+    // finish above the 68% line, clear of caption + page name.
+    safeBottomPercent: 32,
+    safeRightPercent: 14,
+    safeTopPercent: 8,
+    textBottomPercent: 68,
+    centerXPercent: 45,
+    photoCenterXPercent: 45,
+    photoTopPercent: 8.5,
+    photoWidthPercent: 78,
+    ctaText: 'Klik link-nya ya!',
+    ctaYPercent: 62,
+    textBlockYPercent: 58,
+    showArrow: false,
+    locked: false,
+    custom: false,
+  }),
   'youtube-shorts': Object.freeze({
     id: 'youtube-shorts',
     segment: 'sosmed',
@@ -246,6 +270,7 @@ export function shopeeProfileWarning(settings: CustomShopeeProfileSettings): str
 export const socialPlatformOptions: { id: SocialPlatform; label: string; note: string }[] = [
   { id: 'tiktok', label: 'TikTok', note: '9:16 · zona bawah 22% · keranjang kuning' },
   { id: 'instagram-reels', label: 'Instagram Reels', note: '9:16 · zona bawah 20% · link di bio' },
+  { id: 'facebook-reels', label: 'Facebook Reels', note: '9:16 · zona bawah 32% · link / kirim pesan' },
   { id: 'youtube-shorts', label: 'YouTube Shorts', note: '9:16 · zona bawah 18% · link deskripsi' },
 ]
 
@@ -260,7 +285,7 @@ export function normalizeSegmentSelection(value: unknown): AffiliateSegmentSelec
 }
 
 export function normalizeSocialPlatform(value: unknown): SocialPlatform {
-  return value === 'instagram-reels' || value === 'youtube-shorts' ? value : 'tiktok'
+  return value === 'instagram-reels' || value === 'facebook-reels' || value === 'youtube-shorts' ? value : 'tiktok'
 }
 
 export function renderProfilesFor(
@@ -298,6 +323,9 @@ export function segmentCtaInstruction(
   }
   if (profile.id === 'instagram-reels') {
     return 'Ini video afiliasi Instagram Reels: CTA mengarah ke link di bio, contoh "Klik link di bio!". Jangan menyebut keranjang Shopee/TikTok.'
+  }
+  if (profile.id === 'facebook-reels') {
+    return 'Ini video afiliasi Facebook Reels: CTA mengarah ke link atau kirim pesan, contoh "Klik link-nya ya!". Jangan menyebut keranjang Shopee/TikTok atau link di bio Instagram.'
   }
   return 'Ini video afiliasi YouTube Shorts: CTA mengarah ke link di deskripsi/komentar, contoh "Cek link di deskripsi!". Jangan menyebut keranjang Shopee/TikTok.'
 }

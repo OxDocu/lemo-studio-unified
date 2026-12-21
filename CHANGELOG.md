@@ -31,6 +31,12 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   berubah. Model + posisi + animasi muat satu layar.
 
 ### Ditambah
+- Segmen Facebook Reels (visualisasi 59, revisi zona bawah 60 disetujui
+  user): platform Sosmed keempat 9:16 1080x1920, zona bawah diperluas
+  32% (caption + nama halaman), rel kanan reaksi 14%, teks/CTA selesai
+  di atas garis 68%, CTA "Klik link-nya ya!" (link/kirim pesan). Ikut
+  pilihan segmen, tab pratinjau storyboard, prompt CTA Gemini, dan
+  render Keduanya (Shopee + Facebook Reels) sesuai arsitektur segmen.
 - Editor Custom profil Shopee (visualisasi 57 disetujui user): profil
   bawaan tetap terkunci dan tidak tertimpa; tombol Custom profil
   membuka editor Profil Shopee saya (safe zone bawah/rel kanan/tab

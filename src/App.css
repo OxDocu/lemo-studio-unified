@@ -6391,6 +6391,7 @@ a.simple-flow-card:hover {
 .affiliate-segment-heading h3 { margin: 3px 0 0; color: #f3eadc; font-size: 18px; }
 .affiliate-segment-heading > span { color: #c9b99f; font-size: 11px; }
 .affiliate-segment-grid, .affiliate-social-grid, .affiliate-future-dimensions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.affiliate-social-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .affiliate-segment-card, .affiliate-future-dimensions button { display: grid; gap: 6px; min-height: 76px; padding: 13px; border: 1px solid #3b3b3d; border-radius: 9px; background: #171819; color: #e8e2d8; text-align: left; cursor: pointer; font: inherit; }
 .affiliate-segment-card:hover { border-color: #77644d; }
 .affiliate-segment-card.selected { border-color: #e2a15f; background: #2b2118; box-shadow: inset 0 0 0 1px rgba(226,161,95,.35); }

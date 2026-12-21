@@ -250,6 +250,11 @@ fn social_render_profile(platform: &str) -> AffiliateRenderProfile {
                 "instagram-reels", "Instagram Reels", 20.0, 12.0, 80.0, 12.5,
                 "Klik link di bio!", 74.0, false,
             ),
+            "facebook-reels" => (
+                // User revision (visual 60): bottom zone 32%, text/CTA above 68%.
+                "facebook-reels", "Facebook Reels", 32.0, 8.0, 68.0, 8.5,
+                "Klik link-nya ya!", 62.0, false,
+            ),
             "youtube-shorts" => (
                 "youtube-shorts", "YouTube Shorts", 18.0, 8.0, 82.0, 8.5,
                 "Cek link di deskripsi!", 76.0, false,
@@ -962,7 +967,7 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
     if !matches!(workflow.segment_selection.as_str(), "" | "shopee" | "sosmed" | "keduanya")
         || !matches!(
             workflow.social_platform.as_str(),
-            "" | "tiktok" | "instagram-reels" | "youtube-shorts"
+            "" | "tiktok" | "instagram-reels" | "facebook-reels" | "youtube-shorts"
         )
     {
         return Err("Pilih segmen Shopee/Sosmed dan platform sosmed yang didukung.".to_string());
@@ -6129,6 +6134,17 @@ mod tests {
         assert_eq!(both[1].safe_bottom_percent, 20.0);
         assert_eq!(both[1].safe_top_percent, 12.0);
         assert_eq!(both[1].cta_text, "Klik link di bio!");
+
+        workflow.segment_selection = "keduanya".to_string();
+        workflow.social_platform = "facebook-reels".to_string();
+        assert!(validate_workflow(&workflow).is_ok());
+        let both_fb = render_profiles_for_workflow(&workflow);
+        assert_eq!(both_fb.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["shopee-video", "facebook-reels"]);
+        assert_eq!(both_fb[1].safe_bottom_percent, 32.0);
+        assert_eq!(both_fb[1].safe_right_percent, 14.0);
+        assert_eq!(both_fb[1].text_bottom_percent, 68.0);
+        assert_eq!(both_fb[1].cta_y_percent, 62.0);
+        assert_eq!(both_fb[1].cta_text, "Klik link-nya ya!");
 
         workflow.segment_selection = "sosmed".to_string();
         workflow.social_platform = "youtube-shorts".to_string();
