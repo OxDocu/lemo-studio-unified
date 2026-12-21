@@ -12,6 +12,7 @@ import {
   Clock3,
   FileImage,
   ImagePlus,
+  Lock,
   Mic2,
   Music2,
   Plus,
@@ -41,6 +42,15 @@ import {
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
 import { isMotionMode } from '../lib/motionModes'
+import {
+  futureSocialDimensions,
+  normalizeSegmentSelection,
+  normalizeSocialPlatform,
+  renderProfilesFor,
+  socialPlatformOptions,
+  type AffiliateSegmentSelection,
+  type SocialPlatform,
+} from '../lib/affiliateSegments'
 import {
   activeTextSync,
   buildEstimateTextSync,
@@ -259,6 +269,7 @@ export function AffiliateWorkflowPage() {
   const [generationNote, setGenerationNote] = useState<string | null>(null)
   const geminiReady = hasGeminiApiKey()
   const [previewIndex, setPreviewIndex] = useState(0)
+  const [previewProfileId, setPreviewProfileId] = useState<string>('shopee-video')
   const [showSafeZone, setShowSafeZone] = useState(true)
   // Previous scene's photo layer, kept briefly so Next/Previous scene
   // plays the incoming scene's transition (fade/slide/zoom/blur/...)
@@ -1279,6 +1290,11 @@ export function AffiliateWorkflowPage() {
   const currentScene = workflow.scenes[previewIndex]
   const currentPreview = currentScene ? imageUrls(previews, currentScene.imageId) : undefined
   const photoScale = workflow.photoScale ? Math.min(110, Math.max(55, workflow.photoScale)) : 100
+  const segmentSelection = normalizeSegmentSelection(workflow.segmentSelection)
+  const socialPlatform = normalizeSocialPlatform(workflow.socialPlatform)
+  const renderProfiles = renderProfilesFor(segmentSelection, socialPlatform)
+  const previewProfile = renderProfiles.find((profile) => profile.id === previewProfileId) ?? renderProfiles[0]
+  const previewPhotoScale = previewProfile.locked ? 100 : photoScale
   const textSync = activeTextSync(workflow)
   const syncedTimings = syncSceneTimings(workflow)
   const syncedTotal = syncTotalDuration(workflow)
@@ -1403,6 +1419,74 @@ export function AffiliateWorkflowPage() {
             </button>
           </div>
 
+          <section className="affiliate-segment-picker" aria-label="Pilih segmen posting">
+            <div className="affiliate-segment-heading">
+              <div>
+                <span className="eyebrow">MAU POSTING DI MANA?</span>
+                <h3>Pilih segmen video afiliasi</h3>
+              </div>
+              <span>{renderProfiles.length > 1 ? 'Render 2 versi dari proyek yang sama' : `Render ${renderProfiles[0].label}`}</span>
+            </div>
+            <div className="affiliate-segment-grid" role="radiogroup" aria-label="Segmen posting">
+              {([
+                { id: 'shopee', title: 'Shopee Video', note: 'Profil terkunci · 9:16 · zona bawah 35% · CTA keranjang kiri bawah' },
+                { id: 'sosmed', title: 'Sosial Media', note: 'TikTok / Instagram Reels / YouTube Shorts · 9:16' },
+                { id: 'keduanya', title: 'Keduanya', note: 'Satu proyek, render versi Shopee + versi Sosmed' },
+              ] as { id: AffiliateSegmentSelection; title: string; note: string }[]).map((option) => (
+                <button
+                  aria-checked={segmentSelection === option.id}
+                  className={`affiliate-segment-card${segmentSelection === option.id ? ' selected' : ''}`}
+                  key={option.id}
+                  onClick={() => {
+                    setWorkflow((current) => ({ ...current, segmentSelection: option.id }))
+                    setPreviewProfileId(option.id === 'sosmed' ? socialPlatform : 'shopee-video')
+                    setSaveMessage(null)
+                  }}
+                  role="radio"
+                  type="button"
+                >
+                  <strong>{option.title}{option.id !== 'sosmed' && <span className="affiliate-locked-badge"><Lock size={11} /> Shopee terkunci</span>}</strong>
+                  <small>{option.note}</small>
+                </button>
+              ))}
+            </div>
+            <div className="affiliate-profile-summary">
+              <span><Lock size={13} /> <strong>Shopee Video terkunci:</strong> 1080 × 1920 · bawah 35% · rel kanan 14% · tab atas 8% · teks selesai di atas 65% · foto varian C · CTA keranjang kiri bawah. Setting ini tidak bisa kegeser.</span>
+            </div>
+            {segmentSelection !== 'shopee' && (
+              <div className="affiliate-social-picker">
+                <span className="eyebrow">PLATFORM SOSMED · TAHAP 1 (9:16)</span>
+                <div className="affiliate-social-grid" role="radiogroup" aria-label="Platform sosial media">
+                  {socialPlatformOptions.map((option) => (
+                    <button
+                      aria-checked={socialPlatform === option.id}
+                      className={`affiliate-segment-card compact${socialPlatform === option.id ? ' selected' : ''}`}
+                      key={option.id}
+                      onClick={() => {
+                        setWorkflow((current) => ({ ...current, socialPlatform: option.id as SocialPlatform }))
+                        setPreviewProfileId(option.id)
+                        setSaveMessage(null)
+                      }}
+                      role="radio"
+                      type="button"
+                    >
+                      <strong>{option.label}</strong>
+                      <small>{option.note}</small>
+                    </button>
+                  ))}
+                </div>
+                <div className="affiliate-future-dimensions" aria-label="Dimensi tahap berikutnya">
+                  {futureSocialDimensions.map((dimension) => (
+                    <button disabled key={dimension.id} type="button">
+                      <strong>{dimension.label}</strong>
+                      <small>{dimension.size} · tahap berikutnya, belum aktif</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
           <div className="affiliate-form-grid">
             <label className="form-field affiliate-field full-width">
               <span>Product name <span className="required-mark">*</span></span>
@@ -1469,7 +1553,7 @@ export function AffiliateWorkflowPage() {
               <input
                 maxLength={300}
                 onChange={(event) => updateProduct('callToAction', event.target.value)}
-                placeholder="e.g. See the full product details"
+                placeholder={renderProfiles.map((profile) => profile.ctaText).join(" / ")}
                 value={workflow.product.callToAction}
               />
             </label>
@@ -1774,10 +1858,22 @@ export function AffiliateWorkflowPage() {
           {currentScene ? (
             <div className="affiliate-preview-layout">
               <div className="affiliate-phone-wrap">
-                <span className="affiliate-preview-device-label">9:16 STORYBOARD PREVIEW</span>
+                <span className="affiliate-preview-device-label">9:16 · {previewProfile.label.toUpperCase()}{previewProfile.locked ? ' · TERKUNCI' : ''}</span>
+                {renderProfiles.length > 1 && (
+                  <div className="affiliate-preview-profile-tabs" role="tablist" aria-label="Profil pratinjau">
+                    {renderProfiles.map((profile) => (
+                      <button aria-selected={previewProfile.id === profile.id} className={previewProfile.id === profile.id ? 'selected' : ''} key={profile.id} onClick={() => setPreviewProfileId(profile.id)} role="tab" type="button">{profile.label}</button>
+                    ))}
+                  </div>
+                )}
                 <div
                   className={`affiliate-phone-frame fit-${currentScene.imageFit ?? 'contain'}`}
-                  style={{ '--photo-scale': photoScale / 100 } as React.CSSProperties}
+                  style={{
+                    '--photo-scale': previewPhotoScale / 100,
+                    '--photo-top': `${previewProfile.photoTopPercent}%`,
+                    '--photo-center-x': `${previewProfile.photoCenterXPercent}%`,
+                    '--preview-text-bottom': `${100 - previewProfile.textBottomPercent + 2}%`,
+                  } as React.CSSProperties}
                 >
                   {leavingPreview?.src && (
                     <div aria-hidden="true" className={`affiliate-preview-photo-layer leaving transition-${leavingPreview.transition} fit-${leavingPreview.fit}`} key={`leaving-${leavingPreview.sceneId}`}>
@@ -1816,9 +1912,9 @@ export function AffiliateWorkflowPage() {
                     })}</strong>
                   </div>
                   {showSafeZone && (<>
-                    <div className="affiliate-safe-zone affiliate-safe-zone-bottom" aria-hidden="true"><span>Kartu produk Shopee/TikTok 35% — kosongkan</span></div>
-                    <div className="affiliate-safe-zone affiliate-safe-zone-right" aria-hidden="true"><span>Rel tombol kanan 14%</span></div>
-                    <div className="affiliate-safe-zone affiliate-safe-zone-top" aria-hidden="true"><span>Tab atas 8%</span></div>
+                    <div className="affiliate-safe-zone affiliate-safe-zone-bottom" aria-hidden="true" style={{ height: `${previewProfile.safeBottomPercent}%` }}><span>Zona bawah {previewProfile.label} {previewProfile.safeBottomPercent}% — kosongkan</span></div>
+                    <div className="affiliate-safe-zone affiliate-safe-zone-right" aria-hidden="true" style={{ width: `${previewProfile.safeRightPercent}%` }}><span>Rel tombol kanan {previewProfile.safeRightPercent}%</span></div>
+                    <div className="affiliate-safe-zone affiliate-safe-zone-top" aria-hidden="true" style={{ height: `${previewProfile.safeTopPercent}%` }}><span>Zona atas {previewProfile.safeTopPercent}%</span></div>
                   </>)}
                   <span className="affiliate-preview-duration">{currentSyncTiming ? `${currentSyncTiming.duration.toFixed(1)}s` : `${currentScene.duration}s`}</span>
                 </div>
@@ -1842,10 +1938,10 @@ export function AffiliateWorkflowPage() {
                   <button aria-pressed={currentScene.imageFit === 'cover'} className={currentScene.imageFit === 'cover' ? 'selected' : ''} onClick={() => editScene(currentScene.id, { imageFit: 'cover' })} type="button">Penuhi layar (crop)</button>
                 </div>
                 <label className="affiliate-photo-scale">
-                  <span>Ukuran foto: <strong>{photoScale}%</strong></span>
+                  <span>Ukuran foto: <strong>{previewPhotoScale}%</strong>{previewProfile.locked ? " · terkunci Shopee" : ""}</span>
                   <input
                     aria-label="Ukuran foto produk"
-                    disabled={(currentScene.imageFit ?? 'contain') === 'cover'}
+                    disabled={previewProfile.locked || (currentScene.imageFit ?? 'contain') === 'cover'}
                     max={110}
                     min={55}
                     onChange={(event) => {
@@ -1855,11 +1951,11 @@ export function AffiliateWorkflowPage() {
                     }}
                     step={1}
                     type="range"
-                    value={photoScale}
+                    value={previewPhotoScale}
                   />
-                  <small>Kecilkan bila teks kinetik menabrak foto. Tersimpan di proyek, dipakai saat render.</small>
+                  <small>{previewProfile.locked ? "Foto varian C Shopee dikunci 78% lebar frame mulai 8,5% dari atas." : "Kecilkan bila teks kinetik menabrak foto. Tersimpan di proyek, dipakai saat render Sosmed."}</small>
                 </label>
-                <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman (bawah 35%, rel kanan, tab atas)</label>
+                <label className="affiliate-safe-toggle"><input checked={showSafeZone} onChange={(event) => setShowSafeZone(event.target.checked)} type="checkbox" /> Tampilkan panduan zona aman {previewProfile.label} (bawah {previewProfile.safeBottomPercent}%, rel kanan {previewProfile.safeRightPercent}%, atas {previewProfile.safeTopPercent}%)</label>
                 <div className="affiliate-preview-nav">
                   <button
                     className="button button-secondary"
@@ -1920,7 +2016,7 @@ export function AffiliateWorkflowPage() {
           {productionSpecificationError && <StatusNotice message={productionSpecificationError} />}
 
           <div className="affiliate-render-specs">
-            <span><strong>1080 × 1920</strong><small>Portrait · 9:16</small></span>
+            <span><strong>{renderProfiles.map((profile) => profile.label).join(" + ")}</strong><small>1080 × 1920 · Portrait 9:16{renderProfiles.some((profile) => profile.locked) ? " · Shopee terkunci" : ""}</small></span>
             <span><strong>24 FPS</strong><small>H.264 MP4</small></span>
             <span><strong>{syncedTotal ? `${syncedTotal.toFixed(1)} dtk` : formatSeconds(totalSceneDuration)}</strong><small>{syncedTotal ? 'Durasi sinkron suara' : 'Storyboard duration'}</small></span>
             <span><strong>{workflow.scenes.length} scenes</strong><small>Saved order</small></span>
@@ -2169,7 +2265,7 @@ export function AffiliateWorkflowPage() {
               onClick={() => void renderVideo()}
               type="button"
             >
-              {rendering ? <><span className="loading-spinner" /> Rendering…</> : <><Clapperboard size={15} /> Render Video</>}
+              {rendering ? <><span className="loading-spinner" /> Rendering…</> : <><Clapperboard size={15} /> {renderProfiles.length > 1 ? 'Render 2 Versi' : 'Render Video'}</>}
             </button>
             <Link className="button button-secondary" to="/settings">Configure engine</Link>
           </div>
@@ -2199,7 +2295,7 @@ export function AffiliateWorkflowPage() {
           {renderResult && (
             <div className="affiliate-render-result">
               <div className="affiliate-render-result-heading">
-                <div><span className="eyebrow">LATEST RENDER</span><h3>Video preview</h3></div>
+                <div><span className="eyebrow">LATEST RENDER</span><h3>Video preview{renderResult.profileLabel ? ` · ${renderResult.profileLabel}` : ''}</h3></div>
                 <button className="button button-secondary" disabled={openingRenderFolder} onClick={() => void openRenderFolder()} type="button">
                   <FileImage size={14} /> {openingRenderFolder ? 'Opening…' : 'Open Output Folder'}
                 </button>
@@ -2228,6 +2324,13 @@ export function AffiliateWorkflowPage() {
                 <span>{renderResult.width} × {renderResult.height} · {renderResult.fps} FPS · {formatSeconds(renderResult.durationSeconds)}</span>
                 <span>{renderResult.hasAudio ? 'Audio stream included' : 'Video-only MP4 · no voice-over or music source was attached'}</span>
                 <code>{renderResult.outputPath}</code>
+                {(renderResult.variants?.length ?? 0) > 1 && (
+                  <span className="affiliate-render-variants">
+                    {renderResult.variants!.map((variant) => (
+                      <span key={variant.outputPath}><strong>{variant.profileLabel ?? variant.profileId ?? 'Render'}</strong><code>{variant.outputPath}</code></span>
+                    ))}
+                  </span>
+                )}
               </div>
             </div>
           )}

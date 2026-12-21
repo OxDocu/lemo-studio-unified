@@ -31,6 +31,15 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   berubah. Model + posisi + animasi muat satu layar.
 
 ### Ditambah
+- Segmen afiliasi tahap 1 (visualisasi 54/55 disetujui user): pilihan
+  awal proyek Shopee Video / Sosial Media / Keduanya. Profil Shopee
+  terkunci (1080x1920, zona bawah 35%, rel kanan 14%, tab atas 8%, teks
+  di atas 65%, foto varian C, CTA keranjang kiri bawah) dan tidak bisa
+  digeser slider/mode custom. Sosmed 9:16 untuk TikTok, Instagram Reels,
+  YouTube Shorts dengan zona aman + CTA per platform; Keduanya me-render
+  dua versi berurutan dari proyek yang sama. Dimensi Feed 4:5/1:1 dan
+  YouTube 16:9 tampil nonaktif berlabel tahap berikutnya. Prompt AI
+  sadar segmen agar CTA tidak bocor antar platform.
 - 6 model caption baru (total 18 chip mini): Stiker Putih, Kotak Kaca
   transparan, Stabilo Lime, Neon Pink, Bayangan Pop, Outline Komik —
   semua font bundel yang sudah ada. Animasi Kotak hidup di belakang

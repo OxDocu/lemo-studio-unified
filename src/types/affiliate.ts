@@ -1,4 +1,5 @@
 import type { CustomMotionModeDef } from '../lib/customVideoModes'
+import type { AffiliateSegmentSelection, SocialPlatform } from '../lib/affiliateSegments'
 import type { Project } from './project'
 
 export type AffiliateStage = 'product' | 'script' | 'storyboard' | 'preview'
@@ -109,6 +110,10 @@ export interface AffiliateTextSync {
 }
 
 export interface AffiliateWorkflow {
+  /** Posting segment chosen at project start. Missing on old projects = Shopee. */
+  segmentSelection?: AffiliateSegmentSelection
+  /** Social platform used by the Sosmed segment (stage 1: 9:16 only). */
+  socialPlatform?: SocialPlatform
   product: ProductBrief
   photos: ProductPhoto[]
   script: AdScript | null
@@ -157,6 +162,8 @@ export const affiliateStages: { id: AffiliateWorkflowStep; label: string }[] = [
 
 export function emptyAffiliateWorkflow(productName = '', description = ''): AffiliateWorkflow {
   return {
+    segmentSelection: 'shopee',
+    socialPlatform: 'tiktok',
     product: {
       productName,
       category: '',

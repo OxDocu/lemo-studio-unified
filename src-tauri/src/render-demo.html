@@ -24,6 +24,41 @@
       const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
       const easeInOut = (t) => { const x = clamp(t, 0, 1); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
 
+      // Segment profile from Rust. Missing profile = locked Shopee defaults,
+      // so old render.json jobs keep the exact previous composition.
+      function profile() {
+        const raw = data && data.profile && typeof data.profile === 'object' ? data.profile : {};
+        const num = (v, fb, lo, hi) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : fb);
+        const locked = raw.locked === true || raw.id === 'shopee-video' || !raw.id;
+        if (locked) {
+          return {
+            id: 'shopee-video', label: 'Shopee Video', safeBottomPercent: 35,
+            safeRightPercent: 14, safeTopPercent: 8, textBottomPercent: 65,
+            centerXPercent: 45, photoCenterXPercent: 43, photoTopPercent: 8.5,
+            photoWidthPercent: 78, ctaText: 'Cek keranjang kiri bawah!',
+            ctaYPercent: 60, showArrow: true, locked: true,
+          };
+        }
+        return {
+          id: typeof raw.id === 'string' ? raw.id : 'tiktok',
+          label: typeof raw.label === 'string' ? raw.label : 'TikTok',
+          safeBottomPercent: num(raw.safeBottomPercent, 22, 0, 45),
+          safeRightPercent: num(raw.safeRightPercent, 14, 0, 30),
+          safeTopPercent: num(raw.safeTopPercent, 8, 0, 25),
+          textBottomPercent: num(raw.textBottomPercent, 78, 55, 90),
+          centerXPercent: num(raw.centerXPercent, 45, 35, 55),
+          photoCenterXPercent: num(raw.photoCenterXPercent, 45, 35, 55),
+          photoTopPercent: num(raw.photoTopPercent, 8.5, 0, 30),
+          photoWidthPercent: num(raw.photoWidthPercent, 78, 40, 95),
+          ctaText: typeof raw.ctaText === 'string' && raw.ctaText ? raw.ctaText.slice(0, 80) : 'Klik keranjang kuning!',
+          ctaYPercent: num(raw.ctaYPercent, 72, 45, 88),
+          showArrow: raw.showArrow === true,
+          locked: false,
+        };
+      }
+      const textBottomK = () => profile().textBottomPercent / 100;
+      const centerXK = () => profile().centerXPercent / 100;
+
       const ACCENT = '#f0d7b6';
       const INK = '#fffaf2';
 
@@ -87,7 +122,7 @@
       // Project photo size slider (percent, default 100; 0/unset = 100,
       // a project that set its own value keeps it).
       function photoScaleK() {
-        const v = data && typeof data.photoScale === 'number' && data.photoScale > 0 ? data.photoScale : 100;
+        const v = profile().locked ? 100 : data && typeof data.photoScale === 'number' && data.photoScale > 0 ? data.photoScale : 100;
         return Math.min(110, Math.max(55, v)) / 100;
       }
 
@@ -104,13 +139,13 @@
           // from the top, 78% of frame width at slider 100% (square photo
           // ends at 52.4%); slider scales this basis. Kinetic text below
           // auto-shrinks so it still ends above the 65% product-card line.
-          const boxW = width * 0.78 * photoScaleK();
+          const boxW = width * (profile().photoWidthPercent / 100) * photoScaleK();
           const boxH = height * 0.439 * photoScaleK();
           const containFit = Math.min(boxW / image.width, boxH / image.height);
           const w = image.width * containFit;
           const h = image.height * containFit;
-          const x = width * 0.43 - w / 2;
-          const y = height * 0.085; // top-anchored variant C card
+          const x = width * (profile().photoCenterXPercent / 100) - w / 2;
+          const y = height * (profile().photoTopPercent / 100); // variant C / profile top
           const radius = Math.round(width * 0.028);
           context.save();
           context.shadowColor = 'rgba(0,0,0,0.45)';
@@ -194,7 +229,7 @@
         const pillW = Math.min(textWidth + padX * 2, width * 0.76);
         const pillH = fontSize * 2;
         const x = width * 0.06;
-        const y = height * 0.095 - (1 - enter) * height * 0.012; // below top tab zone (8%)
+        const y = height * ((profile().safeTopPercent + 1.5) / 100) - (1 - enter) * height * 0.012;
         context.globalAlpha = enter;
         context.fillStyle = 'rgba(8,10,14,0.62)';
         roundRect(x, y, pillW, pillH, pillH / 2);
@@ -268,7 +303,7 @@
           context.shadowBlur = fontSize * 0.3;
           context.shadowOffsetY = fontSize * 0.05;
           context.fillStyle = INK;
-          drawClassicLines(lines, width * 0.45,
+          drawClassicLines(lines, width * centerXK(),
             (i) => firstBaseline + i * lineHeight + rise * (1 - easeOut((localTime - i * 0.07) / 0.5)),
             alpha, (i) => easeOut((localTime - i * 0.07) / 0.5), scene, globalTime);
           // Accent underline that grows with the entrance.
@@ -276,7 +311,7 @@
           const barW = width * 0.3 * enter;
           const barH = Math.max(5, width * 0.009);
           context.fillStyle = ACCENT;
-          roundRect(width * 0.45 - barW / 2, Math.min(centerY + blockHeight / 2 + height * 0.012, height * 0.642), barW, barH, barH / 2);
+          roundRect(width * centerXK() - barW / 2, Math.min(centerY + blockHeight / 2 + height * 0.012, height * (textBottomK() - 0.008)), barW, barH, barH / 2);
           context.fill();
           context.restore();
           return;
@@ -291,20 +326,20 @@
           const cardX = inset;
           const cardW = meta.maxWidth; // safe area left 6% / right 16%
           const cardH = padY * 2 + titleGap + blockHeight;
-          const cardY = height * 0.648 - cardH + rise; // ends above product-card zone (bottom 35%)
+          const cardY = height * (textBottomK() - 0.002) - cardH + rise; // ends above product-card zone (bottom 35%)
           context.fillStyle = 'rgba(8,10,14,0.68)';
           roundRect(cardX, cardY, cardW, cardH, Math.round(width * 0.02));
           context.fill();
           const barW = width * 0.18 * enter;
           const barH = Math.max(4, width * 0.008);
           context.fillStyle = ACCENT;
-          roundRect(width * 0.45 - barW / 2, cardY, barW, barH, barH / 2);
+          roundRect(width * centerXK() - barW / 2, cardY, barW, barH, barH / 2);
           context.fill();
           if (scene.title) {
             context.font = `700 ${titleSize}px 'Segoe UI', Arial, sans-serif`;
             context.textAlign = 'center';
             context.fillStyle = ACCENT;
-            context.fillText(scene.title.toUpperCase(), width * 0.45, cardY + padY + titleSize * 0.95, cardW - padX * 2);
+            context.fillText(scene.title.toUpperCase(), width * centerXK(), cardY + padY + titleSize * 0.95, cardW - padX * 2);
           }
           context.font = `800 ${fontSize}px 'Segoe UI', Arial, sans-serif`;
           context.shadowColor = 'rgba(0,0,0,0.45)';
@@ -313,7 +348,7 @@
           context.fillStyle = INK;
           context.textAlign = 'center';
           const firstBaseline = cardY + padY + titleGap + fontSize * 0.92;
-          drawClassicLines(lines, width * 0.45,
+          drawClassicLines(lines, width * centerXK(),
             (i) => firstBaseline + i * lineHeight,
             alpha, (i) => easeOut((localTime - i * 0.07) / 0.5), scene, globalTime);
           context.restore();
@@ -322,19 +357,19 @@
 
         // standard: centered block in the safe area (left 6% / right 16%)
         // with a growing accent underline.
-        const baseY = height * 0.645 - blockHeight; // last line ends above bottom-35% product-card zone
+        const baseY = height * (textBottomK() - 0.005) - blockHeight; // last line ends above bottom-35% product-card zone
         context.textAlign = 'center';
         const barW = width * 0.18 * enter;
         const barH = Math.max(4, width * 0.008);
         context.fillStyle = ACCENT;
-        roundRect(width * 0.45 - barW / 2, baseY + fontSize * 0.32, barW, barH, barH / 2);
+        roundRect(width * centerXK() - barW / 2, baseY + fontSize * 0.32, barW, barH, barH / 2);
         context.fill();
 
         context.shadowColor = 'rgba(0,0,0,0.55)';
         context.shadowBlur = fontSize * 0.32;
         context.shadowOffsetY = fontSize * 0.05;
         context.fillStyle = INK;
-        drawClassicLines(lines, width * 0.45,
+        drawClassicLines(lines, width * centerXK(),
           (i) => baseY - (lines.length - 1 - i) * lineHeight + rise * (1 - (easeOut((localTime - i * 0.07) / 0.5) - enter)),
           alpha, (i) => easeOut((localTime - i * 0.07) / 0.5), scene, globalTime);
         context.restore();
@@ -367,7 +402,7 @@
         context.fillStyle = INK;
         const nameTop = height * 0.34 - nameHeight / 2;
         nameLines.forEach((line, i) => {
-          context.fillText(line, width * 0.45, nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
+          context.fillText(line, width * centerXK(), nameTop + nameSize * 0.9 + i * nameSize * 1.18 + rise);
         });
 
         // The scene text becomes a CTA pill "button".
@@ -378,7 +413,7 @@
           const textWidth = Math.min(context.measureText(cta).width, width * 0.68);
           const pillW = textWidth + ctaSize * 2.2;
           const pillH = ctaSize * 2.15;
-          const pillX = width * 0.45 - pillW / 2;
+          const pillX = width * centerXK() - pillW / 2;
           const pillY = nameTop + nameHeight + height * 0.04 + rise;
           const pillEnter = easeOut((localTime - 0.18) / 0.5);
           context.save();
@@ -398,7 +433,7 @@
             const widths = words.map((word) => context.measureText(word).width);
             const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
             const fit = totalW > width * 0.68 ? (width * 0.68) / totalW : 1;
-            let x = width * 0.45 - (totalW * fit) / 2;
+            let x = width * centerXK() - (totalW * fit) / 2;
             context.textAlign = 'left';
             words.forEach((word, index) => {
               const sync = syncWordState(scene.syncWords, index, globalTime);
@@ -410,7 +445,7 @@
               x += (widths[index] + spaceW) * fit;
             });
           } else {
-            context.fillText(cta, width * 0.45, pillY + pillH / 2 + 1, width * 0.68);
+            context.fillText(cta, width * centerXK(), pillY + pillH / 2 + 1, width * 0.68);
           }
           context.restore();
         }
@@ -418,10 +453,10 @@
         // Animated arrow pointing at the bottom-left corner — where the
         // shopping cart button sits in TikTok — backing up the CTA text.
         const arrowEnter = easeOut((localTime - 0.3) / 0.5);
-        if (arrowEnter > 0) {
+        if (profile().showArrow && arrowEnter > 0) {
           const bob = Math.sin(localTime * 4.2) * height * 0.006;
           const tipX = width * 0.075;
-          const tipY = height * 0.63 + bob; // points toward cart, stays above product-card zone
+          const tipY = height * (textBottomK() - 0.02) + bob;
           const len = width * 0.06;
           context.save();
           context.globalAlpha = alpha * arrowEnter;
@@ -451,9 +486,9 @@
         const h = Math.max(3, height * 0.0035);
         context.save();
         context.fillStyle = 'rgba(255,255,255,0.22)';
-        context.fillRect(0, height * 0.65 - h, width, h); // progress above product-card zone (bottom 35%)
+        context.fillRect(0, height * textBottomK() - h, width, h); // progress above product-card zone (bottom 35%)
         context.fillStyle = ACCENT;
-        context.fillRect(0, height * 0.65 - h, width * p, h);
+        context.fillRect(0, height * textBottomK() - h, width * p, h);
         context.restore();
       }
 
@@ -559,8 +594,23 @@
 
       function motionMode() {
         if (!data || !data.motionMode) return null;
-        if (data.motionMode === 'custom') return validatedCustomMode(data.customMotionMode);
-        return MOTION_MODES[data.motionMode] ? MOTION_MODES[data.motionMode] : null;
+        const mode = data.motionMode === 'custom'
+          ? validatedCustomMode(data.customMotionMode)
+          : MOTION_MODES[data.motionMode] ? { ...MOTION_MODES[data.motionMode] } : null;
+        if (!mode) return null;
+        // Segment profile wins over custom free placement.
+        mode.titleFree = false;
+        mode.titleAlign = 'center';
+        mode.titleRotation = 0;
+        mode.showArrow = profile().showArrow && mode.showArrow !== false;
+        mode.showProgress = true;
+        if (profile().locked) {
+          mode.productSize = 100;
+          mode.bobAmount = 0;
+          mode.titleY = 0;
+          mode.ctaY = profile().ctaYPercent;
+        }
+        return mode;
       }
 
       function easeOutBack(t, s = 1.9) {
@@ -708,12 +758,12 @@
         const sizeK = ((mode.productSize ?? 100) / 100) * photoScaleK();
         // Variant C: 78% frame width, top at 8.5% (square ends 52.4%).
         const stageH = h * (isEnd ? 0.26 : 0.439) * sizeK;
-        const stageW = w * (isEnd ? 0.52 : 0.78) * sizeK;
+        const stageW = w * (isEnd ? 0.52 : profile().photoWidthPercent / 100) * sizeK;
         const fit = Math.min(stageW / image.width, stageH / image.height);
         const iw = image.width * fit;
         const ih = image.height * fit;
-        const cx = w * 0.45; // safe-area center, clear of right rail
-        const cy = isEnd ? h * 0.24 : mode.productY === undefined ? h * 0.085 + ih / 2 : h * (mode.productY / 100);
+        const cx = w * centerXK(); // profile safe-area center
+        const cy = isEnd ? h * 0.24 : mode.productY === undefined || profile().locked ? h * (profile().photoTopPercent / 100) + ih / 2 : h * (mode.productY / 100);
         // Built-in modes: photo stays still; only the scene transition
         // moves it. Custom modes keep their user-edited enter/bob.
         const stillPhoto = mode.bobAmount === undefined;
@@ -911,7 +961,7 @@
         // Product name as the hero line.
         const name = data.productName || scene.title || '';
         const titleTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.40 + h * ((mode.titleY ?? 0) / 100);
-        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
+        const titleCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * centerXK();
         drawKineticText(name, mode, titleCx, titleTop, w, localTime, Math.round(w * 0.082 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink);
         if (mode.supportText) {
           context.save();
@@ -928,7 +978,7 @@
           const p = easeOutBack(clamp((localTime - 0.25) / 0.45, 0, 1));
           if (p > 0) {
             const ctaSize = Math.round(w * 0.042 * ((mode.ctaSize ?? 100) / 100));
-            const ctaY = h * ((mode.ctaY ?? 60) / 100); // pill ends above the 65% line
+            const ctaY = h * ((profile().locked ? profile().ctaYPercent : Math.min(mode.ctaY ?? profile().ctaYPercent, profile().textBottomPercent - 3)) / 100);
             context.save();
             context.font = `700 ${ctaSize}px 'Segoe UI', Arial, sans-serif`;
             const tw = Math.min(context.measureText(cta).width, w * 0.68);
@@ -936,7 +986,7 @@
             const pillH = ctaSize * 2.2 * Math.max(0.01, p) * pulse;
             context.globalAlpha = clamp(p * 1.7, 0, 1);
             context.fillStyle = mode.ctaColor ?? mode.accent;
-            roundRect(w * 0.45 - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
+            roundRect(w * centerXK() - pillW / 2, ctaY - pillH / 2, pillW, pillH, pillH / 2);
             context.fill();
             context.fillStyle = mode.ctaTextColor ?? '#ffffff';
             context.textBaseline = 'middle';
@@ -947,7 +997,7 @@
               const widths = words.map((word) => context.measureText(word).width);
               const totalW = widths.reduce((a, b) => a + b, 0) + spaceW * (words.length - 1);
               const fit = totalW > w * 0.68 ? (w * 0.68) / totalW : 1;
-              let x = w * 0.45 - (totalW * fit) / 2;
+              let x = w * centerXK() - (totalW * fit) / 2;
               context.textAlign = 'left';
               words.forEach((word, index) => {
                 const sync = syncWordState(scene.syncWords, index, t);
@@ -962,16 +1012,16 @@
               });
             } else {
               context.textAlign = 'center';
-              context.fillText(cta, w * 0.45, ctaY + 1, w * 0.68);
+              context.fillText(cta, w * centerXK(), ctaY + 1, w * 0.68);
             }
             context.restore();
           }
           // Arrow to the bottom-left corner, where TikTok's cart button sits.
-          const arrowP = mode.showArrow === false ? 0 : easeOut(clamp((localTime - 0.45) / 0.4, 0, 1));
+          const arrowP = !profile().showArrow || mode.showArrow === false ? 0 : easeOut(clamp((localTime - 0.45) / 0.4, 0, 1));
           if (arrowP > 0) {
             const bob = Math.sin(t * 4.2) * h * 0.006;
             const tipX = w * 0.075;
-            const tipY = h * 0.63 + bob; // above product-card zone
+            const tipY = h * (textBottomK() - 0.02) + bob;
             const len = w * 0.06;
             context.save();
             context.globalAlpha = arrowP;
@@ -997,7 +1047,7 @@
             const fx = ((i * 137) % 100) / 100 * w;
             const fy = 260 + ((i * 89) % 300);
             const speed = 60 + (i * 31) % 60;
-            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * 0.62); // confetti stays out of product-card zone
+            const yy = (fy + Math.max(0, t - 0) * speed * 0.4) % (h * Math.max(0.2, textBottomK() - 0.03)); // confetti stays out of bottom zone
             context.save();
             context.globalAlpha = 0.55;
             context.fillStyle = colors[i % colors.length];
@@ -1041,30 +1091,30 @@
         if (isEnd) {
           drawMotionEndcard(scene, mode, localTime, scene.duration, t, w, h);
         } else if (index === 0) {
-          drawChip(mode.badgeText || data.productName, mode, w * ((mode.badgeX ?? 43) / 100), h * ((mode.badgeY ?? 10) / 100), w, localTime, 0.05);
+          drawChip(mode.badgeText || data.productName, mode, w * centerXK(), h * ((profile().safeTopPercent + 2) / 100), w, localTime, 0.05);
           // Hook kinetic text below the still photo (photo upper-center,
           // text plays underneath), ending above the 65% line even at
           // 3 lines. Free-position custom titles keep their own spot.
           const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.535 + h * ((mode.titleY ?? 0) / 100);
-          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * centerXK();
           const headSize = Math.round(w * 0.078 * ((mode.titleSize ?? 100) / 100));
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * 0.642);
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, headSize, mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * (textBottomK() - 0.008));
           if (mode.supportText) {
             context.save();
             context.globalAlpha = easeOut(clamp((localTime - 0.35) / 0.4, 0, 1));
             context.font = `600 ${Math.round(w * 0.036 * ((mode.supportSize ?? 100) / 100))}px 'Segoe UI', Arial, sans-serif`;
             context.fillStyle = mode.supportColor ?? mode.ink;
             context.textAlign = 'center';
-            context.fillText(mode.supportText, headCx, Math.min(headTop + headSize * 2.6, h * 0.64), w * 0.76);
+            context.fillText(mode.supportText, headCx, Math.min(headTop + headSize * 2.6, h * (textBottomK() - 0.01)), w * 0.76);
             context.restore();
           }
         } else {
           if (scene.title && scene.title !== scene.onScreenText) {
-            drawChip(scene.title, mode, w * ((mode.badgeX ?? 43) / 100), h * 0.535, w, localTime, 0.1);
+            drawChip(scene.title, mode, w * centerXK(), h * 0.535, w, localTime, 0.1);
           }
           const headTop = mode.titleFree ? h * ((mode.titleYAbs ?? 18) / 100) : h * 0.555 + h * ((mode.titleY ?? 0) / 100); // below chip + variant-C photo
-          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * 0.45;
-          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * 0.642);
+          const headCx = mode.titleFree ? w * ((mode.titleX ?? 43) / 100) : w * centerXK();
+          drawKineticText(scene.onScreenText || scene.title, mode, headCx, headTop, w, localTime, Math.round(w * 0.060 * ((mode.titleSize ?? 100) / 100)), mode.titleColor ?? mode.ink, scene.syncWords, t, mode.titleFree ? null : h * (textBottomK() - 0.008));
         }
         context.restore();
       }
@@ -1103,9 +1153,9 @@
           const bh = Math.max(3, h * 0.0035);
           context.save();
           context.fillStyle = mode.dark ? 'rgba(255,255,255,0.25)' : 'rgba(15,23,42,0.15)';
-          context.fillRect(0, h * 0.65 - bh, w, bh); // above product-card zone (bottom 35%)
+          context.fillRect(0, h * textBottomK() - bh, w, bh); // above product-card zone (bottom 35%)
           context.fillStyle = mode.progressColor ?? mode.accent;
-          context.fillRect(0, h * 0.65 - bh, w * p, bh);
+          context.fillRect(0, h * textBottomK() - bh, w * p, bh);
           context.restore();
         }
       }

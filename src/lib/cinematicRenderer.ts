@@ -9,6 +9,9 @@ export interface CinematicRenderSettings {
 }
 
 export interface AffiliateRenderResult {
+  profileId?: string
+  profileLabel?: string
+  variants?: AffiliateRenderResult[]
   outputPath: string
   outputDirectory: string
   width: number

@@ -72,6 +72,12 @@ impl Drop for ActiveRender {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AffiliateRenderResult {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    profile_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    profile_label: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    variants: Vec<AffiliateRenderResult>,
     output_path: String,
     output_directory: String,
     width: u16,
@@ -112,6 +118,103 @@ struct MotionGraphicsRenderProgress {
     message: String,
 }
 
+#[derive(Clone, Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct AffiliateRenderProfile {
+    id: String,
+    segment: String,
+    label: String,
+    width: u16,
+    height: u16,
+    aspect_ratio: String,
+    safe_bottom_percent: f64,
+    safe_right_percent: f64,
+    safe_top_percent: f64,
+    text_bottom_percent: f64,
+    center_x_percent: f64,
+    photo_center_x_percent: f64,
+    photo_top_percent: f64,
+    photo_width_percent: f64,
+    cta_text: String,
+    cta_y_percent: f64,
+    show_arrow: bool,
+    locked: bool,
+}
+
+fn shopee_video_profile() -> AffiliateRenderProfile {
+    // Locked by user decision: Shopee composition must not drift when a
+    // project/custom mode/photo slider changes.
+    AffiliateRenderProfile {
+        id: "shopee-video".to_string(),
+        segment: "shopee".to_string(),
+        label: "Shopee Video".to_string(),
+        width: 1080,
+        height: 1920,
+        aspect_ratio: "9:16".to_string(),
+        safe_bottom_percent: 35.0,
+        safe_right_percent: 14.0,
+        safe_top_percent: 8.0,
+        text_bottom_percent: 65.0,
+        center_x_percent: 45.0,
+        photo_center_x_percent: 43.0,
+        photo_top_percent: 8.5,
+        photo_width_percent: 78.0,
+        cta_text: "Cek keranjang kiri bawah!".to_string(),
+        cta_y_percent: 60.0,
+        show_arrow: true,
+        locked: true,
+    }
+}
+
+fn social_render_profile(platform: &str) -> AffiliateRenderProfile {
+    let (id, label, safe_bottom, safe_top, text_bottom, photo_top, cta, cta_y, arrow) =
+        match platform {
+            "instagram-reels" => (
+                "instagram-reels", "Instagram Reels", 20.0, 12.0, 80.0, 12.5,
+                "Klik link di bio!", 74.0, false,
+            ),
+            "youtube-shorts" => (
+                "youtube-shorts", "YouTube Shorts", 18.0, 8.0, 82.0, 8.5,
+                "Cek link di deskripsi!", 76.0, false,
+            ),
+            _ => (
+                "tiktok", "TikTok", 22.0, 8.0, 78.0, 8.5,
+                "Klik keranjang kuning!", 72.0, true,
+            ),
+        };
+    AffiliateRenderProfile {
+        id: id.to_string(),
+        segment: "sosmed".to_string(),
+        label: label.to_string(),
+        width: 1080,
+        height: 1920,
+        aspect_ratio: "9:16".to_string(),
+        safe_bottom_percent: safe_bottom,
+        safe_right_percent: 14.0,
+        safe_top_percent: safe_top,
+        text_bottom_percent: text_bottom,
+        center_x_percent: 45.0,
+        photo_center_x_percent: 45.0,
+        photo_top_percent: photo_top,
+        photo_width_percent: 78.0,
+        cta_text: cta.to_string(),
+        cta_y_percent: cta_y,
+        show_arrow: arrow,
+        locked: false,
+    }
+}
+
+fn render_profiles_for_workflow(workflow: &AffiliateWorkflow) -> Vec<AffiliateRenderProfile> {
+    match workflow.segment_selection.as_str() {
+        "sosmed" => vec![social_render_profile(&workflow.social_platform)],
+        "keduanya" => vec![
+            shopee_video_profile(),
+            social_render_profile(&workflow.social_platform),
+        ],
+        _ => vec![shopee_video_profile()],
+    }
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RenderDemoData {
@@ -126,6 +229,7 @@ struct RenderDemoData {
     /// Product photo size percent (55-110, default 100) from the Preview
     /// slider; the renderer clamps it again before use.
     photo_scale: u16,
+    profile: AffiliateRenderProfile,
 }
 
 /// User-made video mode: palette + pattern + motion choices. Only values
@@ -554,6 +658,10 @@ struct StoryboardScene {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 struct AffiliateWorkflow {
+    #[serde(default)]
+    segment_selection: String,
+    #[serde(default)]
+    social_platform: String,
     product: ProductBrief,
     photos: Vec<ProductPhoto>,
     script: Option<AdScript>,
@@ -761,6 +869,14 @@ fn validate_workflow(workflow: &AffiliateWorkflow) -> Result<(), String> {
     }
     if !matches!(product.duration, 15 | 20 | 30 | 60) || product.aspect_ratio != "9:16" {
         return Err("Choose a supported video duration and the 9:16 aspect ratio.".to_string());
+    }
+    if !matches!(workflow.segment_selection.as_str(), "" | "shopee" | "sosmed" | "keduanya")
+        || !matches!(
+            workflow.social_platform.as_str(),
+            "" | "tiktok" | "instagram-reels" | "youtube-shorts"
+        )
+    {
+        return Err("Pilih segmen Shopee/Sosmed dan platform sosmed yang didukung.".to_string());
     }
     if !matches!(
         workflow.status.as_str(),
@@ -1892,6 +2008,7 @@ fn prepare_render_job(
     project_id: i64,
     workflow: &AffiliateWorkflow,
     audio_sources: &std::collections::HashMap<String, (PathBuf, f64)>,
+    profile: &AffiliateRenderProfile,
 ) -> Result<(PathBuf, u32, PreparedAudio), String> {
     validate_workflow(workflow)?;
     if project_id <= 0 {
@@ -1965,7 +2082,7 @@ fn prepare_render_job(
         .join(project_id.to_string());
     fs::create_dir_all(&render_root)
         .map_err(|error| format!("Could not prepare the project render folder: {error}"))?;
-    let render_directory = render_root.join(format!("render-{created_at}"));
+    let render_directory = render_root.join(format!("render-{created_at}-{}", profile.id));
     fs::create_dir(&render_directory)
         .map_err(|error| format!("Could not create a render job folder: {error}"))?;
     let prepared = (|| {
@@ -2006,6 +2123,9 @@ fn prepare_render_job(
                 copied_assets.insert(image_id.clone(), relative_path.clone());
                 relative_path
             };
+            let is_endcard = scene.style == "endcard"
+                || (scene_index + 1 == workflow.scenes.len() && workflow.scenes.len() > 1 && scene.style.is_empty());
+            let profile_cta = is_endcard.then(|| profile.cta_text.clone());
             render_scenes.push(RenderDemoScene {
                 duration: synced
                     .as_ref()
@@ -2014,21 +2134,31 @@ fn prepare_render_job(
                     }),
                 image: asset_path,
                 title: scene.title.clone(),
-                on_screen_text: scene.on_screen_text.clone(),
+                on_screen_text: profile_cta.clone().unwrap_or_else(|| scene.on_screen_text.clone()),
                 camera_movement: scene.camera_movement.clone(),
                 transition: scene.transition.clone(),
-                style: match scene.style.as_str() {
-                    "hook" | "feature" | "endcard" => scene.style.clone(),
-                    _ => "standard".to_string(),
+                style: if is_endcard {
+                    "endcard".to_string()
+                } else {
+                    match scene.style.as_str() {
+                        "hook" | "feature" => scene.style.clone(),
+                        _ => "standard".to_string(),
+                    }
                 },
                 image_fit: if scene.image_fit == "cover" {
                     "cover".to_string()
                 } else {
                     "contain".to_string()
                 },
-                sync_words: synced
-                    .as_ref()
-                    .map_or_else(Vec::new, |(_, words, _)| words[scene_index].clone()),
+                // Profile CTA wording differs per platform, so voice-sync
+                // word timings for the old CTA cannot be reused on endcard.
+                sync_words: if profile_cta.is_some() {
+                    Vec::new()
+                } else {
+                    synced
+                        .as_ref()
+                        .map_or_else(Vec::new, |(_, words, _)| words[scene_index].clone())
+                },
             });
         }
 
@@ -2080,7 +2210,7 @@ fn prepare_render_job(
         ];
         // A picked custom mode ("custom:<id>") renders through the same
         // engine with its validated definition snapshot from the workflow.
-        let custom_motion_mode = if workflow.motion_mode.starts_with("custom:") {
+        let mut custom_motion_mode = if workflow.motion_mode.starts_with("custom:") {
             workflow
                 .custom_motion_mode
                 .as_ref()
@@ -2088,6 +2218,24 @@ fn prepare_render_job(
         } else {
             None
         };
+        if let Some(mode) = custom_motion_mode.as_mut() {
+            // Segment profile wins over free placement: locked Shopee can
+            // never drift; social CTA/badge stay inside its safe zone.
+            mode.title_free = false;
+            mode.title_align = "center".to_string();
+            mode.title_rotation = 0;
+            mode.badge_x = profile.center_x_percent.round() as i32;
+            mode.badge_y = (profile.safe_top_percent + 2.0).round() as i32;
+            mode.cta_y = profile.cta_y_percent.round() as i32;
+            mode.show_arrow = profile.show_arrow;
+            mode.show_progress = true;
+            if profile.locked {
+                mode.product_size = 100;
+                mode.product_y = 30;
+                mode.bob_amount = 0;
+                mode.title_y = 0;
+            }
+        }
         let motion_mode = if custom_motion_mode.is_some() {
             "custom".to_string()
         } else if MOTION_MODES.contains(&workflow.motion_mode.as_str()) {
@@ -2108,11 +2256,12 @@ fn prepare_render_job(
             scenes: render_scenes,
             motion_mode,
             custom_motion_mode,
-            photo_scale: if workflow.photo_scale == 0 {
+            photo_scale: if profile.locked || workflow.photo_scale == 0 {
                 100
             } else {
                 workflow.photo_scale.clamp(55, 110)
             },
+            profile: profile.clone(),
         };
         let data_json = serde_json::to_vec_pretty(&data)
             .map_err(|error| format!("Could not prepare render data: {error}"))?;
@@ -2668,6 +2817,7 @@ fn run_renderer(
     total_frames: u32,
     audio: &PreparedAudio,
     path: Option<&std::ffi::OsStr>,
+    profile: &AffiliateRenderProfile,
 ) -> Result<AffiliateRenderResult, String> {
     emit_render_progress(
         app,
@@ -2675,7 +2825,7 @@ fn run_renderer(
         "rendering",
         0,
         total_frames,
-        "Rendering frames with Cinematic Engine V1…",
+        format!("Rendering {} frames with Cinematic Engine V1…", profile.label),
     );
     let output_path = render_directory.join("video.mp4");
     let renderer_output_path = render_directory.join("video-rendered.mp4");
@@ -2739,7 +2889,7 @@ fn run_renderer(
                 "rendering",
                 current,
                 total,
-                format!("Rendered {current} of {total} frames."),
+                format!("{}: rendered {current} of {total} frames.", profile.label),
             );
         }
     }
@@ -2820,10 +2970,13 @@ fn run_renderer(
         .try_into()
         .map_err(|_| "Render completion time is out of range.".to_string())?;
     let result = AffiliateRenderResult {
+        profile_id: profile.id.clone(),
+        profile_label: profile.label.clone(),
+        variants: Vec::new(),
         output_path: output_path.to_string_lossy().into_owned(),
         output_directory: render_directory.to_string_lossy().into_owned(),
-        width: 1080,
-        height: 1920,
+        width: profile.width,
+        height: profile.height,
         fps: 24,
         duration_seconds: f64::from(total_frames) / 24.0,
         has_audio,
@@ -3851,36 +4004,54 @@ async fn render_affiliate_video(
             let duration = probe_audio_duration(&audio_path, path.as_deref())?;
             audio_sources.insert(kind, (audio_path, duration));
         }
-        let (render_directory, total_frames, audio) =
-            prepare_render_job(&app_data, project_id, &workflow, &audio_sources)?;
-        emit_render_progress(
-            &render_app,
-            project_id,
-            "preparing",
-            0,
-            total_frames,
-            "Assets are ready. Starting the cinematic renderer…",
-        );
-        let render_result = run_renderer(
-            &render_app,
-            project_id,
-            &engine_root,
-            &render_directory,
-            total_frames,
-            &audio,
-            path.as_deref(),
-        );
-        match render_result {
-            Ok(render) => Ok(render),
-            Err(error) => {
-                if render_directory.exists() {
-                    fs::remove_dir_all(&render_directory).map_err(|cleanup_error| {
-                        format!("{error}; could not clean the failed render job: {cleanup_error}")
-                    })?;
+        let profiles = render_profiles_for_workflow(&workflow);
+        let mut variants = Vec::with_capacity(profiles.len());
+        for profile in &profiles {
+            let (render_directory, total_frames, audio) = prepare_render_job(
+                &app_data,
+                project_id,
+                &workflow,
+                &audio_sources,
+                profile,
+            )?;
+            emit_render_progress(
+                &render_app,
+                project_id,
+                "preparing",
+                0,
+                total_frames,
+                format!("Assets are ready. Rendering {}…", profile.label),
+            );
+            let render_result = run_renderer(
+                &render_app,
+                project_id,
+                &engine_root,
+                &render_directory,
+                total_frames,
+                &audio,
+                path.as_deref(),
+                profile,
+            );
+            match render_result {
+                Ok(render) => variants.push(render),
+                Err(error) => {
+                    if render_directory.exists() {
+                        fs::remove_dir_all(&render_directory).map_err(|cleanup_error| {
+                            format!("{error}; could not clean the failed render job: {cleanup_error}")
+                        })?;
+                    }
+                    return Err(format!("Render {} gagal: {error}", profile.label));
                 }
-                Err(error)
             }
         }
+        let mut result = variants
+            .last()
+            .cloned()
+            .ok_or_else(|| "Tidak ada profil render yang dipilih.".to_string())?;
+        if variants.len() > 1 {
+            result.variants = variants;
+        }
+        Ok(result)
     })
     .await
     .map_err(|error| format!("The render worker stopped unexpectedly: {error}"))?;
@@ -3893,7 +4064,7 @@ async fn render_affiliate_video(
                 "complete",
                 (render.duration_seconds * f64::from(render.fps)).round() as u32,
                 (render.duration_seconds * f64::from(render.fps)).round() as u32,
-                "MP4 render completed.",
+                if render.variants.len() > 1 { "Dua versi MP4 selesai dirender." } else { "MP4 render completed." },
             );
             Ok(render)
         }
@@ -4885,6 +5056,8 @@ mod tests {
 
     fn test_workflow() -> AffiliateWorkflow {
         AffiliateWorkflow {
+            segment_selection: "shopee".to_string(),
+            social_platform: "tiktok".to_string(),
             product: ProductBrief {
                 product_name: "Ceramic cup".to_string(),
                 category: "Homeware".to_string(),
@@ -5643,6 +5816,7 @@ mod tests {
             project_id,
             &workflow,
             &std::collections::HashMap::new(),
+            &shopee_video_profile(),
         )
         .expect("prepare render job");
         assert_eq!(total_frames, 360);
@@ -5659,7 +5833,13 @@ mod tests {
         );
         assert_eq!(render_data["scenes"][1]["cameraMovement"], "pan");
         assert_eq!(render_data["scenes"][1]["transition"], "dissolve");
-        assert_eq!(render_data["scenes"][2]["onScreenText"], "Vaseline");
+        assert_eq!(render_data["scenes"][2]["onScreenText"], "Cek keranjang kiri bawah!");
+        assert_eq!(render_data["scenes"][2]["style"], "endcard");
+        assert_eq!(render_data["profile"]["id"], "shopee-video");
+        assert_eq!(render_data["profile"]["locked"], true);
+        assert_eq!(render_data["profile"]["safeBottomPercent"], 35.0);
+        assert_eq!(render_data["profile"]["textBottomPercent"], 65.0);
+        assert_eq!(render_data["photoScale"], 100);
         assert!(render_directory.join("index.html").is_file());
         for index in 1..=3 {
             assert_eq!(
@@ -5816,6 +5996,34 @@ mod tests {
                 .contains("25 MB")
         );
         assert!(!directory.exists());
+    }
+
+    #[test]
+    fn affiliate_segment_profiles_lock_shopee_and_resolve_social() {
+        let mut workflow = test_workflow();
+        let shopee = render_profiles_for_workflow(&workflow);
+        assert_eq!(shopee.len(), 1);
+        assert!(shopee[0].locked);
+        assert_eq!((shopee[0].width, shopee[0].height), (1080, 1920));
+        assert_eq!(shopee[0].safe_bottom_percent, 35.0);
+        assert_eq!(shopee[0].safe_right_percent, 14.0);
+        assert_eq!(shopee[0].safe_top_percent, 8.0);
+        assert_eq!(shopee[0].text_bottom_percent, 65.0);
+        assert_eq!(shopee[0].cta_text, "Cek keranjang kiri bawah!");
+
+        workflow.segment_selection = "keduanya".to_string();
+        workflow.social_platform = "instagram-reels".to_string();
+        let both = render_profiles_for_workflow(&workflow);
+        assert_eq!(both.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["shopee-video", "instagram-reels"]);
+        assert_eq!(both[1].safe_bottom_percent, 20.0);
+        assert_eq!(both[1].safe_top_percent, 12.0);
+        assert_eq!(both[1].cta_text, "Klik link di bio!");
+
+        workflow.segment_selection = "sosmed".to_string();
+        workflow.social_platform = "youtube-shorts".to_string();
+        let social = render_profiles_for_workflow(&workflow);
+        assert_eq!(social[0].text_bottom_percent, 82.0);
+        assert!(!social[0].locked);
     }
 
     #[test]
