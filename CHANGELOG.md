@@ -5,6 +5,18 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 
 ## [Belum rilis]
 
+### Diubah
+- Potong Video bertahap bersih + multi timeline (visualisasi 80
+  disetujui user): langkah 1 Potong / 2 Transkrip & Caption / 3 Render
+  dengan panel langkah lain tersembunyi. Garis waktu berjalur Video
+  utama (filmstrip frame asli + waveform amplitudo asli per bagian,
+  cache backend), Teks/Caption, Musik/Suara; tombol + Garis waktu
+  menambah jalur Video/Teks/Musik-Suara, klip per jalur diatur
+  posisi/trim/teks/volume. Zoom in/out + Pas layar + geser, penggaris
+  klik-lompat, langkah per frame, timecode presisi, playhead menembus
+  semua jalur. Render multi jalur: overlay video + teks + musik
+  dicampur + caption terbakar, masuk Hasil Produksi.
+
 ### Ditambah
 - Potong Video + Transkrip + Caption (visualisasi 76 disetujui user):
   halaman editor potong dasar — Masukkan Video picker multi-file +

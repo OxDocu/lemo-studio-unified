@@ -2,9 +2,9 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { CaptionAlign, CaptionVideoProbe } from './captions'
 import type { AffiliateRenderResult } from './cinematicRenderer'
-import type { EditorSegment } from './videoEditorTimeline'
+import type { EditorSegment, ExtraClip } from './videoEditorTimeline'
 
-export type { EditorSegment, EditorTransitionKind } from './videoEditorTimeline'
+export type { EditorSegment, EditorTransitionKind, ExtraClip, ExtraTrack, ExtraTrackKind } from './videoEditorTimeline'
 
 /** Bagian seperti dikirim ke backend (tanpa durasi sumber). */
 function backendSegments(segments: EditorSegment[]) {
@@ -47,6 +47,7 @@ export function potongPrepareTranscriptAudio(
 export interface PotongRenderRequest {
   title: string
   segments: EditorSegment[]
+  extraClips: ExtraClip[]
   useCaption: boolean
   wordsJson: string
   presetId: string
@@ -66,7 +67,11 @@ export function potongRenderVideo(
   request: PotongRenderRequest,
 ): Promise<AffiliateRenderResult> {
   return invoke<AffiliateRenderResult>('potong_render_video', {
-    request: { ...request, segments: backendSegments(request.segments) },
+    request: {
+      ...request,
+      segments: backendSegments(request.segments),
+      extraClips: request.extraClips.map(({ trackId: _trackId, sourceDuration: _dur, ...clip }) => clip),
+    },
   })
 }
 
@@ -82,4 +87,16 @@ export async function onPotongProgress(
   return listen<PotongProgress>('potong-render-progress', (event) => {
     handler(event.payload)
   })
+}
+
+export interface PotongClipAssets {
+  durationSeconds: number
+  hasAudio: boolean
+  framePaths: string[]
+  peaks: number[]
+}
+
+/** Filmstrip thumbnail + waveform amplitudo asli (cache backend). */
+export function potongClipAssets(path: string): Promise<PotongClipAssets> {
+  return invoke<PotongClipAssets>('potong_clip_assets', { path })
 }

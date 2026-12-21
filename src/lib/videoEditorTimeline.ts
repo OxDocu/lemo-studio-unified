@@ -163,3 +163,93 @@ export function formatClock(seconds: number): string {
   const s = total % 60
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
+
+/** Jenis jalur tambahan multi timeline. */
+export type ExtraTrackKind = 'video' | 'teks' | 'musik'
+
+export interface ExtraClip {
+  id: string
+  trackId: string
+  kind: ExtraTrackKind
+  sourcePath: string
+  sourceName: string
+  sourceDuration: number
+  /** Posisi mulai di garis waktu hasil (detik). */
+  startAtSeconds: number
+  /** Rentang sumber (video/musik); teks: endSeconds = durasi tampil. */
+  startSeconds: number
+  endSeconds: number
+  speed: number
+  volume: number
+  text: string
+}
+
+export interface ExtraTrack {
+  id: string
+  kind: ExtraTrackKind
+  name: string
+}
+
+export function extraClipSeconds(clip: ExtraClip): number {
+  if (clip.kind === 'teks') return Math.max(0, clip.endSeconds)
+  return Math.max(0, clip.endSeconds - clip.startSeconds) / Math.max(0.01, clip.speed)
+}
+
+export function extraClipEndAt(clip: ExtraClip): number {
+  return clip.startAtSeconds + extraClipSeconds(clip)
+}
+
+/** Total garis waktu termasuk jalur tambahan yang melewati utama. */
+export function multitrackDuration(segments: EditorSegment[], extras: ExtraClip[]): number {
+  return extras.reduce(
+    (total, clip) => Math.max(total, extraClipEndAt(clip)),
+    timelineDuration(segments),
+  )
+}
+
+export function clampExtraClip(clip: ExtraClip): ExtraClip {
+  const next = { ...clip }
+  next.startAtSeconds = Math.max(0, next.startAtSeconds || 0)
+  next.speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, next.speed || 1))
+  next.volume = Math.min(MAX_VOLUME, Math.max(0, next.volume))
+  if (next.kind === 'teks') {
+    next.endSeconds = Math.min(60, Math.max(MIN_SEGMENT_SECONDS, next.endSeconds || 3))
+    next.text = next.text.slice(0, 120)
+  } else {
+    next.startSeconds = Math.min(
+      Math.max(0, next.startSeconds),
+      Math.max(0, next.endSeconds - MIN_SEGMENT_SECONDS),
+    )
+    next.endSeconds = Math.max(
+      next.startSeconds + MIN_SEGMENT_SECONDS,
+      Math.min(next.endSeconds, next.sourceDuration || next.endSeconds),
+    )
+  }
+  return next
+}
+
+/** Timecode presisi mm:ss.cs untuk zoom/potong per frame. */
+export function formatTimecode(seconds: number): string {
+  const safe = Math.max(0, seconds)
+  const m = Math.floor(safe / 60)
+  const s = safe - m * 60
+  return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`
+}
+
+/** Irisan peaks waveform untuk rentang sumber [start,end) dari durasi. */
+export function peaksSlice(
+  peaks: number[],
+  sourceDuration: number,
+  start: number,
+  end: number,
+  bars: number,
+): number[] {
+  if (peaks.length === 0 || sourceDuration <= 0 || bars <= 0) return []
+  const from = Math.max(0, Math.floor((start / sourceDuration) * peaks.length))
+  const to = Math.min(peaks.length, Math.max(from + 1, Math.ceil((end / sourceDuration) * peaks.length)))
+  const slice = peaks.slice(from, to)
+  return Array.from({ length: bars }, (_, i) => {
+    const index = Math.min(slice.length - 1, Math.floor((i / bars) * slice.length))
+    return slice[index] ?? 0
+  })
+}

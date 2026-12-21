@@ -4,7 +4,6 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { Link } from 'react-router-dom'
 import {
   Captions,
-  Check,
   Copy,
   FolderOpen,
   Pause,
@@ -16,6 +15,12 @@ import {
   Trash2,
   TriangleAlert,
   Undo2,
+  Minus,
+  Music,
+  Type,
+  Video,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react'
 import { PageHeading } from '../components/PageHeading'
 import {
@@ -28,7 +33,7 @@ import {
 import { captionPresetStyle } from '../lib/captionPresetStyles'
 import { segmentsToWordsJson } from '../lib/captionExport'
 import { clipperProbe, clipperTranscribe } from '../lib/clipper'
-import { pickFiles } from '../lib/filePicker'
+import { pickFile, pickFiles } from '../lib/filePicker'
 import { correctTranscriptWithGemini, hasGeminiApiKey } from '../lib/geminiDirector'
 import { TRANSITION_OPTIONS } from '../lib/joinClips'
 import { openProductionFolder } from '../lib/productionLibrary'
@@ -40,12 +45,20 @@ import {
 } from '../lib/transcript'
 import {
   onPotongProgress,
+  potongClipAssets,
+  type PotongClipAssets,
   potongPrepareTranscriptAudio,
   potongProbeVideo,
   potongRenderVideo,
 } from '../lib/videoEditor'
 import {
+  clampExtraClip,
   clampTrim,
+  extraClipEndAt,
+  extraClipSeconds,
+  formatTimecode,
+  multitrackDuration,
+  peaksSlice,
   formatClock,
   makeSegment,
   segmentAtTime,
@@ -57,6 +70,9 @@ import {
   timelineSignature,
   type EditorSegment,
   type EditorTransitionKind,
+  type ExtraClip,
+  type ExtraTrack,
+  type ExtraTrackKind,
 } from '../lib/videoEditorTimeline'
 import type { AffiliateRenderResult } from '../lib/cinematicRenderer'
 import '../components/textAnimation.css'
@@ -127,6 +143,18 @@ export function VideoEditorPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
+  const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [tracks, setTracks] = useState<ExtraTrack[]>([
+    { id: 'jalur-teks', kind: 'teks', name: 'Teks / Caption' },
+    { id: 'jalur-musik', kind: 'musik', name: 'Musik / Suara' },
+  ])
+  const [extras, setExtras] = useState<ExtraClip[]>([])
+  const [selectedExtraId, setSelectedExtraId] = useState('')
+  const [showTrackMenu, setShowTrackMenu] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const [assets, setAssets] = useState<Record<string, PotongClipAssets>>({})
+  const [textDraft, setTextDraft] = useState('')
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null)
 
   // Transkrip
   const [useCaption, setUseCaption] = useState(true)
@@ -175,7 +203,8 @@ export function VideoEditorPage() {
   }, [segments, playhead, playing])
   const lastHistoryPush = useRef(0)
 
-  const total = timelineDuration(segments)
+  const mainTotal = timelineDuration(segments)
+  const total = multitrackDuration(segments, extras)
   const offsets = useMemo(() => segmentOffsets(segments), [segments])
   const selectedIndex = segments.findIndex((s) => s.id === selectedId)
   const selected = selectedIndex >= 0 ? segments[selectedIndex] : segments[0]
@@ -289,6 +318,7 @@ export function VideoEditorPage() {
       setNotice(
         `${added.length} video masuk ke garis waktu. Potong di playhead, hapus bagian, atur trim/kecepatan/volume.`,
       )
+      for (const path of videos) void loadAssets(path)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -395,6 +425,99 @@ export function VideoEditorPage() {
       const offset = segmentOffsets(segmentsRef.current)[at.index]
       setPlayhead(offset + (video.currentTime - segment.startSeconds) / segment.speed)
     }
+  }
+
+
+  async function loadAssets(path: string) {
+    if (!isTauri() || assets[path]) return
+    try {
+      const loaded = await potongClipAssets(path)
+      setAssets((current) => ({ ...current, [path]: loaded }))
+    } catch {
+      // Filmstrip/waveform gagal: garis waktu tetap jalan tanpa thumbnail.
+    }
+  }
+
+  const selectedExtra = extras.find((clip) => clip.id === selectedExtraId)
+
+  function addTrack(kind: ExtraTrackKind) {
+    const names = { video: 'Video tambahan', teks: 'Teks / Caption', musik: 'Musik / Suara' }
+    const count = tracks.filter((track) => track.kind === kind).length
+    const track: ExtraTrack = {
+      id: `jalur-${kind}-${Date.now().toString(36)}`,
+      kind,
+      name: count > 0 ? `${names[kind]} ${count + 1}` : names[kind],
+    }
+    setTracks((current) => [...current, track])
+    setShowTrackMenu(false)
+    setNotice(`Jalur ${track.name} ditambah. Isi klipnya dari tombol + di jalur itu.`)
+  }
+
+  async function addExtraClip(track: ExtraTrack) {
+    setError('')
+    if (track.kind === 'teks') {
+      const text = textDraft.trim()
+      if (!text) {
+        setError('Isi teksnya dulu di kolom teks jalur, lalu klik + Teks.')
+        return
+      }
+      const clip = clampExtraClip({
+        id: `teks-${Date.now().toString(36)}`, trackId: track.id, kind: 'teks',
+        sourcePath: '', sourceName: text, sourceDuration: 0,
+        startAtSeconds: playhead, startSeconds: 0, endSeconds: 3,
+        speed: 1, volume: 1, text,
+      })
+      setExtras((current) => [...current, clip])
+      setSelectedExtraId(clip.id)
+      setTextDraft('')
+      setResult(null)
+      return
+    }
+    const filters = track.kind === 'video'
+      ? VIDEO_FILTERS
+      : [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }]
+    const path = await pickFile(filters, {
+      title: track.kind === 'video' ? 'Pilih video jalur tambahan' : 'Pilih musik / suara',
+    })
+    if (!path) return
+    setBusy('probe')
+    try {
+      let duration = 0
+      if (track.kind === 'video') {
+        duration = (await potongProbeVideo(path)).durationSeconds
+      } else {
+        duration = (await potongClipAssets(path)).durationSeconds
+      }
+      const clip = clampExtraClip({
+        id: `${track.kind}-${Date.now().toString(36)}`, trackId: track.id, kind: track.kind,
+        sourcePath: path, sourceName: fileName(path), sourceDuration: duration,
+        startAtSeconds: playhead, startSeconds: 0,
+        endSeconds: Math.min(duration || 5, Math.max(1, total - playhead || duration || 5)),
+        speed: 1, volume: track.kind === 'musik' ? 0.18 : 1, text: '',
+      })
+      setExtras((current) => [...current, clip])
+      setSelectedExtraId(clip.id)
+      setResult(null)
+      void loadAssets(path)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  function updateExtra(patch: Partial<ExtraClip>) {
+    if (!selectedExtra) return
+    setExtras((current) =>
+      current.map((clip) =>
+        clip.id === selectedExtra.id ? clampExtraClip({ ...clip, ...patch }) : clip,
+      ),
+    )
+    setResult(null)
+  }
+
+  function frameStep(direction: -1 | 1) {
+    seekGlobal(playhead + direction / 30)
   }
 
   async function handleTranscribe() {
@@ -513,6 +636,7 @@ export function VideoEditorPage() {
       const rendered = await potongRenderVideo({
         title: title.trim() || 'Potong Video',
         segments,
+        extraClips: extras,
         useCaption: withCaption,
         wordsJson: withCaption ? segmentsToWordsJson(transcript) : '',
         presetId,
@@ -542,13 +666,15 @@ export function VideoEditorPage() {
     previewSegment && isTauri() ? convertFileSrc(previewSegment.sourcePath) : ''
   const audioSrc = audioPath && isTauri() ? convertFileSrc(audioPath) : ''
   const waveformBars = useMemo(() => {
-    const bars = 72
-    return Array.from({ length: bars }, (_, i) => {
-      const t = total > 0 ? (i / bars) * total : 0
-      const inLine = transcript.some((line) => t >= line.start && t < line.end)
-      return inLine ? 55 + ((i * 37) % 45) : 18 + ((i * 13) % 20)
-    })
-  }, [total, transcript])
+    const bars: number[] = []
+    for (const segment of segments) {
+      const asset = assets[segment.sourcePath]
+      if (!asset) continue
+      const share = mainTotal > 0 ? Math.max(4, Math.round((segmentEffectiveSeconds(segment) / mainTotal) * 72)) : 12
+      bars.push(...peaksSlice(asset.peaks, asset.durationSeconds, segment.startSeconds, segment.endSeconds, share))
+    }
+    return bars.map((peak) => Math.max(6, Math.round(peak * 100)))
+  }, [segments, assets, mainTotal])
 
   return (
     <div className={`video-editor${dragOver ? ' video-editor-drag' : ''}`}>
@@ -572,18 +698,16 @@ export function VideoEditorPage() {
       </div>
 
       <div className="video-editor-steps" aria-label="Langkah">
-        <span className={segments.length > 0 ? 'done' : 'active'}>
-          {segments.length > 0 ? <Check size={15} /> : <b>1</b>} 1 · Potong
-          {segments.length > 0 &&
-            ` — ${new Set(segments.map((s) => s.sourcePath)).size} file, ${segments.length} bagian, total ${formatClock(total)}`}
-        </span>
-        <span className={transcript.length > 0 && !transcriptStale ? 'done' : segments.length > 0 ? 'active' : ''}>
-          {transcript.length > 0 && !transcriptStale ? <Check size={15} /> : <b>2</b>}{' '}
-          Caption — transkrip dulu, lalu model &amp; animasi teks
-        </span>
-        <span className={result ? 'done' : ''}>
-          {result ? <Check size={15} /> : <b>3</b>} 3 · Render — MP4 caption terbakar
-        </span>
+        {([
+          [1, '1 · Potong', segments.length > 0 ? `${segments.length} bagian · ${formatClock(total)}` : 'masukkan & potong video'],
+          [2, '2 · Transkrip & Caption', transcript.length > 0 && !transcriptStale ? `${transcript.length} baris` : 'dibuka setelah potong beres'],
+          [3, '3 · Render', result ? 'selesai' : 'MP4 masuk Hasil Produksi'],
+        ] as const).map(([value, label, note]) => (
+          <button key={value} type="button" aria-current={step === value ? 'step' : undefined}
+            className={step === value ? 'active' : ''} onClick={() => setStep(value)}>
+            <b>{value}</b> {label} <small>{note}</small>
+          </button>
+        ))}
       </div>
 
       {error && (
@@ -629,6 +753,9 @@ export function VideoEditorPage() {
                 </p>
               </div>
             )}
+          {extras.filter((clip) => clip.kind === 'teks' && playhead >= clip.startAtSeconds && playhead < extraClipEndAt(clip)).map((clip) => (
+            <div key={clip.id} className="video-editor-text-overlay">{clip.text}</div>
+          ))}
             <div className="video-editor-safe-line" aria-hidden="true">
               <span>zona keranjang — caption di atas garis ini</span>
             </div>
@@ -735,197 +862,280 @@ export function VideoEditorPage() {
         </section>
 
         <div className="video-editor-main">
+          {step === 1 && (
           <section className="panel video-editor-timeline" aria-label="Garis waktu">
             <div className="video-editor-section-head">
               <h2>Garis waktu hasil potongan</h2>
-              <span>total hasil {formatClock(total)}</span>
+              <span>total hasil {formatClock(total)} · playhead {formatTimecode(playhead)}</span>
             </div>
             {segments.length === 0 ? (
-              <button
-                type="button"
-                className="video-editor-drop"
-                onClick={() => void handlePick()}
-              >
+              <button type="button" className="video-editor-drop" onClick={() => void handlePick()}>
                 <Plus size={18} /> Masukkan Video atau seret file ke sini
                 <small>mp4 · mov · mkv · webm · avi — bisa beberapa file sekaligus</small>
               </button>
             ) : (
               <>
-                <div className="video-editor-track" role="listbox" aria-label="Bagian video">
-                  {segments.map((segment, index) => {
-                    const width = total > 0 ? (segmentEffectiveSeconds(segment) / total) * 100 : 0
-                    const isPlayheadHere = atPlayhead?.index === index
-                    return (
-                      <button
-                        key={segment.id}
-                        type="button"
-                        role="option"
-                        aria-selected={selected?.id === segment.id}
-                        className={`video-editor-segment${
-                          selected?.id === segment.id ? ' selected' : ''
-                        }${isPlayheadHere ? ' playhead-here' : ''}`}
-                        style={{ flexBasis: `${Math.max(9, width)}%` }}
-                        onClick={() => {
-                          setSelectedId(segment.id)
-                          seekGlobal(offsets[index])
-                        }}
-                        title={segment.sourceName}
-                      >
-                        <strong>
-                          Bagian {index + 1}
-                          {selected?.id === segment.id ? ' terpilih' : ''}
-                        </strong>
-                        <small>
-                          {segment.sourceName} · {formatClock(segment.startSeconds)}–
-                          {formatClock(segment.endSeconds)}
-                          {segment.speed !== 1 && ` · ${segment.speed}×`}
-                        </small>
-                        {index < segments.length - 1 &&
-                          segment.transitionAfter !== 'none' && (
-                            <small className="video-editor-transition-tag">
-                              {TRANSITION_OPTIONS.find(
-                                (option) => option.value === segment.transitionAfter,
-                              )?.label ?? segment.transitionAfter}{' '}
-                              {segment.transitionSeconds}s
-                            </small>
-                          )}
-                      </button>
-                    )
-                  })}
-                  <button
-                    type="button"
-                    className="video-editor-add-clip"
-                    onClick={() => void handlePick()}
-                  >
-                    <Plus size={15} /> Tambah klip
+                <div className="video-editor-zoom-row">
+                  <button type="button" className="button" aria-label="Zoom keluar"
+                    onClick={() => setZoom((z) => Math.max(1, z / 1.5))}><Minus size={15} /></button>
+                  <input type="range" min={1} max={8} step={0.1} value={zoom}
+                    aria-label="Zoom garis waktu"
+                    onChange={(event) => setZoom(Number(event.target.value))} />
+                  <button type="button" className="button" aria-label="Zoom masuk"
+                    onClick={() => setZoom((z) => Math.min(8, z * 1.5))}><Plus size={15} /></button>
+                  <button type="button" className="button"
+                    onClick={() => { setZoom(1); timelineScrollRef.current?.scrollTo({ left: 0 }) }}>
+                    Pas layar
+                  </button>
+                  <button type="button" className="button" onClick={() => frameStep(-1)}>
+                    <ChevronLeft size={15} /> frame
+                  </button>
+                  <span className="video-editor-timecode">{formatTimecode(playhead)}</span>
+                  <button type="button" className="button" onClick={() => frameStep(1)}>
+                    frame <ChevronRight size={15} />
+                  </button>
+                  <span className="video-editor-hint">zoom buat potong presisi · geser garis waktu bila zoom besar</span>
+                </div>
+                <div className="video-editor-timeline-scroll" ref={timelineScrollRef}>
+                  <div className="video-editor-timeline-inner" style={{ width: `${zoom * 100}%` }}>
+                    <div className="video-editor-ruler" role="slider" aria-label="Penggaris waktu"
+                      aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(playhead)}
+                      tabIndex={0}
+                      onClick={(event) => {
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        seekGlobal(((event.clientX - rect.left) / rect.width) * total)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'ArrowLeft') frameStep(-1)
+                        if (event.key === 'ArrowRight') frameStep(1)
+                      }}>
+                      {Array.from({ length: Math.floor(total) + 1 }, (_, sec) => (
+                        <span key={sec} className="video-editor-ruler-tick"
+                          style={{ left: `${total > 0 ? (sec / total) * 100 : 0}%` }}>
+                          {sec % (total > 90 ? 15 : total > 30 ? 5 : 1) === 0 ? formatClock(sec) : ''}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="video-editor-lane-row">
+                      <span className="video-editor-lane-label"><Video size={14} /> Video utama</span>
+                      <div className="video-editor-lane video-editor-lane-main">
+                        {segments.map((segment, index) => {
+                          const asset = assets[segment.sourcePath]
+                          const frames = asset?.framePaths ?? []
+                          const frameIdx = frames.map((_, i) => i).filter((i) => {
+                            const t = asset && frames.length > 0
+                              ? ((i + 0.5) / frames.length) * asset.durationSeconds : 0
+                            return t >= segment.startSeconds && t < segment.endSeconds
+                          })
+                          const shown = frameIdx.length > 0 ? frameIdx : frames.length > 0 ? [0] : []
+                          const peaks = asset
+                            ? peaksSlice(asset.peaks, asset.durationSeconds, segment.startSeconds, segment.endSeconds, 48)
+                            : []
+                          return (
+                            <button key={segment.id} type="button"
+                              aria-selected={selected?.id === segment.id}
+                              className={`video-editor-segment${selected?.id === segment.id ? ' selected' : ''}`}
+                              style={{
+                                left: `${total > 0 ? (offsets[index] / total) * 100 : 0}%`,
+                                width: `${total > 0 ? (segmentEffectiveSeconds(segment) / total) * 100 : 0}%`,
+                              }}
+                              onClick={() => { setSelectedId(segment.id); setSelectedExtraId(''); seekGlobal(offsets[index]) }}
+                              title={`${segment.sourceName} ${formatClock(segment.startSeconds)}–${formatClock(segment.endSeconds)}`}>
+                              <span className="video-editor-filmstrip" aria-hidden="true">
+                                {shown.length > 0 && isTauri()
+                                  ? shown.map((i) => (
+                                      <img key={i} src={convertFileSrc(frames[i])} alt="" draggable={false} />
+                                    ))
+                                  : <span className="video-editor-filmstrip-empty">{segment.sourceName}</span>}
+                              </span>
+                              <span className="video-editor-segment-wave" aria-hidden="true">
+                                {peaks.map((peak, i) => (
+                                  <span key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
+                                ))}
+                              </span>
+                              <strong>Bagian {index + 1}{selected?.id === segment.id ? ' terpilih' : ''}</strong>
+                              <small>{formatClock(offsets[index])} · {segmentEffectiveSeconds(segment).toFixed(1)} dtk
+                                {segment.speed !== 1 && ` · ${segment.speed}×`}
+                                {index < segments.length - 1 && segment.transitionAfter !== 'none' &&
+                                  ` · ${TRANSITION_OPTIONS.find((o) => o.value === segment.transitionAfter)?.label ?? ''}`}
+                              </small>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                    {tracks.map((track) => (
+                      <div className="video-editor-lane-row" key={track.id}>
+                        <span className="video-editor-lane-label">
+                          {track.kind === 'video' ? <Video size={14} /> : track.kind === 'teks' ? <Type size={14} /> : <Music size={14} />}
+                          {track.name}
+                        </span>
+                        <div className={`video-editor-lane video-editor-lane-${track.kind}`}>
+                          {track.kind === 'teks' && transcript.map((line) => (
+                            <span key={line.id} className="video-editor-caption-block"
+                              style={{
+                                left: `${total > 0 ? (line.start / total) * 100 : 0}%`,
+                                width: `${total > 0 ? ((line.end - line.start) / total) * 100 : 0}%`,
+                              }} title={line.text}>{line.text}</span>
+                          ))}
+                          {extras.filter((clip) => clip.trackId === track.id).map((clip) => {
+                            const asset = assets[clip.sourcePath]
+                            const peaks = asset && clip.kind === 'musik'
+                              ? peaksSlice(asset.peaks, asset.durationSeconds, clip.startSeconds, clip.endSeconds, 40)
+                              : []
+                            return (
+                              <button key={clip.id} type="button"
+                                aria-selected={selectedExtraId === clip.id}
+                                className={`video-editor-extra-clip${selectedExtraId === clip.id ? ' selected' : ''}`}
+                                style={{
+                                  left: `${total > 0 ? (clip.startAtSeconds / total) * 100 : 0}%`,
+                                  width: `${total > 0 ? (extraClipSeconds(clip) / total) * 100 : 0}%`,
+                                }}
+                                onClick={() => { setSelectedExtraId(clip.id); seekGlobal(clip.startAtSeconds) }}
+                                title={clip.kind === 'teks' ? clip.text : clip.sourceName}>
+                                {clip.kind === 'video' && asset?.framePaths[0] && isTauri() && (
+                                  <img src={convertFileSrc(asset.framePaths[0])} alt="" draggable={false} />
+                                )}
+                                <span>{clip.kind === 'teks' ? clip.text : clip.sourceName}</span>
+                                {peaks.length > 0 && (
+                                  <span className="video-editor-segment-wave" aria-hidden="true">
+                                    {peaks.map((peak, i) => (
+                                      <span key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
+                                    ))}
+                                  </span>
+                                )}
+                                <small>{formatClock(clip.startAtSeconds)} · {extraClipSeconds(clip).toFixed(1)} dtk
+                                  {clip.kind === 'musik' && ` · vol ${Math.round(clip.volume * 100)}%`}</small>
+                              </button>
+                            )
+                          })}
+                          <button type="button" className="video-editor-lane-add"
+                            onClick={() => void addExtraClip(track)}>
+                            <Plus size={14} /> {track.kind === 'teks' ? 'Teks di playhead' : track.kind === 'video' ? 'Video' : 'Musik'}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    <div className="video-editor-playhead" aria-hidden="true"
+                      style={{ left: `calc(118px + (100% - 118px) * ${total > 0 ? playhead / total : 0})` }} />
+                  </div>
+                </div>
+                <div className="video-editor-track-add-row">
+                  <input value={textDraft} placeholder="Teks jalur tambahan, mis. Promo hari ini"
+                    aria-label="Teks jalur tambahan" maxLength={120}
+                    onChange={(event) => setTextDraft(event.target.value)} />
+                  <button type="button" className="button" onClick={() => setShowTrackMenu((v) => !v)}>
+                    <Plus size={15} /> Garis waktu
+                  </button>
+                  {showTrackMenu && (
+                    <span className="video-editor-track-menu">
+                      <button type="button" className="button" onClick={() => addTrack('video')}><Video size={14} /> Video</button>
+                      <button type="button" className="button" onClick={() => addTrack('teks')}><Type size={14} /> Teks</button>
+                      <button type="button" className="button" onClick={() => addTrack('musik')}><Music size={14} /> Musik/Suara</button>
+                    </span>
+                  )}
+                  <button type="button" className="button" onClick={() => void handlePick()}>
+                    <Plus size={15} /> Tambah klip utama
                   </button>
                 </div>
                 <div className="video-editor-actions">
-                  <button
-                    type="button"
-                    className="button button-primary"
-                    onClick={handleSplit}
-                  >
-                    <Scissors size={15} /> Potong di sini · {formatClock(playhead)}
+                  <button type="button" className="button button-primary" onClick={handleSplit}>
+                    <Scissors size={15} /> Potong di sini · {formatTimecode(playhead)}
                   </button>
-                  <button type="button" className="button" onClick={handleDelete}>
-                    <Trash2 size={15} /> Hapus bagian
-                  </button>
-                  <button type="button" className="button" onClick={handleDuplicate}>
-                    <Copy size={15} /> Duplikat
-                  </button>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={handleUndo}
-                    disabled={history.length === 0}
-                  >
+                  <button type="button" className="button" onClick={handleDelete}><Trash2 size={15} /> Hapus bagian</button>
+                  <button type="button" className="button" onClick={handleDuplicate}><Copy size={15} /> Duplikat</button>
+                  <button type="button" className="button" onClick={handleUndo} disabled={history.length === 0}>
                     <Undo2 size={15} /> Urungkan
                   </button>
-                  <button type="button" className="button" onClick={() => handleMove(-1)}>
-                    ← Geser
-                  </button>
-                  <button type="button" className="button" onClick={() => handleMove(1)}>
-                    Geser →
-                  </button>
+                  <button type="button" className="button" onClick={() => handleMove(-1)}>← Geser</button>
+                  <button type="button" className="button" onClick={() => handleMove(1)}>Geser →</button>
                 </div>
-                {selected && (
+                {selectedExtra ? (
+                  <div className="video-editor-segment-controls" aria-label="Klip jalur tambahan terpilih">
+                    <label>Mulai di garis waktu (dtk)
+                      <input type="number" min={0} step={0.1} value={Number(selectedExtra.startAtSeconds.toFixed(2))}
+                        onChange={(event) => updateExtra({ startAtSeconds: Number(event.target.value) })} />
+                    </label>
+                    {selectedExtra.kind === 'teks' ? (
+                      <>
+                        <label>Teks
+                          <input value={selectedExtra.text} maxLength={120}
+                            onChange={(event) => updateExtra({ text: event.target.value })} />
+                        </label>
+                        <label>Durasi tampil (dtk)
+                          <input type="number" min={0.1} max={60} step={0.1} value={selectedExtra.endSeconds}
+                            onChange={(event) => updateExtra({ endSeconds: Number(event.target.value) })} />
+                        </label>
+                      </>
+                    ) : (
+                      <>
+                        <label>Trim mulai (dtk)
+                          <input type="number" min={0} step={0.1} value={Number(selectedExtra.startSeconds.toFixed(2))}
+                            onChange={(event) => updateExtra({ startSeconds: Number(event.target.value) })} />
+                        </label>
+                        <label>Trim selesai (dtk)
+                          <input type="number" min={0} step={0.1} value={Number(selectedExtra.endSeconds.toFixed(2))}
+                            onChange={(event) => updateExtra({ endSeconds: Number(event.target.value) })} />
+                        </label>
+                        <label>Volume {Math.round(selectedExtra.volume * 100)}%
+                          <input type="range" min={0} max={2} step={0.01} value={selectedExtra.volume}
+                            onChange={(event) => updateExtra({ volume: Number(event.target.value) })} />
+                        </label>
+                      </>
+                    )}
+                    <button type="button" className="button"
+                      onClick={() => { setExtras((c) => c.filter((x) => x.id !== selectedExtra.id)); setSelectedExtraId('') }}>
+                      <Trash2 size={15} /> Hapus klip jalur
+                    </button>
+                  </div>
+                ) : selected && (
                   <div className="video-editor-segment-controls">
-                    <label>
-                      Trim mulai (dtk)
-                      <input
-                        type="number"
-                        min={0}
-                        max={selected.sourceDuration}
-                        step={0.1}
+                    <label>Trim mulai (dtk)
+                      <input type="number" min={0} max={selected.sourceDuration} step={0.1}
                         value={Number(selected.startSeconds.toFixed(2))}
-                        onChange={(event) =>
-                          updateSelected({ startSeconds: Number(event.target.value) })
-                        }
-                      />
+                        onChange={(event) => updateSelected({ startSeconds: Number(event.target.value) })} />
                     </label>
-                    <label>
-                      Trim selesai (dtk)
-                      <input
-                        type="number"
-                        min={0}
-                        max={selected.sourceDuration}
-                        step={0.1}
+                    <label>Trim selesai (dtk)
+                      <input type="number" min={0} max={selected.sourceDuration} step={0.1}
                         value={Number(selected.endSeconds.toFixed(2))}
-                        onChange={(event) =>
-                          updateSelected({ endSeconds: Number(event.target.value) })
-                        }
-                      />
+                        onChange={(event) => updateSelected({ endSeconds: Number(event.target.value) })} />
                     </label>
-                    <label>
-                      Kecepatan {selected.speed}×
-                      <input
-                        type="range"
-                        min={0.25}
-                        max={4}
-                        step={0.25}
-                        value={selected.speed}
-                        onChange={(event) =>
-                          updateSelected({ speed: Number(event.target.value) })
-                        }
-                      />
+                    <label>Kecepatan {selected.speed}×
+                      <input type="range" min={0.25} max={4} step={0.25} value={selected.speed}
+                        onChange={(event) => updateSelected({ speed: Number(event.target.value) })} />
                     </label>
-                    <label>
-                      Volume {Math.round(selected.volume * 100)}%
-                      <input
-                        type="range"
-                        min={0}
-                        max={2}
-                        step={0.05}
-                        value={selected.volume}
-                        onChange={(event) =>
-                          updateSelected({ volume: Number(event.target.value) })
-                        }
-                      />
+                    <label>Volume {Math.round(selected.volume * 100)}%
+                      <input type="range" min={0} max={2} step={0.05} value={selected.volume}
+                        onChange={(event) => updateSelected({ volume: Number(event.target.value) })} />
                     </label>
-                    <label>
-                      Transisi ke berikutnya
-                      <select
-                        value={selected.transitionAfter}
+                    <label>Transisi ke berikutnya
+                      <select value={selected.transitionAfter}
                         disabled={selectedIndex >= segments.length - 1}
-                        onChange={(event) =>
-                          updateSelected({
-                            transitionAfter: event.target.value as EditorTransitionKind,
-                          })
-                        }
-                      >
+                        onChange={(event) => updateSelected({ transitionAfter: event.target.value as EditorTransitionKind })}>
                         {TRANSITION_OPTIONS.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label}
-                          </option>
+                          <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
                       </select>
                     </label>
-                    <label>
-                      Durasi transisi (dtk)
-                      <input
-                        type="number"
-                        min={0.1}
-                        max={5}
-                        step={0.1}
-                        value={selected.transitionSeconds}
-                        disabled={
-                          selectedIndex >= segments.length - 1 ||
-                          selected.transitionAfter === 'none'
-                        }
-                        onChange={(event) =>
-                          updateSelected({
-                            transitionSeconds: Number(event.target.value),
-                          })
-                        }
-                      />
+                    <label>Durasi transisi (dtk)
+                      <input type="number" min={0.1} max={5} step={0.1} value={selected.transitionSeconds}
+                        disabled={selectedIndex >= segments.length - 1 || selected.transitionAfter === 'none'}
+                        onChange={(event) => updateSelected({ transitionSeconds: Number(event.target.value) })} />
                     </label>
                   </div>
                 )}
+                <div className="video-editor-step-nav">
+                  <span className="video-editor-hint">Jalur tambahan tampil saat render: video overlay, teks, musik dicampur.</span>
+                  <button type="button" className="button button-primary" onClick={() => setStep(2)}>
+                    Lanjut ke Transkrip &amp; Caption →
+                  </button>
+                </div>
               </>
             )}
           </section>
+          )}
 
+          {step === 2 && (<>
           <section className="panel video-editor-transcript" aria-label="Transkrip">
             <div className="video-editor-section-head">
               <div>
@@ -1358,6 +1568,17 @@ export function VideoEditorPage() {
                 </select>
               </label>
             </div>
+            <div className="video-editor-step-nav">
+              <button type="button" className="button" onClick={() => setStep(1)}>← Kembali potong</button>
+              <button type="button" className="button button-primary" onClick={() => setStep(3)}>
+                Lanjut ke Render →
+              </button>
+            </div>
+          </section>
+          </>)}
+          {step === 3 && (
+          <section className="panel video-editor-render" aria-label="Render">
+            <div className="video-editor-section-head"><h2>3 · Render</h2><span>{segments.length} bagian utama · {extras.length} klip jalur tambahan · {formatClock(total)}</span></div>
             <div className="video-editor-render-row">
               <label className="video-editor-title">
                 Judul hasil produksi
@@ -1420,7 +1641,11 @@ export function VideoEditorPage() {
                 </span>
               </div>
             )}
+            <div className="video-editor-step-nav">
+              <button type="button" className="button" onClick={() => setStep(2)}>← Kembali caption</button>
+            </div>
           </section>
+          )}
         </div>
       </div>
     </div>

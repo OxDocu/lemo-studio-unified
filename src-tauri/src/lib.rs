@@ -5325,6 +5325,26 @@ async fn potong_probe_video(
     Ok(probe)
 }
 
+
+/// Filmstrip + waveform asli satu file bahan (di-cache di temp),
+/// untuk garis waktu multi jalur. Frame dibuka izin pratinjaunya.
+#[tauri::command]
+async fn potong_clip_assets(
+    app: AppHandle,
+    path: String,
+) -> Result<video_editor::ClipAssets, String> {
+    let cache_root = std::env::temp_dir().join("lemo-potong-assets");
+    let assets = tauri::async_runtime::spawn_blocking(move || {
+        video_editor::clip_assets(&path, &cache_root)
+    })
+    .await
+    .map_err(|error| format!("Siapkan filmstrip/waveform berhenti tidak wajar: {error}"))??;
+    for frame in &assets.frame_paths {
+        allow_preview_file(&app, Path::new(frame));
+    }
+    Ok(assets)
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PotongTimelineRequest {
@@ -5372,6 +5392,9 @@ async fn potong_prepare_transcript_audio(
 struct PotongRenderRequest {
     title: String,
     segments: Vec<video_editor::EditorSegment>,
+    /// Klip jalur tambahan multi timeline (video/teks/musik).
+    #[serde(default)]
+    extra_clips: Vec<video_editor::ExtraClip>,
     #[serde(default)]
     use_caption: bool,
     #[serde(default)]
@@ -5476,7 +5499,8 @@ fn potong_render_video_inner(
     })?;
 
     let work = (|| -> Result<AffiliateRenderResult, String> {
-        let timeline_seconds = video_editor::timeline_duration(&request.segments);
+        let timeline_seconds = request.extra_clips.iter().map(|c| c.end_at_seconds())
+            .fold(video_editor::timeline_duration(&request.segments), f64::max);
         let file_name = production_file_name(
             &title,
             "potong-video",
@@ -5505,8 +5529,9 @@ fn potong_render_video_inner(
             };
             emit_potong_progress(app, "render", mapped);
         };
-        let rendered_seconds = video_editor::render_timeline_mp4(
+        let rendered_seconds = video_editor::render_timeline_mp4_extras(
             &request.segments,
+            &request.extra_clips,
             &timeline_path,
             &mut emit_timeline,
         )?;
@@ -5925,6 +5950,7 @@ pub fn run() {
             captions::open_caption_output_folder,
             transitions::join_clips,
             potong_probe_video,
+            potong_clip_assets,
             potong_prepare_transcript_audio,
             potong_render_video,
             product_animation::render_product_animation,

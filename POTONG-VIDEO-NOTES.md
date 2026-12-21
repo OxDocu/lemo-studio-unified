@@ -1,6 +1,53 @@
 # Potong Video + Transkrip + Caption
 
-Visualisasi 76 disetujui user. Halaman `/potong-video` (menu sederhana +
+Visualisasi 80 disetujui user (bertahap bersih multi timeline, lanjutan
+76/78/79). Halaman tidak lagi rame: langkah 1 Potong saja, langkah 2
+Transkrip & Caption, langkah 3 Render — panel langkah lain tersembunyi,
+tab langkah bisa diklik, ada tombol Lanjut/Kembali.
+
+## Multi timeline (visualisasi 80)
+
+- Garis waktu berjalur: **Video utama** (filmstrip thumbnail frame asli
+  + waveform amplitudo asli per bagian), **Teks / Caption** (blok
+  transkrip sejajar waktu + klip teks manual), **Musik / Suara**
+  (waveform asli, volume bawaan 18%). Tombol **+ Garis waktu** menambah
+  jalur Video/Teks/Musik-Suara baru; tiap jalur diisi klip sendiri
+  (+ Video / + Teks di playhead / + Musik), klip bisa dipilih lalu
+  diatur posisi mulai, trim/durasi, teks, volume, hapus.
+- **Zoom presisi**: zoom in/out 1–8× + slider, Pas layar, geser
+  (scroll) garis waktu, penggaris waktu klik-untuk-lompat, tombol
+  frame ◀/▶ (1/30 dtk), timecode mm:ss.cs, playhead oranye menembus
+  semua jalur sinkron pratinjau.
+- Filmstrip/waveform: perintah `potong_clip_assets` — backend FFmpeg
+  mengambil 4–24 frame tersebar + 240 puncak amplitudo PCM asli,
+  di-cache per file (path+ukuran+mtime) di temp; gagal ambil aset =
+  garis waktu tetap jalan tanpa thumbnail. Waveform panel transkrip
+  kini juga dari peaks asli, bukan penanda kepadatan.
+- Render multi jalur (`render_timeline_mp4_extras`): overlay video
+  tambahan full-frame pada rentang waktunya (+ audionya dicampur),
+  teks drawtext kotak di atas, musik `adelay` + `amix normalize=0`,
+  kanvas diperpanjang (tpad/apad) bila jalur tambahan melewati akhir
+  utama; caption terbakar tetap langkah render yang sama, hasil masuk
+  Hasil Produksi. Pratinjau: teks jalur tampil overlay; video overlay
+  dan musik baru tampil/terdengar saat render (dilabeli di UI).
+
+## Bukti tes multi timeline
+
+- Unit Rust harness modul persis: **8/8** (2 baru: graph overlay+
+  drawtext escape+musik amix, peaks PCM). Unit frontend
+  `test:animation` **60/60** (1 baru multi timeline).
+- Render dummy nyata: utama teal 6 dtk + overlay oranye 2–5 dtk +
+  teks "Promo hari ini" 1–3 dtk + musik 0–7 dtk vol 18% → MP4
+  **1080×1920 30fps h264+aac 7,03 dtk** (ffprobe); frame 1,5 dtk
+  teks di atas teal, frame 3 dtk overlay oranye + teks, keduanya
+  dilihat sendiri. Aset dummy: 4 frame filmstrip + 240 peaks,
+  panggilan kedua dari cache.
+- Screenshot final `81-multi-final.png` build asli + mock Tauri:
+  langkah 1 bersih (transkrip/render tersembunyi terverifikasi),
+  3 jalur, 24 thumbnail filmstrip, 136 bar waveform, overflow X 0;
+  klik langkah 2/3 menampilkan panelnya. Sudah dilihat sendiri.
+
+ Halaman `/potong-video` (menu sederhana +
 lanjutan): editor potong dasar pengganti CapCut untuk kebutuhan user,
 sekalian caption sebelum render, hasil masuk Hasil Produksi.
 
@@ -91,10 +138,13 @@ sekalian caption sebelum render, hasil masuk Hasil Produksi.
   folder F: menunggu CI/Windows user. Whisper asli juga menunggu
   Windows user (model base ter-cache di sana; di sini sidecar tidak
   terpasang).
-- Pratinjau tidak menampilkan transisi antar bagian (tampil saat
-  render) dan crop-fill pratinjau memakai object-fit cover.
-- Gelombang suara adalah penanda posisi dengar dari kepadatan baris
-  transkrip, bukan waveform amplitudo asli.
+- Pratinjau tidak menampilkan transisi antar bagian, video overlay,
+  dan musik jalur tambahan (tampil/terdengar saat render); teks jalur
+  tampil overlay. Crop-fill pratinjau memakai object-fit cover.
+- Overlay video tambahan selalu full-frame (belum ada posisi/ukuran/
+  transparansi), teks jalur satu gaya kotak di atas (belum ada pilihan
+  font/posisi), klip jalur belum bisa diseret langsung (atur posisi
+  lewat kolom detik), jalur belum bisa dihapus/diganti nama.
 - Garis waktu tidak tersimpan persisten; tutup halaman = mulai lagi.
   Hasil render tersimpan di Hasil Produksi.
 - Output selalu vertikal 1080×1920; dimensi lain belum ada.

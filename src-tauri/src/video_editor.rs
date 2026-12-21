@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const OUTPUT_WIDTH: u32 = 1080;
@@ -102,6 +102,306 @@ pub fn timeline_duration(segments: &[EditorSegment]) -> f64 {
         }
     }
     total.max(0.0)
+}
+
+
+/// Klip jalur tambahan (multi timeline): video overlay, teks, atau
+/// musik/suara yang diletakkan pada posisi garis waktu utama.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraClip {
+    #[serde(default)]
+    pub id: String,
+    /// "video" | "teks" | "musik"
+    pub kind: String,
+    #[serde(default)]
+    pub source_path: String,
+    #[serde(default)]
+    pub source_name: String,
+    /// Posisi mulai di garis waktu hasil (detik).
+    #[serde(default)]
+    pub start_at_seconds: f64,
+    /// Rentang sumber untuk video/musik.
+    #[serde(default)]
+    pub start_seconds: f64,
+    #[serde(default)]
+    pub end_seconds: f64,
+    #[serde(default = "default_speed")]
+    pub speed: f64,
+    #[serde(default = "default_volume")]
+    pub volume: f64,
+    /// Isi teks untuk kind "teks"; end_seconds = durasi tampil.
+    #[serde(default)]
+    pub text: String,
+}
+
+impl ExtraClip {
+    pub fn effective_seconds(&self) -> f64 {
+        if self.kind == "teks" {
+            self.end_seconds.max(0.0)
+        } else {
+            (self.end_seconds - self.start_seconds).max(0.0) / self.speed.max(0.01)
+        }
+    }
+    pub fn end_at_seconds(&self) -> f64 {
+        self.start_at_seconds + self.effective_seconds()
+    }
+}
+
+const MAX_EXTRA_CLIPS: usize = 30;
+
+pub fn validate_extra_clips(extras: &[ExtraClip]) -> Result<(), String> {
+    if extras.len() > MAX_EXTRA_CLIPS {
+        return Err(format!("Maksimal {MAX_EXTRA_CLIPS} klip jalur tambahan sekali render."));
+    }
+    for (index, clip) in extras.iter().enumerate() {
+        let label = index + 1;
+        if !["video", "teks", "musik"].contains(&clip.kind.as_str()) {
+            return Err(format!("Jenis jalur tambahan {label} tidak dikenal: {}.", clip.kind));
+        }
+        if !clip.start_at_seconds.is_finite() || clip.start_at_seconds < 0.0 {
+            return Err(format!("Posisi klip tambahan {label} tidak valid."));
+        }
+        if clip.effective_seconds() < MIN_SEGMENT_SECONDS {
+            return Err(format!("Klip tambahan {label} terlalu pendek."));
+        }
+        if clip.kind == "teks" {
+            if clip.text.trim().is_empty() {
+                return Err(format!("Teks jalur tambahan {label} masih kosong."));
+            }
+            if clip.text.chars().count() > 120 {
+                return Err(format!("Teks jalur tambahan {label} maksimal 120 karakter."));
+            }
+        } else {
+            if !Path::new(&clip.source_path).is_file() {
+                return Err(format!("File klip tambahan {label} tidak ditemukan: {}", clip.source_path));
+            }
+            if !(MIN_SPEED..=MAX_SPEED).contains(&clip.speed) {
+                return Err(format!("Kecepatan klip tambahan {label} tidak valid."));
+            }
+            if !clip.volume.is_finite() || !(0.0..=MAX_VOLUME).contains(&clip.volume) {
+                return Err(format!("Volume klip tambahan {label} tidak valid."));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn escape_drawtext(text: &str) -> String {
+    text.chars().take(120).collect::<String>()
+        .replace('\\', "\\\\").replace(':', "\\:").replace('\'', "\\'")
+        .replace('%', "\\%").replace('\n', " ")
+}
+
+/// Filtergraph multi jalur: graph utama + overlay video, drawtext,
+/// musik dicampur. Input: segmen utama lalu klip media tambahan
+/// (video/musik) berurutan; teks tanpa input.
+pub fn build_multitrack_filtergraph(
+    segments: &[EditorSegment],
+    sources: &[SourceInfo],
+    extras: &[ExtraClip],
+    extra_sources: &[SourceInfo],
+) -> String {
+    let base = build_filtergraph(segments, sources)
+        .replace("[vout]", "[vbase]").replace("[aout]", "[abase]");
+    let mut parts = vec![base];
+    let total = extras.iter().map(|c| c.end_at_seconds())
+        .fold(timeline_duration(segments), f64::max);
+    let mut current_video = "vbase".to_string();
+    let mut current_audio = "abase".to_string();
+    let mut media_index = 0usize;
+    for (index, clip) in extras.iter().enumerate() {
+        let start = clip.start_at_seconds;
+        let end = clip.end_at_seconds();
+        match clip.kind.as_str() {
+            "video" => {
+                let input = segments.len() + media_index;
+                let source = extra_sources.get(media_index).copied()
+                    .unwrap_or(SourceInfo { duration_seconds: 0.0, has_audio: false });
+                media_index += 1;
+                parts.push(format!(
+                    "[{input}:v]trim=start={}:end={},setpts=(PTS-STARTPTS)/{}+{}/TB,\
+                     scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:force_original_aspect_ratio=increase,\
+                     crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},setsar=1,fps={OUTPUT_FPS},format=yuv420p[ov{index}]",
+                    fmt_graph(clip.start_seconds), fmt_graph(clip.end_seconds),
+                    fmt_graph(clip.speed), fmt_graph(start)));
+                parts.push(format!(
+                    "[{current_video}][ov{index}]overlay=0:0:enable='between(t,{},{})':eof_action=pass[vm{index}]",
+                    fmt_graph(start), fmt_graph(end)));
+                current_video = format!("vm{index}");
+                if source.has_audio && clip.volume > 0.0 {
+                    parts.push(format!(
+                        "[{input}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,{},volume={},\
+                         aresample={OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:sample_rates={OUTPUT_SAMPLE_RATE}:channel_layouts=stereo,\
+                         adelay={}|{}[oa{index}]",
+                        fmt_graph(clip.start_seconds), fmt_graph(clip.end_seconds),
+                        atempo_chain(clip.speed), fmt_graph(clip.volume),
+                        (start * 1000.0).round() as i64, (start * 1000.0).round() as i64));
+                    parts.push(format!(
+                        "[{current_audio}][oa{index}]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am{index}]"));
+                    current_audio = format!("am{index}");
+                }
+            }
+            "musik" => {
+                let input = segments.len() + media_index;
+                media_index += 1;
+                parts.push(format!(
+                    "[{input}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,{},volume={},\
+                     aresample={OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:sample_rates={OUTPUT_SAMPLE_RATE}:channel_layouts=stereo,\
+                     adelay={}|{}[mus{index}]",
+                    fmt_graph(clip.start_seconds), fmt_graph(clip.end_seconds),
+                    atempo_chain(clip.speed), fmt_graph(clip.volume),
+                    (start * 1000.0).round() as i64, (start * 1000.0).round() as i64));
+                parts.push(format!(
+                    "[{current_audio}][mus{index}]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am{index}]"));
+                current_audio = format!("am{index}");
+            }
+            _ => {
+                parts.push(format!(
+                    "[{current_video}]drawtext=text='{}':fontsize=64:fontcolor=white:\
+                     box=1:boxcolor=black@0.55:boxborderw=18:x=(w-text_w)/2:y=h*0.16:\
+                     enable='between(t,{},{})'[vm{index}]",
+                    escape_drawtext(clip.text.trim()), fmt_graph(start), fmt_graph(end)));
+                current_video = format!("vm{index}");
+            }
+        }
+    }
+    // Perpanjang kanvas bila jalur tambahan melewati akhir utama:
+    // tpad video + apad audio sampai total, lalu potong persis total.
+    parts.push(format!(
+        "[{current_video}]tpad=stop_mode=clone:stop_duration={},trim=0:{},setpts=PTS-STARTPTS[vout]",
+        fmt_graph((total - timeline_duration(segments)).max(0.0) + 0.1), fmt_graph(total)));
+    parts.push(format!(
+        "[{current_audio}]apad,atrim=0:{},asetpts=PTS-STARTPTS[aout]", fmt_graph(total)));
+    parts.join(";")
+}
+
+fn probe_media(ffprobe: &str, path: &str, kind: &str, index: usize) -> Result<SourceInfo, String> {
+    let output = Command::new(ffprobe).args([
+        "-v", "error", "-show_entries", "stream=codec_type,duration",
+        "-show_entries", "format=duration", "-of", "json", path,
+    ]).output().map_err(|e| format!("Gagal ffprobe klip tambahan {}: {e}", index + 1))?;
+    if !output.status.success() {
+        return Err(format!("Klip tambahan {} tidak bisa dibaca ({path}).", index + 1));
+    }
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout)
+        .map_err(|_| format!("Hasil ffprobe klip tambahan {} tidak valid.", index + 1))?;
+    let streams = value.get("streams").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let has_video = streams.iter().any(|st| st.get("codec_type").and_then(|k| k.as_str()) == Some("video"));
+    let has_audio = streams.iter().any(|st| st.get("codec_type").and_then(|k| k.as_str()) == Some("audio"));
+    if kind == "video" && !has_video {
+        return Err(format!("Klip tambahan {} tidak punya aliran video.", index + 1));
+    }
+    if kind == "musik" && !has_audio {
+        return Err(format!("Klip musik {} tidak punya aliran audio.", index + 1));
+    }
+    let duration = value.get("format").and_then(|f| f.get("duration"))
+        .and_then(|d| d.as_str()).and_then(|d| d.parse::<f64>().ok())
+        .filter(|d| *d > 0.0).unwrap_or(0.0);
+    Ok(SourceInfo { duration_seconds: duration, has_audio })
+}
+
+/// Aset garis waktu satu file: thumbnail filmstrip + puncak waveform
+/// amplitudo asli, di-cache per file (path+ukuran+mtime).
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipAssets {
+    pub duration_seconds: f64,
+    pub has_audio: bool,
+    pub frame_paths: Vec<String>,
+    pub peaks: Vec<f64>,
+}
+
+fn cache_key(path: &Path) -> String {
+    let meta = std::fs::metadata(path).ok();
+    let size = meta.as_ref().map(|m| m.len()).unwrap_or(0);
+    let mtime = meta.and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs()).unwrap_or(0);
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in format!("{}|{size}|{mtime}", path.display()).bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+pub fn clip_assets(path: &str, cache_root: &Path) -> Result<ClipAssets, String> {
+    let source = Path::new(path.trim());
+    if !source.is_file() {
+        return Err(format!("File tidak ditemukan: {path}"));
+    }
+    let ffmpeg = find_tool("LEMO_FFMPEG", "ffmpeg", "FFmpeg")?;
+    let ffprobe = find_tool("LEMO_FFPROBE", "ffprobe", "ffprobe")?;
+    let info = probe_media(&ffprobe, path, "video", 0)
+        .or_else(|_| probe_media(&ffprobe, path, "musik", 0))?;
+    if info.duration_seconds <= 0.0 {
+        return Err("Durasi file tidak terbaca untuk filmstrip/waveform.".to_string());
+    }
+    let dir: PathBuf = cache_root.join(cache_key(source));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Folder cache garis waktu gagal dibuat: {e}"))?;
+    let peaks_path = dir.join("peaks.json");
+    let frame_count = ((info.duration_seconds / 2.0).ceil() as usize).clamp(4, 24);
+    let mut frame_paths: Vec<String> = (0..frame_count)
+        .map(|i| dir.join(format!("frame-{i:02}.jpg")).to_string_lossy().into_owned()).collect();
+    let cached = peaks_path.is_file() && frame_paths.iter().all(|f| Path::new(f).is_file());
+    let peaks: Vec<f64> = if cached {
+        serde_json::from_str(&std::fs::read_to_string(&peaks_path).unwrap_or_default())
+            .unwrap_or_default()
+    } else {
+        // Filmstrip: frame tersebar merata sepanjang file.
+        let fps = frame_count as f64 / info.duration_seconds;
+        let pattern = dir.join("frame-%02d.jpg");
+        let status = Command::new(&ffmpeg).args([
+            "-hide_banner", "-y", "-i", path,
+            "-vf", &format!("fps={fps:.4},scale=180:-2"),
+            "-frames:v", &frame_count.to_string(), "-q:v", "5", "-start_number", "0",
+            &pattern.to_string_lossy(),
+        ]).stdout(Stdio::null()).stderr(Stdio::null()).status()
+            .map_err(|e| format!("Gagal membuat filmstrip: {e}"))?;
+        if !status.success() {
+            // File audio murni: tanpa filmstrip, waveform saja.
+            frame_paths.clear();
+        } else {
+            frame_paths.retain(|f| Path::new(f).is_file());
+        }
+        // Waveform: decode mono 8 kHz, puncak per ember (240 ember).
+        let peaks = if info.has_audio {
+            let output = Command::new(&ffmpeg).args([
+                "-hide_banner", "-v", "error", "-i", path,
+                "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-",
+            ]).output().map_err(|e| format!("Gagal membaca waveform: {e}"))?;
+            if output.status.success() {
+                compute_peaks(&output.stdout, 240)
+            } else { Vec::new() }
+        } else { Vec::new() };
+        let _ = std::fs::write(&peaks_path, serde_json::to_string(&peaks).unwrap_or_default());
+        peaks
+    };
+    Ok(ClipAssets {
+        duration_seconds: info.duration_seconds,
+        has_audio: info.has_audio,
+        frame_paths,
+        peaks,
+    })
+}
+
+pub fn compute_peaks(pcm_s16le: &[u8], buckets: usize) -> Vec<f64> {
+    let samples = pcm_s16le.len() / 2;
+    if samples == 0 || buckets == 0 { return Vec::new(); }
+    let per = (samples as f64 / buckets as f64).ceil().max(1.0) as usize;
+    let mut peaks = Vec::new();
+    let mut index = 0;
+    while index < samples {
+        let mut peak = 0.0_f64;
+        for sample in index..(index + per).min(samples) {
+            let value = i16::from_le_bytes([pcm_s16le[sample * 2], pcm_s16le[sample * 2 + 1]]);
+            peak = peak.max((value as f64 / 32768.0).abs());
+        }
+        peaks.push((peak * 1000.0).round() / 1000.0);
+        index += per;
+    }
+    peaks
 }
 
 fn fmt_id(seconds: f64) -> String {
@@ -555,7 +855,18 @@ pub fn render_timeline_mp4(
     output_path: &Path,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
+    render_timeline_mp4_extras(segments, &[], output_path, on_progress)
+}
+
+/// Render multi jalur: utama + overlay video/teks/musik.
+pub fn render_timeline_mp4_extras(
+    segments: &[EditorSegment],
+    extras: &[ExtraClip],
+    output_path: &Path,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<f64, String> {
     validate_segments(segments)?;
+    validate_extra_clips(extras)?;
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() && !parent.is_dir() {
             return Err(format!("Folder hasil tidak ditemukan: {}", parent.display()));
@@ -569,9 +880,24 @@ pub fn render_timeline_mp4(
     let ffmpeg = find_tool("LEMO_FFMPEG", "ffmpeg", "FFmpeg")?;
     let ffprobe = find_tool("LEMO_FFPROBE", "ffprobe", "ffprobe")?;
     let sources = probe_and_clamp(&ffprobe, segments)?;
-    let graph = build_filtergraph(segments, &sources);
-    let total = timeline_duration(segments);
+    let mut extra_sources = Vec::new();
+    for (index, clip) in extras.iter().enumerate() {
+        if clip.kind != "teks" {
+            extra_sources.push(probe_media(&ffprobe, &clip.source_path, &clip.kind, index)?);
+        }
+    }
+    let graph = if extras.is_empty() {
+        build_filtergraph(segments, &sources)
+    } else {
+        build_multitrack_filtergraph(segments, &sources, extras, &extra_sources)
+    };
+    let total = extras.iter().map(|c| c.end_at_seconds())
+        .fold(timeline_duration(segments), f64::max);
     let mut args = input_args(segments);
+    for clip in extras.iter().filter(|c| c.kind != "teks") {
+        args.push("-i".into());
+        args.push(clip.source_path.clone());
+    }
     args.extend([
         "-filter_complex".into(),
         graph,
@@ -762,5 +1088,38 @@ mod tests {
         let mut b = segment(0.0, 8.0, 1.0, "none", 0.5);
         b.source_path = bad.source_path.clone();
         assert!(validate_segments(&[a, b]).is_err(), "overlap kepanjangan");
+    }
+    #[test]
+    fn multitrack_graph_overlay_text_music() {
+        let segments = [segment(0.0, 6.0, 1.0, "none", 0.5)];
+        let extras = vec![
+            ExtraClip { id: "a".into(), kind: "video".into(), source_path: "o.mp4".into(),
+                source_name: String::new(), start_at_seconds: 2.0, start_seconds: 0.0,
+                end_seconds: 3.0, speed: 1.0, volume: 0.5, text: String::new() },
+            ExtraClip { id: "b".into(), kind: "teks".into(), source_path: String::new(),
+                source_name: String::new(), start_at_seconds: 1.0, start_seconds: 0.0,
+                end_seconds: 2.0, speed: 1.0, volume: 1.0, text: "Promo: 50%".into() },
+            ExtraClip { id: "c".into(), kind: "musik".into(), source_path: "m.mp3".into(),
+                source_name: String::new(), start_at_seconds: 0.0, start_seconds: 0.0,
+                end_seconds: 6.0, speed: 1.0, volume: 0.18, text: String::new() },
+        ];
+        let graph = build_multitrack_filtergraph(&segments, &[source(true)], &extras,
+            &[source(true), source(true)]);
+        assert!(graph.contains("overlay=0:0:enable='between(t,2.000,5.000)'"), "{graph}");
+        assert!(graph.contains("drawtext=text='Promo\\: 50\\%'"), "{graph}");
+        assert!(graph.contains("volume=0.180"), "{graph}");
+        assert!(graph.contains("amix=inputs=2"), "{graph}");
+        assert!(graph.ends_with("[aout]"), "{graph}");
+        assert!(validate_extra_clips(&extras[1..2]).is_ok());
+    }
+
+    #[test]
+    fn peaks_from_pcm() {
+        let mut pcm = Vec::new();
+        for value in [0i16, 16384, -32768, 100] { pcm.extend(value.to_le_bytes()); }
+        let peaks = compute_peaks(&pcm, 2);
+        assert_eq!(peaks.len(), 2);
+        assert!((peaks[0] - 0.5).abs() < 0.01);
+        assert!((peaks[1] - 1.0).abs() < 0.01);
     }
 }

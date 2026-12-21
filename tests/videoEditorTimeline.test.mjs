@@ -61,3 +61,26 @@ test('tanda tangan berubah saat garis waktu berubah', () => {
   assert.notEqual(timelineSignature(a), timelineSignature(b))
   assert.equal(timelineSignature(a), timelineSignature([segment(0, 4, 1)]))
 })
+
+import {
+  clampExtraClip,
+  extraClipEndAt,
+  formatTimecode,
+  multitrackDuration,
+  peaksSlice,
+} from '../src/lib/videoEditorTimeline.ts'
+
+test('multi timeline: durasi total mengikuti jalur tambahan terpanjang', () => {
+  const main = [segment(0, 6, 1)]
+  const music = {
+    id: 'm', trackId: 't', kind: 'musik', sourcePath: '/m.mp3', sourceName: 'm.mp3',
+    sourceDuration: 30, startAtSeconds: 4, startSeconds: 0, endSeconds: 5,
+    speed: 1, volume: 0.18, text: '',
+  }
+  const text = { ...music, id: 'x', kind: 'teks', startAtSeconds: 1, endSeconds: 2, text: 'Promo' }
+  assert.equal(extraClipEndAt(music), 9)
+  assert.equal(multitrackDuration(main, [music, text]), 9)
+  assert.equal(clampExtraClip({ ...music, volume: 9, startAtSeconds: -2 }).volume, 2)
+  assert.equal(formatTimecode(72.08), '01:12.08')
+  assert.deepEqual(peaksSlice([0, 0.5, 1, 0.25], 4, 1, 3, 2), [0.5, 1])
+})
