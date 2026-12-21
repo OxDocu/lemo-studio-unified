@@ -16,6 +16,11 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
   generator lokal; suara AI ikut rotasi Gemini, baca foto tetap Gemini.
 
 ### Diubah
+- Batas durasi mode motion diperluas 15–25 menjadi 10–60 detik
+  (frontend + Rust konsisten, renderer tidak mengunci durasi): sinkron
+  suara 27 detik tidak lagi ditolak render. Peringatan storyboard kini
+  memakai durasi efektif sinkron suara dan pesan error Bahasa Indonesia
+  menyebut durasi sekarang. Mode Klasik dan proyek lama tidak berubah.
 - Panel segmen video afiliasi dirapatkan (visualisasi 62/63 disetujui
   user): kartu segmen/platform 40px satu baris nama, gap/padding 8px,
   baris profil Shopee 36px, kartu dimensi berikutnya 36px. Teks

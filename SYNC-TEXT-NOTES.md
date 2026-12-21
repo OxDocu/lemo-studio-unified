@@ -90,9 +90,11 @@ panjang kata. Dilabeli "estimasi" di panel, preview, dan data
 - Kualitas timing mengikuti model `base`: kata asing/brand bisa meleset,
   pencocokan ke script memperbaikinya sebisa mungkin; hitungan "cocok"
   ditampilkan apa adanya.
-- Mode motion tetap mensyaratkan total durasi 15–25 detik; bila voice-over
-  membuat total sinkron di luar rentang itu, render motion ditolak dengan
-  pesan lama — sesuaikan kecepatan/panjang narasi.
+- Mode motion mensyaratkan total durasi 10–60 detik (diperluas dari
+  15–25 detik setelah sinkron suara 27 detik pengguna ditolak); bila
+  voice-over membuat total sinkron di luar rentang itu, render motion
+  ditolak dengan pesan Bahasa Indonesia — sesuaikan kecepatan/panjang
+  narasi.
 - Preview sinkron hanya visual (jam scene berputar), belum memutar audio.
 - Compile Rust + render MP4 sinkron di Windows pengguna/CI belum terbukti
   saat catatan ini ditulis.

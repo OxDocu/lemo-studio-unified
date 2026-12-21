@@ -2117,6 +2117,24 @@ fn synced_scene_timings(
     Some((durations, words, total))
 }
 
+// Total duration window for motion-graphic modes, storyboard or
+// voice-synced. Keep in sync with MOTION_MIN/MAX_DURATION_SECONDS in
+// src/lib/motionModes.ts. Classic mode keeps its wider legacy range.
+const MOTION_MIN_DURATION_SECONDS: f64 = 10.0;
+const MOTION_MAX_DURATION_SECONDS: f64 = 60.0;
+
+fn validate_motion_duration(motion_mode: &str, duration_seconds: f64) -> Result<(), String> {
+    if motion_mode != "classic"
+        && !(MOTION_MIN_DURATION_SECONDS..=MOTION_MAX_DURATION_SECONDS).contains(&duration_seconds)
+    {
+        return Err(format!(
+            "Mode motion butuh total durasi {}–{} detik (sekarang {duration_seconds:.1} detik). Sesuaikan durasi adegan atau narasi sebelum render.",
+            MOTION_MIN_DURATION_SECONDS as u32, MOTION_MAX_DURATION_SECONDS as u32
+        ));
+    }
+    Ok(())
+}
+
 fn prepare_render_job(
     app_data: &Path,
     project_id: i64,
@@ -2357,12 +2375,7 @@ fn prepare_render_job(
         } else {
             "classic".to_string()
         };
-        if motion_mode != "classic" && !(15.0..=25.0).contains(&duration_seconds) {
-            return Err(
-                "Motion graphic videos must total 15-25 seconds. Adjust the storyboard duration before rendering."
-                    .to_string(),
-            );
-        }
+        validate_motion_duration(&motion_mode, duration_seconds)?;
 
         let data = RenderDemoData {
             product_name: workflow.product.product_name.clone(),
@@ -5855,6 +5868,27 @@ mod tests {
         }
 
         fs::remove_dir_all(&directory).expect("clean audio-matrix directory");
+    }
+
+    #[test]
+    fn motion_duration_allows_voice_synced_27_seconds() {
+        // Regression: a 27s voice-synced storyboard was rejected by the
+        // old 15-25s motion window.
+        assert!(validate_motion_duration("pastel-pop", 27.0).is_ok());
+        assert!(validate_motion_duration("custom", 27.0).is_ok());
+        assert!(validate_motion_duration("pastel-pop", 10.0).is_ok());
+        assert!(validate_motion_duration("pastel-pop", 60.0).is_ok());
+        // Legacy projects inside the old window keep rendering.
+        assert!(validate_motion_duration("pastel-pop", 15.0).is_ok());
+        assert!(validate_motion_duration("pastel-pop", 25.0).is_ok());
+        // Classic keeps its wider legacy range.
+        assert!(validate_motion_duration("classic", 5.0).is_ok());
+        assert!(validate_motion_duration("classic", 90.0).is_ok());
+        let error = validate_motion_duration("pastel-pop", 61.0)
+            .expect_err("over-long motion render must be rejected");
+        assert!(error.contains("10–60 detik"), "{error}");
+        assert!(error.contains("61.0 detik"), "{error}");
+        assert!(validate_motion_duration("pastel-pop", 9.9).is_err());
     }
 
     #[test]

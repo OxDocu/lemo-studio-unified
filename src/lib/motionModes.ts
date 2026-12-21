@@ -33,6 +33,18 @@ export const MOTION_MODES: MotionModeOption[] = [
   { id: 'kopi-susu', label: 'Kopi Susu' },
 ]
 
+// Total duration window for motion-graphic modes, storyboard or
+// voice-synced. Keep in sync with MOTION_MIN/MAX_DURATION_SECONDS in
+// src-tauri/src/lib.rs. Classic mode keeps its wider legacy range.
+export const MOTION_MIN_DURATION_SECONDS = 10
+export const MOTION_MAX_DURATION_SECONDS = 60
+
+export function isMotionDurationAllowed(totalSeconds: number): boolean {
+  return Number.isFinite(totalSeconds)
+    && totalSeconds >= MOTION_MIN_DURATION_SECONDS
+    && totalSeconds <= MOTION_MAX_DURATION_SECONDS
+}
+
 export function isMotionMode(mode: string | undefined): boolean {
   if (!mode || mode === 'classic') return false
   // Custom modes (custom:<id>) render through the same motion-graphic

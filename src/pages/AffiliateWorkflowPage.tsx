@@ -41,7 +41,7 @@ import {
   ttsVoiceOptions,
 } from '../lib/geminiDirector'
 import { analyzeComposition, buildSmartTimeline, type CompositionAnalysisRequest } from '../lib/motionGraphics'
-import { isMotionMode } from '../lib/motionModes'
+import { MOTION_MAX_DURATION_SECONDS, MOTION_MIN_DURATION_SECONDS, isMotionDurationAllowed, isMotionMode } from '../lib/motionModes'
 import {
   customShopeeProfileRanges,
   defaultCustomShopeeProfileSettings,
@@ -1869,9 +1869,9 @@ export function AffiliateWorkflowPage() {
             }
             value={workflow.motionMode ?? 'classic'}
           />
-          {isMotionMode(workflow.motionMode) && (totalSceneDuration < 15 || totalSceneDuration > 25) && (
+          {isMotionMode(workflow.motionMode) && !isMotionDurationAllowed(syncedTotal ?? totalSceneDuration) && (
             <div className="form-error" role="alert">
-              Motion graphic modes need a total storyboard duration of 15–25 seconds (currently {totalSceneDuration}s). Adjust scene durations before rendering.
+              Mode motion butuh total durasi {MOTION_MIN_DURATION_SECONDS}–{MOTION_MAX_DURATION_SECONDS} detik (sekarang {(syncedTotal ?? totalSceneDuration).toFixed(1)} detik). Sesuaikan durasi adegan atau narasi sebelum render.
             </div>
           )}
           {sceneError && <div className="form-error" role="alert">{sceneError}</div>}
