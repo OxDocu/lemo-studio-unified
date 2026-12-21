@@ -6,6 +6,21 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Ditambah
+- Potong Video + Transkrip + Caption (visualisasi 76 disetujui user):
+  halaman editor potong dasar — Masukkan Video picker multi-file +
+  seret & letakkan, tambah klip, garis waktu bagian, potong di
+  playhead, hapus/duplikat/urungkan/geser urutan, trim, kecepatan
+  0,25–4×, volume, transisi antar bagian, pratinjau 9:16. Langkah 2A
+  Transkrip otomatis: Whisper lokal mendengar audio gabungan garis
+  waktu hasil potongan (bukan file asli), progress jujur, baris edit
+  sambil dengar + Perbaiki dengan AI, transkrip basi ditandai bila
+  garis waktu berubah. Langkah 2B model caption + animasi teks +
+  animasi kotak + posisi aman. Render sekali jadi MP4 caption
+  terbakar (atau tanpa caption) langsung masuk Hasil Produksi folder
+  pilihan dengan nama file otomatis judul-potong-video-durasi-
+  tanggal-jam.mp4, manifest, thumbnail, deskripsi cuplikan transkrip.
+
+### Ditambah
 - Hasil Produksi (visualisasi 70 disetujui user, tanpa akun/antrean):
   pengaturan folder hasil produksi (mis. F:\Lemo Hasil Produksi) dengan
   pindah hasil lama tanpa menimpa, nama file otomatis

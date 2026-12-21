@@ -19,6 +19,7 @@ pub mod captions;
 pub mod clipper;
 pub mod skills;
 pub mod transitions;
+pub mod video_editor;
 pub mod product_animation;
 pub mod downloader;
 pub mod converter;
@@ -5281,6 +5282,326 @@ fn open_production_folder(
     Ok(())
 }
 
+
+// ---------- Potong Video + Transkrip + Caption ----------
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PotongProgress {
+    phase: String,
+    percent: f64,
+}
+
+fn emit_potong_progress(app: &AppHandle, phase: &str, percent: f64) {
+    let _ = app.emit(
+        "potong-render-progress",
+        PotongProgress {
+            phase: phase.to_string(),
+            percent,
+        },
+    );
+}
+
+/// Izinkan file pilihan pengguna diputar pratinjau lewat asset protocol
+/// (scope bawaan hanya folder app-data). Hanya file yang barusan
+/// dipilih/dijatuhkan pengguna sendiri yang dibuka.
+fn allow_preview_file(app: &AppHandle, path: &Path) {
+    let _ = app.asset_protocol_scope().allow_file(path);
+}
+
+/// Probe satu video bahan + buka izin pratinjau file itu.
+#[tauri::command]
+async fn potong_probe_video(
+    app: AppHandle,
+    path: String,
+) -> Result<captions::CaptionVideoProbe, String> {
+    let probe_path = path.clone();
+    let probe = tauri::async_runtime::spawn_blocking(move || {
+        captions::probe_caption_video_inner(&probe_path)
+    })
+    .await
+    .map_err(|error| format!("Probe video berhenti tidak wajar: {error}"))??;
+    allow_preview_file(&app, Path::new(path.trim()));
+    Ok(probe)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PotongTimelineRequest {
+    segments: Vec<video_editor::EditorSegment>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PotongTranscriptAudio {
+    audio_path: String,
+    duration_seconds: f64,
+}
+
+/// Render audio gabungan garis waktu hasil potongan (WAV sementara)
+/// supaya transkrip Whisper mendengar persis hasil potongan, bukan
+/// file asli. Progress fase "audio" lewat event potong-render-progress.
+#[tauri::command]
+async fn potong_prepare_transcript_audio(
+    app: AppHandle,
+    request: PotongTimelineRequest,
+) -> Result<PotongTranscriptAudio, String> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let directory = std::env::temp_dir().join("lemo-potong-video");
+    let audio_path = directory.join(format!("transkrip-{stamp}.wav"));
+    let render_app = app.clone();
+    let render_path = audio_path.clone();
+    let duration = tauri::async_runtime::spawn_blocking(move || {
+        let mut emit = |percent: f64| emit_potong_progress(&render_app, "audio", percent);
+        video_editor::render_timeline_audio(&request.segments, &render_path, &mut emit)
+    })
+    .await
+    .map_err(|error| format!("Siapkan audio transkrip berhenti tidak wajar: {error}"))??;
+    allow_preview_file(&app, &audio_path);
+    Ok(PotongTranscriptAudio {
+        audio_path: audio_path.to_string_lossy().into_owned(),
+        duration_seconds: duration,
+    })
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PotongRenderRequest {
+    title: String,
+    segments: Vec<video_editor::EditorSegment>,
+    #[serde(default)]
+    use_caption: bool,
+    #[serde(default)]
+    words_json: String,
+    #[serde(default)]
+    preset_id: String,
+    #[serde(default = "default_true")]
+    use_model: bool,
+    #[serde(default)]
+    use_animation: bool,
+    #[serde(default)]
+    animation_id: String,
+    #[serde(default)]
+    box_animation_id: String,
+    #[serde(default = "default_caption_x")]
+    x_percent: f64,
+    #[serde(default = "default_caption_y")]
+    y_percent: f64,
+    #[serde(default = "default_caption_align")]
+    align: String,
+    #[serde(default = "default_caption_scale")]
+    scale_percent: f64,
+    /// Cuplikan transkrip untuk deskripsi Hasil Produksi (boleh kosong).
+    #[serde(default)]
+    description: String,
+}
+
+fn default_caption_x() -> f64 {
+    45.0
+}
+fn default_caption_y() -> f64 {
+    58.0
+}
+fn default_caption_align() -> String {
+    "tengah".to_string()
+}
+fn default_caption_scale() -> f64 {
+    100.0
+}
+
+/// Render garis waktu sekali jadi MP4 (dengan caption terbakar bila
+/// diminta) langsung masuk Hasil Produksi: folder pilihan pengguna,
+/// nama file otomatis judul-potong-video-durasi-tanggal-jam.mp4,
+/// manifest + thumbnail seperti render afiliasi.
+#[tauri::command]
+async fn potong_render_video(
+    app: AppHandle,
+    request: PotongRenderRequest,
+) -> Result<AffiliateRenderResult, String> {
+    let app_data = production_app_data(&app)?;
+    if request.use_caption {
+        let words: serde_json::Value = serde_json::from_str(&request.words_json)
+            .map_err(|_| "Data kata caption tidak valid. Transkrip ulang dulu.".to_string())?;
+        if words.as_array().map(|list| list.is_empty()).unwrap_or(true) {
+            return Err(
+                "Caption belum ada isinya. Jalankan Transkrip otomatis dulu,                  atau render tanpa caption."
+                    .to_string(),
+            );
+        }
+    }
+    let render_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        potong_render_video_inner(&render_app, &app_data, &request)
+    })
+    .await
+    .map_err(|error| format!("Render Potong Video berhenti tidak wajar: {error}"))?
+}
+
+fn potong_render_video_inner(
+    app: &AppHandle,
+    app_data: &Path,
+    request: &PotongRenderRequest,
+) -> Result<AffiliateRenderResult, String> {
+    video_editor::validate_segments(&request.segments)?;
+    let title = {
+        let trimmed = request.title.trim();
+        if trimmed.is_empty() {
+            "Potong Video".to_string()
+        } else {
+            trimmed.chars().take(120).collect::<String>()
+        }
+    };
+    let created_at: u64 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("Waktu render tidak terbaca: {error}"))?
+        .as_millis()
+        .try_into()
+        .map_err(|_| "Waktu render di luar jangkauan.".to_string())?;
+    // Id proyek negatif unik per render: folder hasil tetap pola
+    // root/<id>/render-*/ yang dikenali Hasil Produksi, grupnya
+    // memakai judul video ini.
+    let project_id = -((created_at / 1000) as i64).max(1);
+    let root = resolved_production_root(app_data);
+    let render_directory = root
+        .join(project_id.to_string())
+        .join(format!("render-{created_at}-potong-video"));
+    fs::create_dir_all(&render_directory).map_err(|error| {
+        format!(
+            "Folder hasil produksi {} tidak bisa dibuat: {error}",
+            render_directory.display()
+        )
+    })?;
+
+    let work = (|| -> Result<AffiliateRenderResult, String> {
+        let timeline_seconds = video_editor::timeline_duration(&request.segments);
+        let file_name = production_file_name(
+            &title,
+            "potong-video",
+            timeline_seconds,
+            created_at,
+        );
+        let output_path = render_directory.join(&file_name);
+        // Dengan caption: garis waktu dirender ke file sementara dulu,
+        // lalu caption dibakar ke file final dalam render yang sama.
+        let timeline_path = if request.use_caption {
+            std::env::temp_dir()
+                .join("lemo-potong-video")
+                .join(format!("garis-waktu-{created_at}.mp4"))
+        } else {
+            output_path.clone()
+        };
+        if let Some(parent) = timeline_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|error| format!("Folder sementara gagal dibuat: {error}"))?;
+        }
+        let mut emit_timeline = |percent: f64| {
+            let mapped = if request.use_caption {
+                percent * 0.55
+            } else {
+                percent
+            };
+            emit_potong_progress(app, "render", mapped);
+        };
+        let rendered_seconds = video_editor::render_timeline_mp4(
+            &request.segments,
+            &timeline_path,
+            &mut emit_timeline,
+        )?;
+
+        let (duration_seconds, width, height, has_audio) = if request.use_caption {
+            let caption_request = captions::CaptionRenderRequest {
+                input_path: timeline_path.to_string_lossy().into_owned(),
+                output_path: output_path.to_string_lossy().into_owned(),
+                words_json: request.words_json.clone(),
+                preset_id: request.preset_id.clone(),
+                x_percent: request.x_percent,
+                y_percent: request.y_percent,
+                align: request.align.clone(),
+                scale_percent: request.scale_percent,
+                use_model: request.use_model,
+                use_animation: request.use_animation,
+                animation_id: request.animation_id.clone(),
+                box_animation_id: request.box_animation_id.clone(),
+            };
+            let mut emit_caption = |percent: f64| {
+                emit_potong_progress(app, "caption", 55.0 + percent * 0.45);
+            };
+            let result =
+                captions::render_caption_video_inner(&caption_request, &mut emit_caption);
+            let _ = fs::remove_file(&timeline_path);
+            let result = result?;
+            (
+                result.duration_seconds,
+                result.width.min(u16::MAX as u32) as u16,
+                result.height.min(u16::MAX as u32) as u16,
+                result.has_audio,
+            )
+        } else {
+            (
+                rendered_seconds,
+                video_editor::OUTPUT_WIDTH as u16,
+                video_editor::OUTPUT_HEIGHT as u16,
+                true,
+            )
+        };
+
+        let thumbnail_path = extract_production_thumbnail(&output_path, &render_directory, None);
+        let description = request.description.trim().chars().take(2000).collect::<String>();
+        let mut hashtags: Vec<String> = Vec::new();
+        for word in title.split_whitespace() {
+            let slug = slugify_production_name(word).replace('-', "");
+            if slug.chars().count() >= 3 && hashtags.len() < 6 {
+                let tag = format!("#{slug}");
+                if !hashtags.contains(&tag) {
+                    hashtags.push(tag);
+                }
+            }
+        }
+        let result = AffiliateRenderResult {
+            profile_id: "potong-video".to_string(),
+            profile_label: if request.use_caption {
+                "Potong Video + Caption".to_string()
+            } else {
+                "Potong Video".to_string()
+            },
+            variants: Vec::new(),
+            output_path: output_path.to_string_lossy().into_owned(),
+            output_directory: render_directory.to_string_lossy().into_owned(),
+            width,
+            height,
+            fps: video_editor::OUTPUT_FPS as u16,
+            duration_seconds,
+            has_audio,
+            created_at,
+            project_id,
+            product_name: title.clone(),
+            file_name,
+            description,
+            hashtags,
+            description_source: if request.use_caption {
+                "transkrip-potong-video".to_string()
+            } else {
+                "potong-video".to_string()
+            },
+            posted: false,
+            size_bytes: fs::metadata(&output_path).map(|meta| meta.len()).unwrap_or(0),
+            thumbnail_path,
+        };
+        write_render_manifest(&render_directory, &result)?;
+        emit_potong_progress(app, "selesai", 100.0);
+        Ok(result)
+    })();
+
+    if work.is_err() {
+        // Jangan tinggalkan folder hasil setengah jadi di Hasil Produksi.
+        let _ = fs::remove_dir_all(&render_directory);
+    }
+    work
+}
+
 fn resolve_generation_reference_image(
     connection: &Connection,
     storage_root: &Path,
@@ -5603,6 +5924,9 @@ pub fn run() {
             captions::render_caption_video,
             captions::open_caption_output_folder,
             transitions::join_clips,
+            potong_probe_video,
+            potong_prepare_transcript_audio,
+            potong_render_video,
             product_animation::render_product_animation,
             downloader::downloader_probe,
             downloader::download_file,

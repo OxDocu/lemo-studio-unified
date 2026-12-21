@@ -32,6 +32,27 @@ export async function pickFile(
   }
 }
 
+/** Pilih beberapa file sekaligus; kosong bila batal / di luar Tauri. */
+export async function pickFiles(
+  filters: FileFilter[],
+  options: { title?: string; defaultPath?: string } = {},
+): Promise<string[]> {
+  if (!isTauri()) return []
+  try {
+    const selected = await open({
+      multiple: true,
+      directory: false,
+      filters,
+      title: options.title,
+      defaultPath: options.defaultPath || undefined,
+    })
+    if (Array.isArray(selected)) return selected.filter((v) => typeof v === 'string')
+    return typeof selected === 'string' ? [selected] : []
+  } catch {
+    return []
+  }
+}
+
 export async function pickFolder(
   options: { title?: string; defaultPath?: string } = {},
 ): Promise<string | null> {

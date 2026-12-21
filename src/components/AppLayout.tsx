@@ -47,6 +47,7 @@ const navigation: {
       { label: 'Clipper', to: '/clipper', icon: Scissors },
       { label: 'Skills', to: '/skills', icon: BookOpen },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Potong Video', to: '/potong-video', icon: Scissors },
       { label: 'Animasi Produk', to: '/animasi-produk', icon: Images },
       { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
       { label: 'Mode Video Saya', to: '/pra-produksi/mode-video', icon: Palette },
@@ -72,6 +73,7 @@ const simpleGroups: {
       { label: 'Beranda', to: '/', icon: LayoutDashboard },
       { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Potong Video', to: '/potong-video', icon: Scissors },
       { label: 'Animasi Produk', to: '/animasi-produk', icon: Images },
       { label: 'Potong Jadi Shorts', to: '/clipper', icon: Scissors },
       { label: 'Caption', to: '/captions', icon: Captions },
@@ -111,6 +113,7 @@ const pageNames: Record<string, string> = {
   '/konverter': 'Konverter',
   '/animasi-produk': 'Animasi Produk',
   '/hasil-produksi': 'Hasil Produksi',
+  '/potong-video': 'Potong Video',
   '/settings': 'Settings & AI providers',
 }
 

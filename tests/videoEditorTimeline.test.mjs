@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  clampTrim,
+  makeSegment,
+  segmentAtTime,
+  segmentEffectiveSeconds,
+  segmentOffsets,
+  splitSegmentAt,
+  timelineDuration,
+  timelineSignature,
+} from '../src/lib/videoEditorTimeline.ts'
+
+function segment(start, end, speed = 1, transitionAfter = 'none', transitionSeconds = 0.5) {
+  const base = makeSegment('/video/produk.mp4', 'produk.mp4', 60)
+  return { ...base, startSeconds: start, endSeconds: end, speed, transitionAfter, transitionSeconds }
+}
+
+test('durasi efektif mengikuti kecepatan dan overlap transisi', () => {
+  const segments = [segment(1, 9, 2, 'fade', 0.5), segment(0, 6, 1)]
+  assert.equal(segmentEffectiveSeconds(segments[0]), 4)
+  assert.equal(timelineDuration(segments), 9.5)
+  assert.deepEqual(segmentOffsets(segments), [0, 3.5])
+})
+
+test('potong di playhead membagi rentang sumber dengan benar', () => {
+  const segments = [segment(2, 10, 2, 'fade', 0.5), segment(0, 4, 1)]
+  // Playhead 1 dtk di garis waktu = 2 dtk sumber @2x -> potong di 4.
+  const next = splitSegmentAt(segments, 0, 1)
+  assert.equal(next.length, 3)
+  assert.equal(next[0].endSeconds, 4)
+  assert.equal(next[1].startSeconds, 4)
+  assert.equal(next[1].endSeconds, 10)
+  // Sambungan hasil potongan langsung, transisi asal pindah ke kanan.
+  assert.equal(next[0].transitionAfter, 'none')
+  assert.equal(next[1].transitionAfter, 'fade')
+  assert.equal(timelineDuration(next), timelineDuration(segments))
+  // Terlalu dekat tepi ditolak.
+  assert.equal(splitSegmentAt(segments, 0, 0.01), null)
+})
+
+test('bagian di playhead dan clamp trim/kecepatan/volume', () => {
+  const segments = [segment(0, 4, 1, 'fade', 0.5), segment(0, 4, 1)]
+  assert.equal(segmentAtTime(segments, 3.8).index, 1)
+  assert.equal(segmentAtTime(segments, 0.5).index, 0)
+  const clamped = clampTrim(segments[0], {
+    startSeconds: -5,
+    endSeconds: 999,
+    speed: 99,
+    volume: 9,
+  })
+  assert.equal(clamped.startSeconds, 0)
+  assert.equal(clamped.endSeconds, 60)
+  assert.equal(clamped.speed, 4)
+  assert.equal(clamped.volume, 2)
+})
+
+test('tanda tangan berubah saat garis waktu berubah', () => {
+  const a = [segment(0, 4, 1)]
+  const b = [segment(0, 5, 1)]
+  assert.notEqual(timelineSignature(a), timelineSignature(b))
+  assert.equal(timelineSignature(a), timelineSignature([segment(0, 4, 1)]))
+})
