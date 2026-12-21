@@ -6,6 +6,13 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 ## [Belum rilis]
 
 ### Diubah
+- Panel segmen video afiliasi dirapatkan (visualisasi 62/63 disetujui
+  user): kartu segmen/platform 40px satu baris nama, gap/padding 8px,
+  baris profil Shopee 36px, kartu dimensi berikutnya 36px. Teks
+  pendukung disembunyikan di ikon ? dengan tooltip hover/fokus yang
+  diratakan kiri/tengah/kanan agar tidak kepotong tepi panel; keadaan
+  terpilih tetap border oranye + centang. Fungsi segmen, custom profil,
+  dan render tidak berubah.
 - Saklar kecil Pakai model caption / Pakai animasi teks (visualisasi 49
   disetujui user): saklar 34x19 sebaris judul MODEL CAPTION dan ANIMASI
   TEKS, ringkasan kombinasi satu baris (Model saja · Animasi saja ·

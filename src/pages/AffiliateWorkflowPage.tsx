@@ -122,6 +122,28 @@ import { PageHeading } from '../components/PageHeading'
 import { StatusNotice } from '../components/StatusNotice'
 
 const browserOnlyMessage = 'Affiliate projects can be saved when Lemo Studio is running as a desktop app.'
+
+function SegmentHelp({ title, lines, align = 'left', placement = 'above' }: {
+  title: string
+  lines: string[]
+  align?: 'left' | 'center' | 'right'
+  placement?: 'above' | 'below'
+}) {
+  return (
+    <button
+      aria-label={`Detail ${title}: ${lines.join('. ')}`}
+      className={`affiliate-help affiliate-help-${align} affiliate-help-${placement}`}
+      onClick={(event) => event.stopPropagation()}
+      type="button"
+    >
+      <span aria-hidden="true">?</span>
+      <span className="affiliate-help-tooltip" role="tooltip">
+        <strong>{title}</strong>
+        {lines.map((line) => <span key={line}>{line}</span>)}
+      </span>
+    </button>
+  )
+}
 const maxPhotos = 10
 const maxPhotoSize = 8 * 1024 * 1024
 const maxAudioSize = 50 * 1024 * 1024
@@ -1446,39 +1468,51 @@ export function AffiliateWorkflowPage() {
             </div>
             <div className="affiliate-segment-grid" role="radiogroup" aria-label="Segmen posting">
               {([
-                { id: 'shopee', title: 'Shopee Video', note: shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil Shopee saya · 9:16 · setting custom tersimpan' : 'Profil bawaan terkunci · 9:16 · zona bawah 35% · CTA keranjang kiri bawah' },
-                { id: 'sosmed', title: 'Sosial Media', note: 'TikTok / Instagram Reels / Facebook Reels / YouTube Shorts · 9:16' },
-                { id: 'keduanya', title: 'Keduanya', note: 'Satu proyek, render versi Shopee + versi Sosmed' },
-              ] as { id: AffiliateSegmentSelection; title: string; note: string }[]).map((option) => (
-                <button
-                  aria-checked={segmentSelection === option.id}
-                  className={`affiliate-segment-card${segmentSelection === option.id ? ' selected' : ''}`}
-                  key={option.id}
-                  onClick={() => {
-                    setWorkflow((current) => ({ ...current, segmentSelection: option.id }))
-                    setPreviewProfileId(option.id === 'sosmed' ? socialPlatform : 'shopee-video')
-                    setSaveMessage(null)
-                  }}
-                  role="radio"
-                  type="button"
-                >
-                  <strong>{option.title}{option.id !== 'sosmed' && <span className="affiliate-locked-badge"><Lock size={11} /> {shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil saya' : 'Shopee terkunci'}</span>}</strong>
-                  <small>{option.note}</small>
-                </button>
+                { id: 'shopee', title: 'Shopee Video', lines: [shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil Shopee saya · 9:16 · setting custom tersimpan' : 'Profil bawaan terkunci · 9:16', 'Zona bawah 35% · rel kanan 14% · tab atas 8%', 'Teks selesai di atas garis 65%', 'CTA keranjang kiri bawah'] },
+                { id: 'sosmed', title: 'Sosial Media', lines: ['TikTok / Instagram Reels / Facebook Reels / YouTube Shorts', '9:16 · 1080 × 1920', 'Zona aman dan CTA mengikuti platform terpilih'] },
+                { id: 'keduanya', title: 'Keduanya', lines: ['Satu proyek, render versi Shopee + versi Sosmed', 'Brief dan foto sama, zona aman dan CTA menyesuaikan'] },
+              ] as { id: AffiliateSegmentSelection; title: string; lines: string[] }[]).map((option, index) => (
+                <div className="affiliate-choice-wrap" key={option.id}>
+                  <button
+                    aria-checked={segmentSelection === option.id}
+                    className={`affiliate-segment-card${segmentSelection === option.id ? ' selected' : ''}`}
+                    onClick={() => {
+                      setWorkflow((current) => ({ ...current, segmentSelection: option.id }))
+                      setPreviewProfileId(option.id === 'sosmed' ? socialPlatform : 'shopee-video')
+                      setSaveMessage(null)
+                    }}
+                    role="radio"
+                    type="button"
+                  >
+                    <strong>{option.title}{option.id !== 'sosmed' && <span className="affiliate-locked-badge"><Lock size={11} /> {shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil saya' : 'terkunci'}</span>}</strong>
+                    {segmentSelection === option.id && <Check aria-hidden="true" className="affiliate-choice-check" size={14} />}
+                  </button>
+                  <SegmentHelp align={index === 2 ? 'right' : index === 1 ? 'center' : 'left'} lines={option.lines} placement="below" title={option.title} />
+                </div>
               ))}
             </div>
             <div className="affiliate-shopee-profile-row">
-              <div className={`affiliate-profile-summary${shopeeProfileChoice === 'bawaan' ? ' selected' : ''}`}>
-                <span><Lock size={13} /> <strong>Bawaan Shopee terkunci:</strong> 1080 × 1920 · bawah 35% · rel kanan 14% · tab atas 8% · teks selesai di atas 65% · foto varian C · CTA keranjang kiri bawah. Tidak tertimpa custom.</span>
+              <span className="affiliate-profile-summary-text">
+                <Lock size={13} />
+                <strong>{shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? 'Profil Shopee saya aktif' : 'Bawaan Shopee terkunci'}</strong>
+                <span>· {effectiveCustomShopeeProfile ? 'Profil Shopee saya sudah dibuat' : 'Profil Shopee saya belum dibuat'}</span>
+              </span>
+              <span className="affiliate-shopee-profile-actions">
+                {effectiveCustomShopeeProfile && shopeeProfileChoice !== 'saya' && <button className="button button-secondary" onClick={() => { setWorkflow((current) => ({ ...current, shopeeProfileChoice: 'saya', customShopeeProfile: effectiveCustomShopeeProfile })); setSaveMessage(null) }} type="button">Pakai profil saya</button>}
                 {shopeeProfileChoice !== 'bawaan' && <button className="button button-secondary" onClick={() => { setWorkflow((current) => ({ ...current, shopeeProfileChoice: 'bawaan' })); setSaveMessage(null) }} type="button">Pakai bawaan</button>}
-              </div>
-              <div className={`affiliate-profile-summary${shopeeProfileChoice === 'saya' && effectiveCustomShopeeProfile ? ' selected' : ''}`}>
-                <span><strong>Profil Shopee saya:</strong> {effectiveCustomShopeeProfile ? `bawah ${effectiveCustomShopeeProfile.safeBottomPercent}% · rel ${effectiveCustomShopeeProfile.safeRightPercent}% · tab ${effectiveCustomShopeeProfile.safeTopPercent}% · foto X ${effectiveCustomShopeeProfile.photoCenterXPercent}% · lebar ${effectiveCustomShopeeProfile.photoWidthPercent}% · CTA “${effectiveCustomShopeeProfile.ctaText}”` : 'belum dibuat. Bawaan aman tetap dipakai sampai kamu simpan custom.'}</span>
-                <span className="affiliate-shopee-profile-actions">
-                  {effectiveCustomShopeeProfile && shopeeProfileChoice !== 'saya' && <button className="button button-secondary" onClick={() => { setWorkflow((current) => ({ ...current, shopeeProfileChoice: 'saya', customShopeeProfile: effectiveCustomShopeeProfile })); setSaveMessage(null) }} type="button">Pakai profil saya</button>}
-                  <button className="button button-secondary" onClick={() => { setShopeeProfileDraft(effectiveCustomShopeeProfile ?? defaultCustomShopeeProfileSettings()); setShopeeProfileEditorOpen(true) }} type="button">Custom profil</button>
-                </span>
-              </div>
+                <button className="button button-secondary" onClick={() => { setShopeeProfileDraft(effectiveCustomShopeeProfile ?? defaultCustomShopeeProfileSettings()); setShopeeProfileEditorOpen(true) }} type="button">Custom profil</button>
+                <SegmentHelp
+                  align="right"
+                  lines={[
+                    'Bawaan: 1080 × 1920 · bawah 35% · rel kanan 14% · tab atas 8%',
+                    'Teks selesai di atas 65% · foto varian C · CTA keranjang kiri bawah',
+                    effectiveCustomShopeeProfile ? `Profil saya: bawah ${effectiveCustomShopeeProfile.safeBottomPercent}% · rel ${effectiveCustomShopeeProfile.safeRightPercent}% · tab ${effectiveCustomShopeeProfile.safeTopPercent}% · foto X ${effectiveCustomShopeeProfile.photoCenterXPercent}% · lebar ${effectiveCustomShopeeProfile.photoWidthPercent}% · CTA “${effectiveCustomShopeeProfile.ctaText}”` : 'Profil saya belum dibuat. Bawaan aman tetap dipakai sampai custom disimpan.',
+                    'Custom tidak menimpa profil bawaan.',
+                  ]}
+                  placement="below"
+                  title="Profil Shopee"
+                />
+              </span>
             </div>
             {shopeeProfileEditorOpen && (
               <section className="affiliate-shopee-editor" aria-label="Editor custom profil Shopee">
@@ -1558,32 +1592,46 @@ export function AffiliateWorkflowPage() {
               <div className="affiliate-social-picker">
                 <span className="eyebrow">PLATFORM SOSMED · TAHAP 1 (9:16)</span>
                 <div className="affiliate-social-grid" role="radiogroup" aria-label="Platform sosial media">
-                  {socialPlatformOptions.map((option) => (
-                    <button
-                      aria-checked={socialPlatform === option.id}
-                      className={`affiliate-segment-card compact${socialPlatform === option.id ? ' selected' : ''}`}
-                      key={option.id}
-                      onClick={() => {
-                        setWorkflow((current) => ({ ...current, socialPlatform: option.id as SocialPlatform }))
-                        setPreviewProfileId(option.id)
-                        setSaveMessage(null)
-                      }}
-                      role="radio"
-                      type="button"
-                    >
-                      <strong>{option.label}</strong>
-                      <small>{option.note}</small>
-                    </button>
-                  ))}
+                  {socialPlatformOptions.map((option, index) => {
+                    const details: Record<SocialPlatform, string[]> = {
+                      tiktok: ['9:16 · 1080 × 1920', 'Zona bawah 22% · rel kanan', 'CTA keranjang kuning'],
+                      'instagram-reels': ['9:16 · 1080 × 1920', 'Zona bawah 20% · atas 12% · rel kanan', 'CTA link di bio'],
+                      'facebook-reels': ['9:16 · 1080 × 1920', 'Zona bawah 32% — caption & nama halaman', 'Rel kanan reaksi 14%', 'Teks & CTA selesai di atas garis 68%', 'CTA: link / kirim pesan'],
+                      'youtube-shorts': ['9:16 · 1080 × 1920', 'Zona bawah 18% · rel kanan', 'CTA link deskripsi'],
+                    }
+                    return (
+                      <div className="affiliate-choice-wrap" key={option.id}>
+                        <button
+                          aria-checked={socialPlatform === option.id}
+                          className={`affiliate-segment-card compact${socialPlatform === option.id ? ' selected' : ''}`}
+                          onClick={() => {
+                            setWorkflow((current) => ({ ...current, socialPlatform: option.id }))
+                            setPreviewProfileId(option.id)
+                            setSaveMessage(null)
+                          }}
+                          role="radio"
+                          type="button"
+                        >
+                          <strong>{option.label}</strong>
+                          {socialPlatform === option.id && <Check aria-hidden="true" className="affiliate-choice-check" size={14} />}
+                        </button>
+                        <SegmentHelp align={index === 3 ? 'right' : index === 0 ? 'left' : 'center'} lines={details[option.id]} title={option.label} />
+                      </div>
+                    )
+                  })}
                 </div>
                 <div className="affiliate-future-dimensions" aria-label="Dimensi tahap berikutnya">
-                  {futureSocialDimensions.map((dimension) => (
-                    <button disabled key={dimension.id} type="button">
-                      <strong>{dimension.label}</strong>
-                      <small>{dimension.size} · tahap berikutnya, belum aktif</small>
-                    </button>
+                  {futureSocialDimensions.map((dimension, index) => (
+                    <div className="affiliate-choice-wrap future" key={dimension.id}>
+                      <button disabled type="button">
+                        <strong>{dimension.label}</strong>
+                        <span className="affiliate-future-badge">tahap berikutnya</span>
+                      </button>
+                      <SegmentHelp align={index === 2 ? 'right' : index === 1 ? 'center' : 'left'} lines={[dimension.size, 'Tahap berikutnya, belum aktif']} title={dimension.label} />
+                    </div>
                   ))}
                 </div>
+                <p className="affiliate-segment-help-note">Teks pendukung disembunyikan — arahkan kursor ke ikon ? untuk melihat detail tiap segmen/platform.</p>
               </div>
             )}
           </section>
