@@ -1,4 +1,4 @@
-import { Check, Clapperboard, Cpu, Database, FolderOpen, KeyRound, ShieldCheck, Sparkles } from 'lucide-react'
+import { Check, Clapperboard, Cpu, Database, FolderOpen, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { PageHeading } from '../components/PageHeading'
 import { useProjects } from '../context/useProjects'
@@ -6,11 +6,18 @@ import {
   getCinematicRenderSettings,
   saveCinematicRenderSettings,
 } from '../lib/cinematicRenderer'
+import { testGeminiKey } from '../lib/geminiDirector'
 import {
-  defaultGeminiModel,
-  getGeminiSettings,
-  saveGeminiSettings,
-} from '../lib/geminiDirector'
+  addGeminiKey,
+  getAiSettings,
+  groqModelOptions,
+  markKeyStatus,
+  maskApiKey,
+  saveAiSettings,
+  testGroqConnection,
+  type AiProviderSettings,
+  type ApiKeyStatus,
+} from '../lib/aiProviders'
 import { listVideoGenerationProviders } from '../lib/videoGenerationStore'
 import type { VideoProviderDescriptor } from '../types/videoGeneration'
 
@@ -23,9 +30,10 @@ export function SettingsPage() {
   const [enginePath, setEnginePath] = useState(() => getCinematicRenderSettings().enginePath)
   const [ffmpegDirectory, setFfmpegDirectory] = useState(() => getCinematicRenderSettings().ffmpegDirectory)
   const [renderSettingsMessage, setRenderSettingsMessage] = useState<string | null>(null)
-  const [geminiApiKey, setGeminiApiKey] = useState(() => getGeminiSettings().apiKey)
-  const [geminiModel, setGeminiModel] = useState(() => getGeminiSettings().model)
-  const [geminiMessage, setGeminiMessage] = useState<string | null>(null)
+  const [ai, setAi] = useState<AiProviderSettings>(() => getAiSettings())
+  const [newKey, setNewKey] = useState('')
+  const [aiMessage, setAiMessage] = useState<string | null>(null)
+  const [testing, setTesting] = useState<string | null>(null)
   const rendererPathStatus = enginePath.trim() ? 'Path saved' : 'Needs setup'
 
   useEffect(() => {
@@ -42,14 +50,42 @@ export function SettingsPage() {
     }
   }, [])
 
-  function saveGemini() {
-    try {
-      saveGeminiSettings({ apiKey: geminiApiKey, model: geminiModel })
-      setGeminiMessage('Gemini settings saved on this device.')
-    } catch (cause) {
-      setGeminiMessage(cause instanceof Error ? cause.message : String(cause))
-    }
+  function persistAi(next: AiProviderSettings, message?: string) {
+    setAi(next)
+    saveAiSettings(next)
+    if (message) setAiMessage(message)
   }
+  const statusLabel: Record<ApiKeyStatus, string> = {
+    aktif: 'AKTIF DIPAKAI', siaga: 'SIAGA', 'habis-kuota': 'HABIS KUOTA · 429',
+    bermasalah: 'BERMASALAH', 'belum-dites': 'BELUM DITES',
+  }
+  async function testKey(id: string) {
+    const entry = ai.geminiKeys.find((item) => item.id === id)
+    if (!entry) return
+    setTesting(id)
+    try {
+      await testGeminiKey(entry)
+      persistAi(markKeyStatus(ai, id, 'siaga'), 'Key Gemini siap dipakai.')
+    } catch (cause) {
+      const status = (cause as { status?: number }).status
+      persistAi(
+        markKeyStatus(ai, id, status === 429 ? 'habis-kuota' : 'bermasalah', cause instanceof Error ? cause.message : String(cause)),
+        cause instanceof Error ? cause.message : String(cause),
+      )
+    } finally { setTesting(null) }
+  }
+  async function testGroq() {
+    setTesting('groq')
+    try {
+      await testGroqConnection(ai)
+      persistAi({ ...ai, groqStatus: 'siaga' }, 'Groq siap jadi cadangan.')
+    } catch (cause) {
+      const status = (cause as { status?: number }).status
+      persistAi({ ...ai, groqStatus: status === 429 ? 'habis-kuota' : 'bermasalah' },
+        cause instanceof Error ? cause.message : String(cause))
+    } finally { setTesting(null) }
+  }
+  const activeKeyIndex = ai.geminiKeys.findIndex((entry) => entry.status === 'aktif')
 
   function saveRenderSettings() {
     try {
@@ -133,49 +169,50 @@ export function SettingsPage() {
           <div className="settings-card-note"><Check size={15} /> Gemini and WAN 2.2 are mock-only. Live video generation and external requests are disabled; no API key or ZeroGPU usage is enabled in this build.</div>
         </section>
 
-        <section className="settings-card">
+        <section className="settings-card ai-settings-card">
           <div className="settings-card-heading">
             <span className="settings-icon"><Sparkles size={18} /></span>
-            <div><h2>Gemini AI — script & storyboard</h2><p>Let Gemini write the script and direct the storyboard from your product brief.</p></div>
+            <div><h2>AI — Gemini multi key + Groq</h2><p>Key cadangan bila satu bermasalah, lalu Groq. Batas Gemini per project: key dalam project yang sama berbagi kuota.</p></div>
+          </div>
+          <div className="ai-status-bar">
+            <span>{activeKeyIndex >= 0 ? `Gemini · Key ${activeKeyIndex + 1} dipakai` : ai.geminiKeys.length ? 'Gemini siap' : 'Gemini belum ada key'}</span>
+            <span>{ai.groqKey ? 'Cadangan Groq siap' : 'Groq belum diisi'}</span>
+            <label className="ai-rotation"><input checked={ai.rotation} onChange={(e) => persistAi({ ...ai, rotation: e.target.checked })} type="checkbox" /> Rotasi otomatis</label>
+          </div>
+          <div className="ai-key-list">
+            {ai.geminiKeys.map((entry, index) => (
+              <div className="ai-key-row" key={entry.id}>
+                <strong>Key {index + 1}</strong>
+                <code>{maskApiKey(entry.key)}</code>
+                <span className={`ai-key-status ${entry.status}`}>{statusLabel[entry.status]}</span>
+                <button className="button button-secondary ai-mini" disabled={testing === entry.id} onClick={() => void testKey(entry.id)} type="button"><RefreshCw size={12} /> Tes</button>
+                <button aria-label={`Hapus Key ${index + 1}`} className="button button-secondary ai-mini" onClick={() => persistAi({ ...ai, geminiKeys: ai.geminiKeys.filter((item) => item.id !== entry.id) }, 'Key dihapus.')} type="button"><Trash2 size={12} /></button>
+              </div>
+            ))}
+            {!ai.geminiKeys.length && <p className="ai-empty">Belum ada API key Gemini. Tambahkan di bawah.</p>}
+          </div>
+          <div className="ai-add-row">
+            <input autoCapitalize="off" autoCorrect="off" onChange={(e) => setNewKey(e.target.value)} placeholder="Tempel API key Gemini baru" spellCheck={false} type="password" value={newKey} />
+            <button className="button button-secondary" onClick={() => { if (newKey.trim()) { persistAi(addGeminiKey(ai, newKey), 'Key ditambahkan.'); setNewKey('') } }} type="button"><Plus size={14} /> Tambah API key</button>
           </div>
           <label className="form-field render-setting-field">
-            <span>Gemini API key</span>
-            <input
-              autoCapitalize="off"
-              autoCorrect="off"
-              onChange={(event) => {
-                setGeminiApiKey(event.target.value)
-                setGeminiMessage(null)
-              }}
-              placeholder="Your Google AI Studio API key"
-              spellCheck={false}
-              type="password"
-              value={geminiApiKey}
-            />
-            <small>Get a free key from Google AI Studio (aistudio.google.com). The key is stored only in this browser profile on this device.</small>
+            <span>Model Gemini</span>
+            <input autoCapitalize="off" autoCorrect="off" onChange={(e) => persistAi({ ...ai, geminiModel: e.target.value })} spellCheck={false} value={ai.geminiModel} />
           </label>
-          <label className="form-field render-setting-field">
-            <span>Model</span>
-            <input
-              autoCapitalize="off"
-              autoCorrect="off"
-              onChange={(event) => {
-                setGeminiModel(event.target.value)
-                setGeminiMessage(null)
-              }}
-              placeholder={defaultGeminiModel}
-              spellCheck={false}
-              value={geminiModel}
-            />
-            <small>Default: {defaultGeminiModel}. The free tier is enough for script and storyboard generation.</small>
-          </label>
-          <div className="render-settings-footer">
-            <button className="button button-secondary" onClick={saveGemini} type="button">
-              <KeyRound size={14} /> Save Gemini settings
-            </button>
-            {geminiMessage && <span role="status">{geminiMessage}</span>}
+          <div className="ai-groq">
+            <strong>Groq — cadangan teks</strong>
+            <span className={`ai-key-status ${ai.groqStatus}`}>{ai.groqKey ? statusLabel[ai.groqStatus] : 'BELUM DIISI'}</span>
+            <div className="ai-add-row">
+              <input autoCapitalize="off" autoCorrect="off" onChange={(e) => persistAi({ ...ai, groqKey: e.target.value.trim(), groqStatus: 'belum-dites' })} placeholder="API key Groq (gsk_…)" spellCheck={false} type="password" value={ai.groqKey} />
+              <select onChange={(e) => persistAi({ ...ai, groqModel: e.target.value })} value={ai.groqModel}>
+                {groqModelOptions.map((model) => <option key={model} value={model}>{model}</option>)}
+              </select>
+              <button className="button button-secondary" disabled={!ai.groqKey || testing === 'groq'} onClick={() => void testGroq()} type="button">Tes Groq</button>
+            </div>
           </div>
-          <div className="settings-card-note"><ShieldCheck size={15} /> Requests go to Google only when you click a Generate button with a key saved. Without a key, the local demo generator is used and no external requests are made.</div>
+          <p className="ai-fallback">Urutan: 1 Gemini rotasi key → 2 Groq → 3 generator lokal. Suara AI dan baca foto produk tetap Gemini.</p>
+          {aiMessage && <span role="status" className="ai-message">{aiMessage}</span>}
+          <div className="settings-card-note"><ShieldCheck size={15} /> Key tersimpan hanya di perangkat ini, ditampilkan tersamar, tidak ikut ter-push.</div>
         </section>
 
         <section className="settings-card render-settings-card">

@@ -5,6 +5,16 @@ Format mengikuti Keep a Changelog, versi mengikuti Semantic Versioning.
 
 ## [Belum rilis]
 
+### Ditambah
+- Multi API key Gemini + Groq cadangan teks (visualisasi 65 disetujui
+  user): daftar key tambah/hapus/tes, status aktif/siaga/habis
+  kuota/bermasalah, rotasi otomatis dengan cooldown, migrasi key lama
+  jadi Key 1, key tersamar tersimpan lokal. Batas Gemini per project:
+  key dalam project yang sama berbagi kuota, multi-key cadangan key
+  bermasalah, bukan penambah kuota. Groq JSON mode + validasi lokal,
+  default openai/gpt-oss-120b. Urutan Gemini rotasi -> Groq ->
+  generator lokal; suara AI ikut rotasi Gemini, baca foto tetap Gemini.
+
 ### Diubah
 - Panel segmen video afiliasi dirapatkan (visualisasi 62/63 disetujui
   user): kartu segmen/platform 40px satu baris nama, gap/padding 8px,

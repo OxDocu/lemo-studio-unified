@@ -9,6 +9,18 @@ import type {
 } from '../types/affiliate'
 import { isMotionMode } from './motionModes'
 import { renderProfilesFor, segmentCtaInstruction } from './affiliateSegments'
+import {
+  AiHttpError,
+  callGroqJson,
+  defaultGeminiModel,
+  getAiSettings,
+  runWithKeyRotation,
+  saveAiSettings,
+  type AiSchema,
+  type GeminiKeyEntry,
+} from './aiProviders'
+
+export { defaultGeminiModel }
 
 // ---------------------------------------------------------------------------
 // Gemini "director": writes the advertising script and directs the storyboard
@@ -18,126 +30,124 @@ import { renderProfilesFor, segmentCtaInstruction } from './affiliateSegments'
 // request fails, callers fall back to the local demo generator.
 // ---------------------------------------------------------------------------
 
-const apiKeyStorageKey = 'lemo-studio.gemini-api-key'
-const modelStorageKey = 'lemo-studio.gemini-model'
-
-// Moving alias, not a pinned version: Google retired gemini-2.5-flash for
-// new API keys (404 "no longer available to new users", late 2026), and the
-// alias always resolves to the current Flash model.
-export const defaultGeminiModel = 'gemini-flash-latest'
-
 export interface GeminiSettings {
   apiKey: string
   model: string
 }
 
 export function getGeminiSettings(): GeminiSettings {
-  if (typeof localStorage === 'undefined') {
-    return { apiKey: '', model: defaultGeminiModel }
-  }
-  return {
-    apiKey: localStorage.getItem(apiKeyStorageKey) ?? '',
-    model: localStorage.getItem(modelStorageKey)?.trim() || defaultGeminiModel,
-  }
+  const settings = getAiSettings()
+  return { apiKey: settings.geminiKeys[0]?.key ?? '', model: settings.geminiModel }
 }
 
 export function saveGeminiSettings(settings: GeminiSettings) {
-  localStorage.setItem(apiKeyStorageKey, settings.apiKey.trim())
-  localStorage.setItem(modelStorageKey, settings.model.trim() || defaultGeminiModel)
+  const current = getAiSettings()
+  const key = settings.apiKey.trim()
+  saveAiSettings({
+    ...current,
+    geminiModel: settings.model.trim() || defaultGeminiModel,
+    geminiKeys: key
+      ? current.geminiKeys.length
+        ? current.geminiKeys.map((entry, index) => (index === 0 ? { ...entry, key } : entry))
+        : [{ id: 'key-1', key, status: 'siaga' as const }]
+      : [],
+  })
 }
 
 export function hasGeminiApiKey(): boolean {
-  return getGeminiSettings().apiKey.trim().length > 0
+  return getAiSettings().geminiKeys.length > 0
 }
 
 // --- Gemini REST call -------------------------------------------------------
 
-interface GeminiSchema {
-  type: string
-  properties?: Record<string, GeminiSchema>
-  items?: GeminiSchema
-  required?: string[]
-  enum?: string[]
-}
+type GeminiSchema = AiSchema
 
-async function callGeminiJson<T>(
+async function callGeminiWithKey<T>(
+  entry: GeminiKeyEntry,
   prompt: string,
   responseSchema: GeminiSchema,
   imageDataUrl?: string,
 ): Promise<T> {
-  const { apiKey, model } = getGeminiSettings()
-  if (!apiKey) {
-    throw new Error('Gemini API key belum diisi. Tambahkan di Settings & AI providers.')
-  }
+  const { geminiModel: model } = getAiSettings()
   const parts: Record<string, unknown>[] = [{ text: prompt }]
   if (imageDataUrl) {
     const match = /^data:([^;]+);base64,(.+)$/s.exec(imageDataUrl)
-    if (match) {
-      parts.push({ inlineData: { mimeType: match[1], data: match[2] } })
-    }
+    if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } })
   }
   const body = JSON.stringify({
     contents: [{ parts }],
-    generationConfig: {
-      temperature: 0.85,
-      responseMimeType: 'application/json',
-      responseSchema,
-    },
+    generationConfig: { temperature: 0.85, responseMimeType: 'application/json', responseSchema },
   })
-  // A pinned model can 404 when Google retires it for new keys (happened to
-  // gemini-2.5-flash). On 404, retry once with the moving alias.
   const candidateModels = model === defaultGeminiModel ? [model] : [model, defaultGeminiModel]
   let response: Response | undefined
   for (const candidate of candidateModels) {
     try {
       response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(candidate)}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': apiKey,
-          },
-          body,
-        },
+        { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': entry.key }, body },
       )
     } catch {
       throw new Error('Tidak bisa menghubungi Gemini. Periksa koneksi internet kamu.')
     }
     if (response.status !== 404) break
   }
-  if (!response) {
-    throw new Error('Tidak bisa menghubungi Gemini. Periksa koneksi internet kamu.')
+  if (!response) throw new Error('Tidak bisa menghubungi Gemini.')
+  if ([400, 401, 403].includes(response.status)) {
+    throw new AiHttpError(response.status, 'API key Gemini ditolak.')
   }
-  if (response.status === 400 || response.status === 401 || response.status === 403) {
-    throw new Error('API key Gemini ditolak. Periksa key dan model di Settings.')
-  }
-  if (response.status === 429) {
-    throw new Error('Kuota Gemini (tier gratis) sedang habis. Coba lagi nanti.')
-  }
+  if (response.status === 429) throw new AiHttpError(429, 'Kuota Gemini habis untuk key ini.')
   if (response.status === 404) {
-    throw new Error(
-      'Model Gemini tidak ditemukan untuk API key ini. Di Settings, isi model dengan "gemini-flash-latest" lalu simpan.',
-    )
+    throw new Error('Model Gemini tidak ditemukan untuk API key ini. Di Settings, isi model "gemini-flash-latest".')
   }
-  if (!response.ok) {
-    throw new Error(`Gemini membalas dengan error ${response.status}.`)
-  }
+  if (!response.ok) throw new AiHttpError(response.status, `Gemini membalas error ${response.status}.`)
   const payload = (await response.json()) as {
     candidates?: { content?: { parts?: { text?: string }[] } }[]
   }
-  const text = payload.candidates?.[0]?.content?.parts
-    ?.map((part) => part.text ?? '')
-    .join('')
-    .trim()
-  if (!text) {
-    throw new Error('Gemini tidak mengembalikan teks. Coba generate ulang.')
+  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim()
+  if (!text) throw new Error('Gemini tidak mengembalikan teks. Coba generate ulang.')
+  try { return JSON.parse(text) as T } catch { throw new Error('Jawaban Gemini tidak bisa dibaca.') }
+}
+
+/**
+ * Urutan: Gemini rotasi key -> Groq (teks saja) -> error agar pemanggil
+ * memakai generator lokal. Foto produk tetap Gemini (Groq tidak baca foto).
+ */
+async function callGeminiJson<T>(
+  prompt: string,
+  responseSchema: GeminiSchema,
+  imageDataUrl?: string,
+): Promise<T> {
+  const settings = getAiSettings()
+  if (!settings.geminiKeys.length && !settings.groqKey) {
+    throw new Error('API key AI belum diisi. Tambahkan Gemini atau Groq di Settings.')
   }
-  try {
-    return JSON.parse(text) as T
-  } catch {
-    throw new Error('Jawaban Gemini tidak bisa dibaca. Coba generate ulang.')
+  let geminiError: Error | undefined
+  if (settings.geminiKeys.length) {
+    try {
+      const { result } = await runWithKeyRotation(settings, (entry) =>
+        callGeminiWithKey<T>(entry, prompt, responseSchema, imageDataUrl),
+      )
+      return result
+    } catch (cause) {
+      geminiError = cause instanceof Error ? cause : new Error(String(cause))
+    }
   }
+  if (!imageDataUrl && settings.groqKey) {
+    return callGroqJson<T>(prompt, responseSchema, getAiSettings())
+  }
+  if (imageDataUrl && geminiError) {
+    throw new Error(`${geminiError.message} Baca foto produk tetap butuh Gemini.`)
+  }
+  throw geminiError ?? new Error('AI tidak tersedia.')
+}
+
+/** Tes satu key Gemini dengan permintaan teks kecil. */
+export async function testGeminiKey(entry: GeminiKeyEntry): Promise<void> {
+  await callGeminiWithKey<{ ok: string }>(
+    entry,
+    'Balas JSON {"ok":"siap"}.',
+    { type: 'OBJECT', properties: { ok: { type: 'STRING' } }, required: ['ok'] },
+  )
 }
 
 // --- Shared brief context ---------------------------------------------------
@@ -333,10 +343,21 @@ export async function generateNarrationSpeech(
   text: string,
   voiceName: string,
 ): Promise<NarrationSpeech> {
-  const { apiKey } = getGeminiSettings()
-  if (!apiKey) {
-    throw new Error('Gemini API key belum diisi. Tambahkan di Settings & AI providers.')
+  const settings = getAiSettings()
+  if (!settings.geminiKeys.length) {
+    throw new Error('Suara AI tetap butuh API key Gemini. Tambahkan di Settings.')
   }
+  const { result } = await runWithKeyRotation(settings, (entry) =>
+    generateNarrationWithKey(text, voiceName, entry.key),
+  )
+  return result
+}
+
+async function generateNarrationWithKey(
+  text: string,
+  voiceName: string,
+  apiKey: string,
+): Promise<NarrationSpeech> {
   const body = JSON.stringify({
     contents: [{ parts: [{ text }] }],
     generationConfig: {
@@ -367,10 +388,10 @@ export async function generateNarrationSpeech(
       continue // model retired or not enabled for this key — try the next one
     }
     if (response.status === 400 || response.status === 401 || response.status === 403) {
-      throw new Error('API key Gemini ditolak. Periksa key di Settings.')
+      throw new AiHttpError(response.status, 'API key Gemini ditolak.')
     }
     if (response.status === 429) {
-      throw new Error('Kuota Gemini (tier gratis) sedang habis. Coba lagi nanti.')
+      throw new AiHttpError(429, 'Kuota Gemini habis untuk key ini.')
     }
     if (!response.ok) {
       throw new Error(`Gemini membalas dengan error ${response.status}.`)
