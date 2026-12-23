@@ -222,22 +222,79 @@
   padding: 0 0.15em;
 }
 
+/* Transport standar: waktu + Ke awal / Putar-Jeda / Berhenti / Ke akhir */
 .video-editor-transport {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  padding: 8px 22px 6px;
+  border: 1px solid #26282c;
+  border-radius: 14px;
+  background: #141518;
+}
+
+.video-editor-transport-time {
+  display: grid;
+  gap: 0;
+  line-height: 1.15;
+  margin-right: 8px;
+}
+
+.video-editor-transport-time .video-editor-time-now {
+  font-size: 20px;
+  font-weight: 800;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-editor-transport-time .video-editor-time-total {
+  font-size: 12.5px;
+  color: #9a9da3;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-editor-transport-btn {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: #c9ccd2;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.video-editor-transport-btn:hover:not(:disabled) { color: #fff; }
+.video-editor-transport-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.video-editor-transport-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #3a3d43;
+  border-radius: 50%;
+  background: #1d1f23;
+  color: #e8e9ec;
+}
+
+.video-editor-transport-btn:hover:not(:disabled) .video-editor-transport-icon {
+  border-color: #565a62;
+}
+
+.video-editor-play .video-editor-transport-icon {
+  background: #f5a623;
+  border-color: #f5a623;
+  color: #211710;
 }
 
 .video-editor-transport input[type='range'] {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
-}
-
-.video-editor-play {
-  flex: none;
-  width: 38px;
-  padding: 0;
-  border-radius: 50%;
 }
 
 /* Garis waktu */
@@ -820,9 +877,8 @@
 .video-editor-step-1 .video-editor-frame { width: min(340px, 90vw); max-height: 52vh; }
 .video-editor-step-1 .video-editor-safe-line, .video-editor-step-1 .video-editor-hint { display: none; }
 .video-editor-duration-badge { position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 12.5px; font-weight: 700; }
-.video-editor-step-1 .video-editor-transport { justify-content: center; }
+.video-editor-step-1 .video-editor-transport { width: min(720px, 96vw); }
 .video-editor-step-1 .video-editor-transport input[type='range'] { display: none; }
-.video-editor-step-1 .video-editor-play { background: #f5a623; border-color: #f5a623; color: #211710; width: 42px; height: 42px; }
 .video-editor-step-1 .video-editor-timeline { border: 0; background: transparent; padding: 0; }
 .video-editor-step-1 .video-editor-ruler { margin-left: 0; }
 .video-editor-lane-row-main { grid-template-columns: 1fr; }
@@ -851,6 +907,3 @@
 .video-editor-step-1 .video-editor-step-nav .button-primary { background: #f5a623; border-color: #f5a623; color: #211710; font-weight: 700; }
 @media (max-width: 900px) { .video-editor-filename { display: none; } .video-editor-brand span { display: none; } }
 
-.video-editor-step-1 .video-editor-play { border-radius: 50%; }
-.video-editor-time-now { font-weight: 700; color: #fff; }
-.video-editor-time-total { color: #9a9da3; }

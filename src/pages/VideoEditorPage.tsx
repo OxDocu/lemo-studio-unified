@@ -21,6 +21,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Ellipsis,
+  SkipBack,
+  SkipForward,
+  Square,
   X,
 } from 'lucide-react'
 import {
@@ -396,13 +399,71 @@ export function VideoEditorPage() {
 
   function seekGlobal(time: number) {
     const clamped = Math.min(Math.max(0, time), total)
+    playheadRef.current = clamped
     setPlayhead(clamped)
     const at = segmentAtTime(segments, clamped)
     const video = videoRef.current
     if (at && video && previewSegment?.id === segments[at.index]?.id) {
-      video.currentTime = sourceTimeAt(segments[at.index], at.localSeconds)
+      // Di akhir garis waktu (atau jalur tambahan lebih panjang dari utama)
+      // tahan di frame terakhir bagian itu, jangan lewati akhir sumbernya.
+      video.currentTime = Math.min(
+        sourceTimeAt(segments[at.index], at.localSeconds),
+        segments[at.index].endSeconds,
+      )
     }
   }
+
+  function togglePlay() {
+    const video = videoRef.current
+    if (!video || segments.length === 0) return
+    if (playing) {
+      video.pause()
+      setPlaying(false)
+      return
+    }
+    // Putar dari akhir = mulai lagi dari awal, seperti editor standar.
+    if (playhead >= total - 0.05) seekGlobal(0)
+    void video.play()
+  }
+
+  function transportStart() {
+    if (segments.length === 0) return
+    setSelectedId(segments[0].id)
+    setSelectedExtraId('')
+    seekGlobal(0)
+  }
+
+  function transportStop() {
+    videoRef.current?.pause()
+    setPlaying(false)
+    transportStart()
+  }
+
+  function transportEnd() {
+    if (segments.length === 0) return
+    videoRef.current?.pause()
+    setPlaying(false)
+    setSelectedId(segments[segments.length - 1].id)
+    setSelectedExtraId('')
+    seekGlobal(total)
+  }
+
+  // Spasi = putar/jeda di langkah Potong, kecuali lagi mengetik di kolom.
+  useEffect(() => {
+    if (step !== 1) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'Space' || event.repeat) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (segmentsRef.current.length === 0) return
+      event.preventDefault()
+      togglePlay()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+    // togglePlay membaca state terbaru lewat closure; daftar ulang tiap berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, playing, playhead, total, segments])
 
   function handleVideoTimeUpdate() {
     const video = videoRef.current
@@ -848,24 +909,59 @@ export function VideoEditorPage() {
               </div>
             )}
           </div>
-          <div className="video-editor-transport">
-            <span className="video-editor-time-now">{formatClock(playhead)}</span>
+          <div className="video-editor-transport" aria-label="Transport">
+            <div className="video-editor-transport-time" aria-label="Waktu garis waktu">
+              <span className="video-editor-time-now">{formatClock(playhead)}</span>
+              <span className="video-editor-time-total">/ {formatClock(total)}</span>
+            </div>
             <button
               type="button"
-              className="button button-primary video-editor-play"
+              className="video-editor-transport-btn"
               disabled={segments.length === 0}
-              onClick={() => {
-                const video = videoRef.current
-                if (!video) return
-                if (playing) video.pause()
-                else void video.play()
-              }}
-              aria-label={playing ? 'Jeda' : 'Putar'}
+              onClick={transportStart}
+              aria-label="Ke awal"
+              title="Ke awal"
             >
-              {playing ? <Pause size={16} /> : <Play size={16} />}
+              <span className="video-editor-transport-icon"><SkipBack size={16} /></span>
+              <span>Ke awal</span>
             </button>
-            
-            <span className="video-editor-time-total">/ {formatClock(total)}</span>
+            <button
+              type="button"
+              className="video-editor-transport-btn video-editor-play"
+              disabled={segments.length === 0}
+              onClick={togglePlay}
+              aria-label={playing ? 'Jeda' : 'Putar'}
+              title={playing ? 'Jeda (Spasi)' : 'Putar (Spasi)'}
+            >
+              <span className="video-editor-transport-icon">
+                {playing ? <Pause size={16} /> : <Play size={16} />}
+              </span>
+              <span>Putar/Jeda</span>
+            </button>
+            <button
+              type="button"
+              className="video-editor-transport-btn"
+              disabled={segments.length === 0}
+              onClick={transportStop}
+              aria-label="Berhenti"
+              title="Berhenti"
+            >
+              <span className="video-editor-transport-icon">
+                <Square size={14} fill="currentColor" />
+              </span>
+              <span>Berhenti</span>
+            </button>
+            <button
+              type="button"
+              className="video-editor-transport-btn"
+              disabled={segments.length === 0}
+              onClick={transportEnd}
+              aria-label="Ke akhir"
+              title="Ke akhir"
+            >
+              <span className="video-editor-transport-icon"><SkipForward size={16} /></span>
+              <span>Ke akhir</span>
+            </button>
             <input
               type="range"
               min={0}

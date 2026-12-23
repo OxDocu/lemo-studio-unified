@@ -152,3 +152,6 @@ sekalian caption sebelum render, hasil masuk Hasil Produksi.
 
 ## Editor simpel pola CapCut (23 Des 2026)
 Keluhan user: tombol/menu kebanyakan, potong ribet. Layar langkah 1 sekarang: header ringkas langkah 1 Potong 2 Caption 3 Render, preview 9:16 atas tengah, timeline filmstrip+waveform lebar penuh dengan ruler/playhead merah, klip terpilih bingkai oranye + pegangan trim geser di kedua ujung, toolbar bawah hanya Potong/Hapus/Duplikat/Urungkan/Lainnya + zoom slider. Transisi/kecepatan/volume/trim angka/geser klip/frame-step/jalur teks-musik-video masuk panel Lainnya. Fungsi transkrip caption dan render Hasil Produksi tidak diubah.
+
+## Transport standar (23 Des 2026, visualisasi 87 disetujui)
+Di bawah preview/di atas timeline: panel waktu berjalan/total + empat tombol berlabel Ke awal, Putar/Jeda (oranye), Berhenti, Ke akhir. Tanpa klip sebelumnya/berikutnya (ditolak user). Ke awal = playhead 0 + pilih klip pertama; Berhenti = jeda + balik awal; Ke akhir = jeda + playhead di akhir + pilih klip terakhir (frame terakhir ditahan, tidak melewati akhir sumber); Putar dari akhir mulai lagi dari awal. Spasi = putar/jeda di langkah Potong (tidak saat mengetik di kolom).
