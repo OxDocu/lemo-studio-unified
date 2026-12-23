@@ -24,9 +24,27 @@ export interface AudioMetrics {
   clipping_detected: boolean
 }
 
+export interface AudioAnalysis {
+  ok: boolean
+  inputPath: string
+  durationSeconds: number
+  channels: number
+  sampleRate: number
+  peaks: number[]
+  levelsDb: number[]
+  frameSeconds: number
+}
+
+export interface KeepSegmentInput {
+  start: number
+  end: number
+}
+
 export interface ProcessAudioRequest {
   inputPath: string
   outputPath: string
+  /** Rentang simpan (trim/bagi dua/buang hening), diterapkan duluan. */
+  keepSegments?: KeepSegmentInput[] | null
   humRemoval: boolean
   noiseReduction: boolean
   breathReduction: boolean
@@ -41,6 +59,8 @@ export interface ProcessAudioResult {
   ok: boolean
   outputPath: string
   steps: string[]
+  durationBeforeSeconds?: number
+  durationAfterSeconds?: number
   before: AudioMetrics
   after: AudioMetrics
   mastering: Record<string, number | boolean> | null
@@ -48,6 +68,10 @@ export interface ProcessAudioResult {
 
 export function listAudioPresets(): Promise<AudioPresets> {
   return invoke<AudioPresets>('list_audio_presets')
+}
+
+export function analyzeAudio(inputPath: string): Promise<AudioAnalysis> {
+  return invoke<AudioAnalysis>('analyze_audio', { inputPath })
 }
 
 export function processAudio(

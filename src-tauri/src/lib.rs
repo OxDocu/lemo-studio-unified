@@ -6027,6 +6027,7 @@ pub fn run() {
             downloader::update_ytdlp,
             converter::convert_media,
             audio::list_audio_presets,
+            audio::analyze_audio,
             audio::process_audio,
             clipper::clipper_probe,
             clipper::run_clipper,

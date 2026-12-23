@@ -9,7 +9,7 @@
     "lint": "oxlint src tests",
     "preview": "vite preview",
     "tauri": "tauri",
-    "test:animation": "node --test tests/calloutAnimation.test.mjs tests/productionPreview.test.mjs tests/affiliateProductionAdapter.test.mjs tests/creativeTreatment.test.mjs tests/textSync.test.mjs tests/transcript.test.mjs tests/captionExport.test.mjs tests/affiliateSegments.test.mjs tests/aiProviders.test.mjs tests/motionDuration.test.mjs tests/productionLibrary.test.mjs tests/videoEditorTimeline.test.mjs",
+    "test:animation": "node --test tests/calloutAnimation.test.mjs tests/productionPreview.test.mjs tests/affiliateProductionAdapter.test.mjs tests/creativeTreatment.test.mjs tests/textSync.test.mjs tests/transcript.test.mjs tests/captionExport.test.mjs tests/affiliateSegments.test.mjs tests/aiProviders.test.mjs tests/motionDuration.test.mjs tests/productionLibrary.test.mjs tests/videoEditorTimeline.test.mjs tests/audioEdit.test.mjs",
     "test": "cargo test --manifest-path src-tauri/Cargo.toml"
   },
   "dependencies": {

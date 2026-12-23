@@ -8,13 +8,27 @@
 
 use serde::Deserialize;
 use std::io::Write;
+use std::path::Path;
 use std::process::Stdio;
+use tauri::Manager;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug, Deserialize)]
+pub struct KeepSegment {
+    pub start: f64,
+    pub end: f64,
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProcessAudioRequest {
     pub input_path: String,
     pub output_path: String,
+    /// Rentang simpan hasil trim/bagi dua/buang hening di app;
+    /// diterapkan sidecar paling dulu sebelum bersih + mastering.
+    #[serde(default)]
+    pub keep_segments: Option<Vec<KeepSegment>>,
     #[serde(default = "default_true")]
     pub hum_removal: bool,
     #[serde(default)]
@@ -45,13 +59,22 @@ fn default_max_true_peak() -> f64 {
 
 fn validate_request(request: &ProcessAudioRequest) -> Result<(), String> {
     if request.input_path.trim().is_empty() {
-        return Err("Input WAV path is required.".to_string());
+        return Err("File suara wajib dipilih.".to_string());
     }
     if request.output_path.trim().is_empty() {
-        return Err("Output WAV path is required.".to_string());
+        return Err("Path hasil wajib diisi.".to_string());
     }
     if request.input_path.trim() == request.output_path.trim() {
-        return Err("Output path must not overwrite the input WAV.".to_string());
+        return Err("Hasil tidak boleh menimpa file asli.".to_string());
+    }
+    if let Some(segments) = &request.keep_segments {
+        if segments.is_empty()
+            || segments
+                .iter()
+                .any(|segment| !(segment.end > segment.start) || segment.start < 0.0)
+        {
+            return Err("Rentang simpan tidak valid; periksa trim/hening.".to_string());
+        }
     }
     if !(-70.0..=-5.0).contains(&request.target_lufs) {
         return Err("Target loudness must be between -70 and -5 LUFS.".to_string());
@@ -110,15 +133,55 @@ pub fn list_audio_presets(app: tauri::AppHandle) -> Result<serde_json::Value, St
     run_sidecar(&app, "presets", None)
 }
 
+/// Izinkan file suara pilihan pengguna diputar (Dengar asli/hasil)
+/// lewat asset protocol.
+fn allow_preview_file(app: &tauri::AppHandle, path: &str) {
+    let _ = app.asset_protocol_scope().allow_file(Path::new(path.trim()));
+}
+
+/// Waveform + level frame untuk tanda hening. WAV/MP3/M4A/AAC.
 #[tauri::command]
-pub fn process_audio(
+pub async fn analyze_audio(
+    app: tauri::AppHandle,
+    input_path: String,
+) -> Result<serde_json::Value, String> {
+    if input_path.trim().is_empty() {
+        return Err("File suara wajib dipilih.".to_string());
+    }
+    // Pinjam, jangan pindah: input_path masih dipakai untuk izin
+    // pratinjau sesudah closure.
+    let payload = serde_json::json!({ "inputPath": &input_path }).to_string();
+    let sidecar_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        run_sidecar(&sidecar_app, "analyze", Some(&payload))
+    })
+    .await
+    .map_err(|error| format!("Analisa audio berhenti tidak wajar: {error}"))??;
+    allow_preview_file(&app, &input_path);
+    Ok(result)
+}
+
+#[tauri::command]
+pub async fn process_audio(
     app: tauri::AppHandle,
     request: ProcessAudioRequest,
 ) -> Result<serde_json::Value, String> {
     validate_request(&request)?;
+    let keep_segments: Option<Vec<serde_json::Value>> = request
+        .keep_segments
+        .as_ref()
+        .map(|segments| {
+            segments
+                .iter()
+                .map(|segment| {
+                    serde_json::json!({ "start": segment.start, "end": segment.end })
+                })
+                .collect()
+        });
     let payload = serde_json::json!({
         "inputPath": request.input_path,
         "outputPath": request.output_path,
+        "keepSegments": keep_segments,
         "humRemoval": request.hum_removal,
         "noiseReduction": request.noise_reduction,
         "breathReduction": request.breath_reduction,
@@ -129,7 +192,17 @@ pub fn process_audio(
         "maxTruePeakDbtp": request.max_true_peak_dbtp,
     })
     .to_string();
-    run_sidecar(&app, "process", Some(&payload))
+    // Clone sebelum closure: output_path masih dipakai sesudahnya
+    // untuk izin pratinjau (pola moved value yang pernah gagal compile).
+    let output_path = request.output_path.clone();
+    let sidecar_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        run_sidecar(&sidecar_app, "process", Some(&payload))
+    })
+    .await
+    .map_err(|error| format!("Proses audio berhenti tidak wajar: {error}"))??;
+    allow_preview_file(&app, &output_path);
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -151,6 +224,31 @@ mod tests {
         assert!(!request.mastering);
         assert_eq!(request.target_lufs, -14.0);
         assert!(validate_request(&request).is_ok());
+    }
+
+    #[test]
+    fn keep_segments_validated() {
+        let ok: ProcessAudioRequest = serde_json::from_value(serde_json::json!({
+            "inputPath": "in.m4a",
+            "outputPath": "out.wav",
+            "keepSegments": [{ "start": 0.0, "end": 2.1 }, { "start": 4.8, "end": 9.4 }],
+        }))
+        .expect("keepSegments deserializes");
+        assert!(validate_request(&ok).is_ok());
+        let empty: ProcessAudioRequest = serde_json::from_value(serde_json::json!({
+            "inputPath": "in.m4a",
+            "outputPath": "out.wav",
+            "keepSegments": [],
+        }))
+        .expect("empty keepSegments deserializes");
+        assert!(validate_request(&empty).is_err());
+        let backwards: ProcessAudioRequest = serde_json::from_value(serde_json::json!({
+            "inputPath": "in.m4a",
+            "outputPath": "out.wav",
+            "keepSegments": [{ "start": 5.0, "end": 2.0 }],
+        }))
+        .expect("backwards keepSegments deserializes");
+        assert!(validate_request(&backwards).is_err());
     }
 
     #[test]

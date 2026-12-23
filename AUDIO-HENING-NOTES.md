@@ -1,0 +1,57 @@
+# Audio: buang hening + kirim jadi voice over
+
+Halaman Audio tidak lagi mentok di WAV tanpa pratinjau. Mockup disetujui
+pengguna 23 Desember 2026 (`96-audio-buang-hening.png`).
+
+## Yang berubah
+
+- Terima WAV/MP3/M4A/AAC. WAV dibaca soundfile; MP3/M4A/AAC didekode
+  FFmpeg ke WAV sementara di sidecar (soundfile tidak selalu bisa
+  AAC/M4A). Hasil selalu WAV `-bersih.wav`, file asli tidak ditimpa.
+- Command Tauri baru `analyze_audio`: sidecar mengembalikan durasi,
+  kanal, peaks waveform, dan level RMS dB per frame 50 ms.
+- Tanda hening dihitung di frontend (`src/lib/audioEdit.ts`, murni +
+  dites): slider kepekaan mengatur ambang dB dan durasi hening minimum;
+  jeda napas pendek dipertahankan, hening tengah menyisakan jeda kecil
+  di kedua sisi, hening tepi dibuang habis.
+- Trim awal/akhir pegangan oranye yang diseret, klik waveform lompat,
+  Potong di sini (bagi dua) dengan pilihan simpan
+  keduanya/sebelum/sesudah, kotak durasi sebelum → sesudah.
+- Dengar asli vs Dengar hasil (hasil diproses dulu bila pengaturan
+  berubah). Preset satu klik Bersihkan / Keras standar posting −14 LUFS
+  / Lembut; centang dengung/noise/napas/mastering dan preset
+  EQ/kompresor/target LUFS lama dipertahankan.
+- Urutan proses: `keepSegments` (trim/bagi dua/buang hening) diterapkan
+  sidecar paling dulu dengan fade 5 ms di sambungan, baru bersih +
+  mastering. Frontend mengirim rentang persis seperti tanda di waveform.
+- Kirim ke Potong Video sbg Voice Over: navigasi dengan
+  `state.voiceOverPath`; editor memasukkannya ke jalur Voice Over di
+  awal garis waktu sekali saja.
+- Rust: `analyze_audio`/`process_audio` async `spawn_blocking` dengan
+  clone sebelum closure (input_path dipinjam ke JSON, output_path
+  di-clone) supaya pola moved value tidak terulang; file asli dan hasil
+  dibuka izin pratinjau asset protocol.
+
+## Tes
+
+- `tests/audioEdit.test.mjs` 5/5 (deteksi hening, kepekaan, sisa jeda,
+  trim/bagi dua); suite frontend 67/67; `npm run build` hijau; oxlint
+  bersih untuk file baru.
+- Dummy nyata: nada + hening 11,3 dtk (hening 3 dtk tengah, jeda 0,3
+  dtk, hening akhir 2 dtk) dalam WAV/MP3/M4A/AAC semua terbaca analyze;
+  proses M4A dengan keepSegments + bersih + mastering menghasilkan WAV
+  6,76 dtk, terukur −13,98 LUFS, langkah `potong_durasi` paling dulu.
+- Screenshot app asli + mock Tauri: 2 tanda hening, 226 bar waveform,
+  kotak 11 → 7 dtk, overflow X 0
+  (`97-audio-hening-asli.png` di folder screenshot Muse).
+
+## Batasan
+
+- Compile crate Tauri penuh tidak bisa di komputer Muse (gdk-3.0
+  absen); bukti compile Rust + rasa seret pegangan + dengar asli/hasil
+  di Windows pengguna. Unit Rust `keep_segments_validated` ditambah tapi
+  belum dijalankan di sini.
+- MP3/M4A/AAC butuh FFmpeg di PATH (atau `LEMO_FFMPEG`); tanpa FFmpeg
+  error-nya jelas, WAV tetap jalan.
+- Dengar hasil memproses ke file hasil dulu (bukan pratinjau sementara),
+  jadi file hasil tertimpa tiap pengaturan berubah dan didengar lagi.

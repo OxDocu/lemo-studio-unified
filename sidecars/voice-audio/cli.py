@@ -9,23 +9,39 @@ WAVs, benchmarks, and evaluation tooling were not copied).
 
 Commands:
   presets   -> {"ok": true, "eqPresets": [...], "compressorPresets": [...]}
+  analyze   -> reads {"inputPath": "..."} (WAV/MP3/M4A/AAC), responds
+               {"ok": true, "durationSeconds": ..., "channels": ...,
+                "sampleRate": ..., "peaks": [...], "levelsDb": [...],
+                "frameSeconds": 0.05}
+               peaks/levelsDb feed the waveform and silence marking;
+               the app decides which ranges to keep.
   process   -> reads a request object from stdin:
                {"inputPath": "...", "outputPath": "...",
+                "keepSegments": [{"start": 0.0, "end": 9.4}, ...] | null,
                 "humRemoval": true, "noiseReduction": false,
                 "breathReduction": false,
                 "eqPreset": "affiliate_shorts" | null,
                 "compressorPreset": "affiliate" | null,
                 "mastering": true, "targetLufs": -14.0,
                 "maxTruePeakDbtp": -1.0}
+               keepSegments (trim / split / silence removal decided by
+               the app) are applied FIRST, then cleaning + mastering.
                responds {"ok": true, "outputPath": ..., "steps": [...],
                          "before": {...}, "after": {...},
+                         "durationBeforeSeconds": ...,
+                         "durationAfterSeconds": ...,
                          "mastering": {...} | null}
 Errors are reported as {"ok": false, "error": "..."} with exit code 1.
 """
 
 import importlib.util
 import json
+import math
+import os
+import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -72,6 +88,8 @@ if _MISSING:
     raise SystemExit(1)
 
 try:
+    import numpy as np
+
     from audio_engine.analyzer import analyze_audio
     from audio_engine.audio_io import read_wav, validate_samples, write_wav
     from audio_engine.breath_reduction import reduce_breaths
@@ -102,6 +120,113 @@ def _metrics(samples, sample_rate):
     return metrics
 
 
+SUPPORTED_EXTENSIONS = {".wav", ".mp3", ".m4a", ".aac"}
+
+
+def _decode_with_ffmpeg(path):
+    """Decode MP3/M4A/AAC ke WAV sementara lewat FFmpeg (soundfile tidak
+    selalu bisa AAC/M4A tergantung build libsndfile)."""
+    ffmpeg = os.environ.get("LEMO_FFMPEG") or shutil.which("ffmpeg")
+    if not ffmpeg:
+        raise ValueError(
+            "File MP3/M4A/AAC butuh FFmpeg untuk dibaca, tapi FFmpeg tidak "
+            "ditemukan. Install FFmpeg atau pakai file WAV."
+        )
+    handle, temp_name = tempfile.mkstemp(suffix=".wav", prefix="lemo-audio-")
+    os.close(handle)
+    temp_path = Path(temp_name)
+    try:
+        completed = subprocess.run(
+            [ffmpeg, "-y", "-v", "error", "-i", str(path),
+             "-vn", "-acodec", "pcm_s16le", str(temp_path)],
+            capture_output=True,
+            text=True,
+            timeout=600,
+        )
+        if completed.returncode != 0:
+            raise ValueError(
+                f"FFmpeg gagal membaca {path.name}: {completed.stderr.strip()[:300]}"
+            )
+        return read_wav(temp_path)
+    finally:
+        temp_path.unlink(missing_ok=True)
+
+
+def read_audio(path):
+    """Baca WAV/MP3/M4A/AAC jadi AudioBuffer (hasil selalu ditulis WAV)."""
+    if not path.is_file():
+        raise FileNotFoundError(f"File suara tidak ada: {path}")
+    extension = path.suffix.lower()
+    if extension not in SUPPORTED_EXTENSIONS:
+        raise ValueError(
+            f"Format {extension or '(tanpa ekstensi)'} tidak didukung; "
+            "pakai WAV, MP3, M4A, atau AAC."
+        )
+    if extension == ".wav":
+        return read_wav(path)
+    return _decode_with_ffmpeg(path)
+
+
+def analyze(request):
+    input_path = Path(str(request.get("inputPath", ""))).expanduser()
+    original = read_audio(input_path)
+    samples = validate_samples(original.samples, original.sample_rate)
+    sample_rate = original.sample_rate
+    duration = samples.shape[0] / sample_rate
+    mono = samples.mean(axis=1)
+    # Level RMS per frame 50 ms untuk tanda hening di app.
+    frame_seconds = 0.05
+    frame = max(1, int(round(frame_seconds * sample_rate)))
+    levels = []
+    for start in range(0, mono.shape[0], frame):
+        chunk = mono[start:start + frame]
+        rms = float(np.sqrt(np.mean(np.square(chunk)))) if chunk.size else 0.0
+        levels.append(round(20.0 * math.log10(rms), 2) if rms > 0 else -90.0)
+    # Puncak waveform maks 360 batang.
+    bars = min(360, max(1, len(levels)))
+    peaks = []
+    for index in range(bars):
+        begin = int(index * mono.shape[0] / bars)
+        end = max(begin + 1, int((index + 1) * mono.shape[0] / bars))
+        peaks.append(round(float(np.max(np.abs(mono[begin:end]))), 4))
+    return {
+        "ok": True,
+        "inputPath": str(input_path.resolve()),
+        "durationSeconds": round(duration, 3),
+        "channels": int(samples.shape[1]),
+        "sampleRate": int(sample_rate),
+        "peaks": peaks,
+        "levelsDb": levels,
+        "frameSeconds": frame_seconds,
+    }
+
+
+def apply_keep_segments(samples, sample_rate, keep_segments):
+    """Sambung rentang simpan (detik) dengan fade 5 ms di sambungan
+    supaya potongan hening tidak bunyi klik."""
+    if not keep_segments:
+        raise ValueError("Tidak ada bagian suara yang disimpan; periksa trim/hening.")
+    pieces = []
+    total = samples.shape[0]
+    for segment in keep_segments:
+        start = int(round(float(segment.get("start", 0)) * sample_rate))
+        end = int(round(float(segment.get("end", 0)) * sample_rate))
+        start = min(max(0, start), total)
+        end = min(max(start, end), total)
+        if end - start > 0:
+            pieces.append(samples[start:end].copy())
+    if not pieces:
+        raise ValueError("Rentang simpan kosong; periksa trim/hening.")
+    fade = min(int(round(0.005 * sample_rate)), 512)
+    for index in range(1, len(pieces)):
+        count = min(fade, pieces[index - 1].shape[0], pieces[index].shape[0])
+        if count > 1:
+            ramp = np.linspace(0.0, 1.0, count)[:, np.newaxis]
+            pieces[index - 1][-count:] *= 1.0 - ramp
+            pieces[index][:count] *= ramp
+    return np.concatenate(pieces, axis=0)
+
+
 def presets_response():
     return {
         "ok": True,
@@ -119,18 +244,23 @@ def presets_response():
 def process(request):
     input_path = Path(str(request.get("inputPath", ""))).expanduser()
     output_path = Path(str(request.get("outputPath", ""))).expanduser()
-    if not input_path.is_file():
-        raise FileNotFoundError(f"Input WAV does not exist: {input_path}")
     if not str(output_path):
         raise ValueError("outputPath is required.")
     if input_path.resolve() == output_path.resolve():
-        raise ValueError("Output path must not overwrite the input WAV.")
+        raise ValueError("Output path must not overwrite the input file.")
 
-    original = read_wav(input_path)
+    original = read_audio(input_path)
     sample_rate = original.sample_rate
     processed = validate_samples(original.samples, sample_rate).copy()
     before = _metrics(processed, sample_rate)
+    duration_before = processed.shape[0] / sample_rate
     steps = []
+
+    # Urutan: potong durasi / buang hening dulu, baru bersihkan.
+    keep_segments = request.get("keepSegments")
+    if keep_segments:
+        processed = apply_keep_segments(processed, sample_rate, keep_segments)
+        steps.append("potong_durasi")
 
     if request.get("humRemoval", True):
         processed = remove_hum(processed, sample_rate)
@@ -180,13 +310,16 @@ def process(request):
         steps.append("automatic_clip_safety")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    write_wav(output_path, processed, sample_rate, original.subtype)
+    subtype = original.subtype if original.subtype in ("PCM_16", "PCM_24") else "PCM_16"
+    write_wav(output_path, processed, sample_rate, subtype)
     return {
         "ok": True,
         "outputPath": str(output_path.resolve()),
         "steps": steps,
         "before": before,
         "after": _metrics(processed, sample_rate),
+        "durationBeforeSeconds": round(duration_before, 3),
+        "durationAfterSeconds": round(processed.shape[0] / sample_rate, 3),
         "mastering": mastering_report,
     }
 
@@ -196,10 +329,14 @@ def main(argv):
     try:
         if command == "presets":
             response = presets_response()
+        elif command == "analyze":
+            response = analyze(json.load(sys.stdin))
         elif command == "process":
             response = process(json.load(sys.stdin))
         else:
-            raise ValueError(f"Unknown command {command!r}; use 'presets' or 'process'.")
+            raise ValueError(
+                f"Unknown command {command!r}; use 'presets', 'analyze', or 'process'."
+            )
     except Exception as exc:  # report every failure as JSON for the caller
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))
         return 1

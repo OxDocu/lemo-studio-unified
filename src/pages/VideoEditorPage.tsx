@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import {
   Captions,
   FolderOpen,
@@ -145,6 +145,8 @@ function isVideoPath(path: string): boolean {
 }
 
 export function VideoEditorPage() {
+  const location = useLocation()
+  const incomingVoiceOverRef = useRef('')
   const [segments, setSegments] = useState<EditorSegment[]>([])
   const [selectedId, setSelectedId] = useState('')
   const [history, setHistory] = useState<EditorSegment[][]>([])
@@ -681,6 +683,25 @@ export function VideoEditorPage() {
     setResult(null)
     return clip
   }
+
+  // Hasil halaman Audio dikirim ke sini sebagai voice over: langsung
+  // masuk jalur Voice Over di awal garis waktu, sekali saja.
+  useEffect(() => {
+    const incoming = (location.state as { voiceOverPath?: string } | null)?.voiceOverPath
+    if (!incoming || incomingVoiceOverRef.current === incoming) return
+    incomingVoiceOverRef.current = incoming
+    addAudioClip('voiceover', incoming, 0)
+      .then((clip) => {
+        setNotice(
+          `Voice over ${clip.sourceName} dari halaman Audio masuk jalur Voice Over. ` +
+            'Masukkan videonya, suara bawaan bisa dibisukan/diturunkan dari jalurnya.',
+        )
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err))
+      })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state])
 
   async function pickAudioClip(kind: 'voiceover' | 'musik') {
     setError('')
