@@ -19,7 +19,6 @@ import { PreProductionPage } from './pages/PreProductionPage'
 import { VideoModesPage } from './pages/VideoModesPage'
 import { DownloaderPage } from './pages/DownloaderPage'
 import { ConverterPage } from './pages/ConverterPage'
-import { ProductAnimationPage } from './pages/ProductAnimationPage'
 import { ProductionLibraryPage } from './pages/ProductionLibraryPage'
 import { VideoEditorPage } from './pages/VideoEditorPage'
 import './App.css'
@@ -61,7 +60,6 @@ function App() {
             <Route path="pra-produksi/mode-video" element={<VideoModesPage />} />
             <Route path="unduh-file" element={<DownloaderPage />} />
             <Route path="konverter" element={<ConverterPage />} />
-            <Route path="animasi-produk" element={<ProductAnimationPage />} />
             <Route path="hasil-produksi" element={<ProductionLibraryPage />} />
             <Route path="potong-video" element={<VideoEditorPage />} />
             <Route path="styles" element={<LibraryPage />} />
