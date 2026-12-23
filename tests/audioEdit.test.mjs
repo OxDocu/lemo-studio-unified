@@ -27,6 +27,44 @@ test('deteksi hening lama, jeda napas pendek dipertahankan', () => {
   assert.ok(Math.abs(silences[1].start - 9.3) < 0.11)
 })
 
+test('bawaan 55 menangkap hening pendek 0,4 dtk di tengah, pelan tidak', () => {
+  // Tiga hening tengah 0,4 dtk di antara suara; keluhan pengguna:
+  // yang pendek-pendek di tengah sebelumnya tidak ikut terhapus.
+  const lv = levels([
+    [1.5, -20], [0.4, -70], [1.5, -20], [0.4, -70],
+    [1.5, -20], [0.4, -70], [1.5, -20],
+  ])
+  assert.equal(detectSilences(lv, 0.1, 7.2, 55).length, 3)
+  assert.equal(detectSilences(lv, 0.1, 7.2, 10).length, 0)
+  assert.ok(Math.abs(silenceSettings(55).minSilenceSeconds - 0.35) < 0.001)
+  // Sisa jeda total di hening tengah sekitar 0,12 dtk.
+  assert.ok(Math.abs(silenceSettings(55).keepPauseSeconds * 2 - 0.12) < 0.001)
+  const plan = planKeepSegments({
+    durationSeconds: 7.2,
+    trimStart: 0,
+    trimEnd: 7.2,
+    silences: detectSilences(lv, 0.1, 7.2, 55),
+    removeSilence: true,
+    sensitivity: 55,
+    splitAt: null,
+    splitKeep: 'keduanya',
+  })
+  // 3 x (0,4 - 0,12) dibuang.
+  assert.ok(Math.abs(plan.removedSilenceSeconds - 0.84) < 0.01)
+  assert.ok(Math.abs(plan.resultSeconds - 6.36) < 0.01)
+})
+
+test('klik singkat di tengah hening pendek tidak memecah deteksi', () => {
+  // Frame 50 ms: hening 0,45 dtk dengan satu frame napas -25 dB.
+  const lv = [
+    ...Array(20).fill(-20),
+    -70, -70, -70, -70, -25, -70, -70, -70, -70,
+    ...Array(20).fill(-20),
+  ]
+  assert.equal(detectSilences(lv, 0.05, 2.45, 55).length, 1)
+  assert.equal(detectSilences(lv, 0.05, 2.45, 10).length, 0)
+})
+
 test('kepekaan agresif menangkap hening lebih pendek dan lebih berisik', () => {
   const lv = levels([[2, -20], [0.6, -38], [2, -20]])
   assert.equal(detectSilences(lv, 0.1, 4.6, 10).length, 0)

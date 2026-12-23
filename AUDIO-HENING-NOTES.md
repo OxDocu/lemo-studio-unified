@@ -55,3 +55,28 @@ pengguna 23 Desember 2026 (`96-audio-buang-hening.png`).
   error-nya jelas, WAV tetap jalan.
 - Dengar hasil memproses ke file hasil dulu (bukan pratinjau sementara),
   jadi file hasil tertimpa tiap pengaturan berubah dan didengar lagi.
+
+
+## Perbaikan hening pendek di tengah (23 Desember 2026)
+
+Keluhan pengguna: hening pendek-pendek di tengah kalimat tidak ikut
+terhapus pada posisi slider yang ia pakai. Penyebabnya durasi minimum
+di kepekaan bawaan 55 masih 0,74 dtk.
+
+- Kurva kepekaan baru: posisi 0 hanya membuang diam >= 1,20 dtk,
+  bawaan 55 sudah menangkap hening >= 0,35 dtk, agresif 100 >= 0,25
+  dtk. Ambang level -54 dB (pelan) sampai -34 dB (agresif), bawaan
+  -43 dB.
+- Hening tengah menyisakan jeda total sekitar 0,12 dtk di bawaan
+  (0,06 dtk tiap sisi) supaya sambungan tidak patah; agresif 0,08 dtk.
+- Klik/napas 50 ms (100 ms di agresif) di tengah diam dijembatani
+  supaya tidak memecah satu hening pendek jadi dua potongan kecil.
+- Pita merah muda hening pendek (< 0,8 dtk) lebih pekat dengan label
+  angka kecil di tengahnya, jadi tanda di waveform sama dengan yang
+  dibuang.
+- Tes: `tests/audioEdit.test.mjs` 7/7. Dummy nyata 7,2 dtk berisi
+  tiga hening tengah 0,4 dtk: kepekaan 10 tidak membuang apa pun,
+  bawaan 55 membuang 0,84 dtk dan hasil sidecar terukur 6,36 dtk,
+  agresif 100 hasil 6,24 dtk. Screenshot app asli + mock Tauri
+  `98-audio-hening-pendek-asli.png`: lima pita hening pendek tengah
+  terlihat, contoh 29 -> 24 dtk, overflow X 0.

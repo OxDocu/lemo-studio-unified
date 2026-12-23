@@ -295,7 +295,7 @@ export function AudioPage() {
       <PageHeading
         eyebrow="BERSIHKAN SUARA, BUANG HENING, LANGSUNG JADI VOICE OVER"
         title="Audio"
-        description="Masukkan rekaman suaramu, buang bagian diam yang lama, bersihkan, lalu kirim ke Potong Video."
+        description="Masukkan rekaman suaramu, buang bagian diam termasuk yang pendek di tengah, bersihkan, lalu kirim ke Potong Video."
       />
       <audio
         ref={audioRef}
@@ -348,10 +348,15 @@ export function AudioPage() {
               {silences.map((silence, index) => (
                 <div
                   key={index}
-                  className={`audio-silence${removeSilence ? '' : ' kept'}`}
+                  className={`audio-silence${removeSilence ? '' : ' kept'}${silence.end - silence.start < 0.8 ? ' short' : ''}`}
                   style={{ left: `${percent(silence.start)}%`, width: `${percent(silence.end - silence.start)}%` }}
+                  title={`Hening ${(silence.end - silence.start).toFixed(1).replace('.', ',')} detik`}
                 >
-                  <small>hening {(silence.end - silence.start).toFixed(1).replace('.', ',')} dtk</small>
+                  <small>
+                    {silence.end - silence.start < 0.8
+                      ? (silence.end - silence.start).toFixed(1).replace('.', ',')
+                      : `hening ${(silence.end - silence.start).toFixed(1).replace('.', ',')} dtk`}
+                  </small>
                 </div>
               ))}
               <div className="audio-bars">
@@ -405,8 +410,8 @@ export function AudioPage() {
                 </strong>
                 <small>
                   {plan && plan.removedSilenceSeconds > 0.05
-                    ? `${plan.removedSilenceSeconds.toFixed(1).replace('.', ',')} dtk hening dibuang, jeda napas pendek tetap ada`
-                    : 'Bagian merah muda = hening lama yang akan dibuang'}
+                    ? `${plan.removedSilenceSeconds.toFixed(1).replace('.', ',')} dtk hening dibuang, termasuk yang pendek di tengah; sisa jeda kecil tetap ada`
+                    : 'Bagian merah muda = hening yang akan dibuang, termasuk pendek di tengah'}
                 </small>
               </div>
             </div>
@@ -564,7 +569,7 @@ export function AudioPage() {
         </button>
       </section>
       <p className="audio-footnote">
-        Bagian merah muda = hening/diam lama yang akan dibuang. Pegangan oranye di
+        Bagian merah muda = hening yang akan dibuang, termasuk hening pendek di tengah kalimat. Pegangan oranye di
         ujung waveform = trim awal/akhir. Klik waveform untuk lompat.
       </p>
     </div>

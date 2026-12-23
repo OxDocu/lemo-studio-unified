@@ -31,13 +31,19 @@ export interface SilenceSettings {
 /** Slider kepekaan 0 (pelan) .. 100 (agresif). */
 export function silenceSettings(sensitivity: number): SilenceSettings {
   const s = Math.min(100, Math.max(0, sensitivity)) / 100
+  // Kurva dibuat terasa di seluruh slider, bukan hanya di ujung agresif:
+  // pelan hanya membuang diam panjang, posisi bawaan 55 sudah menangkap
+  // hening pendek di tengah kalimat, lalu agresif sedikit lebih rapat.
+  const toDefault = Math.min(s / 0.55, 1)
+  const pastDefault = Math.max(0, (s - 0.55) / 0.45)
   return {
     // Pelan: hanya hening sangat senyap; agresif: suara pelan pun dibuang.
-    thresholdDb: -52 + s * 24,
-    // Pelan: buang diam >= 1,1 dtk; agresif: >= 0,45 dtk.
-    minSilenceSeconds: 1.1 - s * 0.65,
-    // Jeda napas yang ditinggalkan menyusut saat agresif.
-    keepPauseSeconds: 0.22 - s * 0.12,
+    thresholdDb: -54 + s * 20,
+    // 0: >= 1,20 dtk; 55 (bawaan): >= 0,35 dtk; 100: >= 0,25 dtk.
+    minSilenceSeconds: 1.2 - toDefault * 0.85 - pastDefault * 0.1,
+    // Sisa di tiap sisi. Bawaan 2 x 0,06 = jeda total sekitar 0,12 dtk,
+    // cukup supaya sambungan tidak patah tetapi tidak terasa berhenti.
+    keepPauseSeconds: 0.2 - toDefault * 0.14 - pastDefault * 0.02,
   }
 }
 
@@ -54,10 +60,31 @@ export function detectSilences(
 ): SilenceRange[] {
   if (levelsDb.length === 0 || frameSeconds <= 0 || durationSeconds <= 0) return []
   const { thresholdDb, minSilenceSeconds } = silenceSettings(sensitivity)
+  const quietFrames = levelsDb.map((level) => level < thresholdDb)
+  // Napas/klik sangat singkat di tengah diam sering membuat satu-dua
+  // frame 50 ms melonjak melewati ambang dan memecah hening pendek jadi
+  // dua potongan yang sama-sama di bawah minimum. Di kepekaan tengah ke
+  // atas, celah bising sesingkat itu dijembatani; di posisi pelan tidak.
+  const bridgeFrames = sensitivity >= 75 ? 2 : sensitivity >= 35 ? 1 : 0
+  if (bridgeFrames > 0) {
+    let i = 0
+    while (i < quietFrames.length) {
+      if (quietFrames[i]) {
+        i += 1
+        continue
+      }
+      let j = i
+      while (j < quietFrames.length && !quietFrames[j]) j += 1
+      if (i > 0 && j < quietFrames.length && j - i <= bridgeFrames) {
+        for (let k = i; k < j; k += 1) quietFrames[k] = true
+      }
+      i = j
+    }
+  }
   const silences: SilenceRange[] = []
   let runStart: number | null = null
   for (let i = 0; i <= levelsDb.length; i += 1) {
-    const quiet = i < levelsDb.length && levelsDb[i] < thresholdDb
+    const quiet = i < levelsDb.length && quietFrames[i]
     if (quiet && runStart === null) runStart = i
     if (!quiet && runStart !== null) {
       const start = runStart * frameSeconds

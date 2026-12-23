@@ -81,6 +81,7 @@
   border-left: 1px solid rgba(255, 140, 160, 0.35);
   border-right: 1px solid rgba(255, 140, 160, 0.35);
   pointer-events: none;
+  z-index: 1;
 }
 
 .audio-silence.kept {
@@ -91,9 +92,26 @@
   position: absolute;
   top: 2px;
   left: 4px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(60, 18, 28, 0.72);
   color: #ffb3c0;
   font-size: 10.5px;
   white-space: nowrap;
+}
+
+/* Hening tengah yang pendek tetap terlihat: label angka kecil di
+   tengah pita merah muda, bukan teks panjang yang tertutup waveform. */
+.audio-silence.short {
+  min-width: 3px;
+  background: rgba(190, 60, 88, 0.52);
+}
+
+.audio-silence.short small {
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9.5px;
+  line-height: 1.25;
 }
 
 .audio-trim-shade {
