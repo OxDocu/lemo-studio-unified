@@ -1016,15 +1016,16 @@
 .video-editor-playhead-tooltip.right { right: auto; left: calc(100% + 6px); }
 .video-editor-step-1 .video-editor-playhead { background: transparent; }
 
-/* Caption ringkas: satu panel, model satu baris geser */
-.video-editor-caption-compact { display: grid; gap: 12px; }
-.video-editor-caption-sub { margin: 4px 0 0; color: #9a9da3; font-size: 13px; }
-.video-editor-api-small { margin: 6px 0 0; color: #d99a8a; font-size: 12.5px; }
-.video-editor-model-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; }
-.video-editor-model-head h3 { margin: 0; font-size: 15px; }
-.video-editor-model-head span { color: #9a9da3; font-size: 12.5px; }
-.video-editor-chips-scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
-.video-editor-chips-scroll .video-editor-chip { flex: none; }
-.video-editor-caption-more summary { cursor: pointer; color: #c9ccd2; font-size: 13.5px; padding: 6px 0; }
-.video-editor-caption-more { display: grid; gap: 10px; }
+/* Langkah Caption semula (2A transkrip + 2B model grid) */
+.video-editor-transcript, .video-editor-caption-model { display: grid; gap: 12px; }
+.video-editor-eyebrow { margin: 0 0 2px; color: #e9ad7e; font-size: 11.5px; font-weight: 800; letter-spacing: .08em; }
+.video-editor-anim-head { margin: 4px 0 0; font-size: 15px; }
 .video-editor-more-checks { display: flex; gap: 18px; flex-wrap: wrap; }
+/* Edit baris transkrip selebar penuh panel (satu-satunya perubahan baru) */
+.video-editor-line-edit { flex-basis: 100%; display: grid; gap: 8px; min-width: 0; }
+.video-editor-line-edit textarea {
+  width: 100%; box-sizing: border-box; padding: 10px 12px;
+  border: 1px solid #e9ad7e; border-radius: 10px; background: #101113;
+  color: inherit; font: inherit; font-size: 15px; line-height: 1.5; resize: vertical;
+}
+.video-editor-line-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }

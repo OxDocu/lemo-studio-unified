@@ -212,3 +212,8 @@ git pull.
 Langkah Caption jadi satu panel: daftar baris transkrip edit, tombol Perbaiki teks,
 model caption satu baris geser, animasi teks + posisi caption masuk Lainnya,
 peringatan API key teks kecil. Panel instruksi 1-2-3 dan 2A/2B dihapus.
+
+## Caption dikembalikan semula + edit lebar (23 Des 2026)
+- Tampilan langkah Caption ringkas dibatalkan atas permintaan pengguna: panel 2A Transkrip (kartu alur 1-2-3, waveform, baris audio kecepatan/ulangi) dan 2B Model caption (grid model, saklar Pakai model/animasi, animasi teks, posisi/skala/perataan tampil) kembali seperti sebelum batch ringkas.
+- Satu-satunya perubahan baru: edit baris transkrip memakai textarea selebar penuh panel di bawah baris, tombol Simpan/Batal di bawah kanan.
+- Batch Audio buang hening pendek tidak diubah.
