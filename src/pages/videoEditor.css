@@ -970,3 +970,48 @@
 .video-editor .video-editor-native-volume { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .video-editor-native-volume input[type='range'] { flex: 1 1 0; width: 0; min-width: 0; accent-color: #f5a623; }
 .video-editor-native-volume strong { font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+/* Playhead mudah diseret (visualisasi 93 disetujui): pegangan pill besar,
+   area seret 28px, tooltip waktu, ruler klik+seret. */
+.video-editor-frame-hint {
+  padding: 5px 10px; border: 1px solid #3a3d43; border-radius: 8px;
+  color: #c9ccd2; font-size: 12.5px; font-weight: 700; white-space: nowrap;
+}
+.video-editor-step-1 .video-editor-ruler { cursor: ew-resize; touch-action: none; }
+.video-editor-step-1 .video-editor-ruler:hover { background: rgba(245, 166, 35, .06); }
+.video-editor-playhead {
+  width: 28px; background: transparent; pointer-events: auto;
+  cursor: ew-resize; touch-action: none; z-index: 6;
+}
+.video-editor-playhead::before { content: none; }
+.video-editor-playhead-line {
+  position: absolute; top: 0; bottom: 0; left: 50%; width: 2px;
+  transform: translateX(-50%); background: #ff4d4d; pointer-events: none;
+}
+.video-editor-playhead-handle {
+  position: absolute; top: 20px; left: 50%; transform: translateX(-50%);
+  display: grid; place-items: center; width: 34px; height: 24px;
+  border-radius: 999px; background: linear-gradient(180deg, #ff7a45, #f04e23);
+  color: #fff; font-size: 13px; font-weight: 900; letter-spacing: 1px;
+  line-height: 1; box-shadow: 0 2px 8px rgba(0, 0, 0, .55);
+  pointer-events: none; user-select: none;
+}
+.video-editor-playhead-handle::after {
+  content: ''; position: absolute; top: 100%; left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent; border-top: 8px solid #f04e23;
+}
+.video-editor-playhead:hover .video-editor-playhead-handle,
+.video-editor-playhead.scrubbing .video-editor-playhead-handle {
+  filter: brightness(1.15);
+}
+.video-editor-playhead.scrubbing { cursor: grabbing; }
+.video-editor-playhead-tooltip {
+  position: absolute; top: 20px; right: calc(100% + 6px);
+  padding: 4px 10px; border: 1px solid #f5a623; border-radius: 8px;
+  background: #1d1f23; color: #fff; font-size: 14px; font-weight: 800;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  pointer-events: none; box-shadow: 0 2px 8px rgba(0, 0, 0, .55);
+}
+.video-editor-playhead-tooltip.right { right: auto; left: calc(100% + 6px); }
+.video-editor-step-1 .video-editor-playhead { background: transparent; }

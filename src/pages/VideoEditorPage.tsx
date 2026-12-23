@@ -69,6 +69,8 @@ import {
   multitrackDuration,
   peaksSlice,
   formatClock,
+  formatScrubTime,
+  playheadTimeFromX,
   makeSegment,
   segmentAtTime,
   segmentEffectiveSeconds,
@@ -169,9 +171,11 @@ export function VideoEditorPage() {
   const [showTrackMenu, setShowTrackMenu] = useState(false)
   const [showMore, setShowMore] = useState(false)
   const [zoom, setZoom] = useState(1)
+  const [scrubbing, setScrubbing] = useState(false)
   const [assets, setAssets] = useState<Record<string, PotongClipAssets>>({})
   const [textDraft, setTextDraft] = useState('')
   const timelineScrollRef = useRef<HTMLDivElement | null>(null)
+  const timelineInnerRef = useRef<HTMLDivElement | null>(null)
 
   // Transkrip
   const [useCaption, setUseCaption] = useState(true)
@@ -453,7 +457,7 @@ export function VideoEditorPage() {
     setPlayhead(clamped)
     const at = segmentAtTime(segments, clamped)
     const video = videoRef.current
-    if (at && video && previewSegment?.id === segments[at.index]?.id) {
+    if (at && video && video.dataset.segmentId === segments[at.index]?.id) {
       // Di akhir garis waktu (atau jalur tambahan lebih panjang dari utama)
       // tahan di frame terakhir bagian itu, jangan lewati akhir sumbernya.
       video.currentTime = Math.min(
@@ -504,14 +508,21 @@ export function VideoEditorPage() {
     seekGlobal(total)
   }
 
-  // Spasi = putar/jeda di langkah Potong, kecuali lagi mengetik di kolom.
+  // Spasi = putar/jeda, panah kiri/kanan = geser 1 frame (Shift = 1 detik)
+  // di langkah Potong, kecuali lagi mengetik / menggeser slider.
   useEffect(() => {
     if (step !== 1) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code !== 'Space' || event.repeat) return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (segmentsRef.current.length === 0) return
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        const direction = event.key === 'ArrowLeft' ? -1 : 1
+        seekGlobal(playheadRef.current + direction * (event.shiftKey ? 1 : 1 / 30))
+        return
+      }
+      if (event.code !== 'Space' || event.repeat) return
       event.preventDefault()
       togglePlay()
     }
@@ -812,6 +823,56 @@ export function VideoEditorPage() {
     seekGlobal(playhead + direction / 30)
   }
 
+  // Seret pegangan playhead / klik+seret ruler: area jalur mulai setelah
+  // label jalur 150px + celah 8px. Preview ikut lewat seekGlobal.
+  function startPlayheadDrag(event: React.PointerEvent<HTMLElement>) {
+    if (event.button !== 0 || segments.length === 0 || total <= 0) return
+    const inner = timelineInnerRef.current
+    if (!inner) return
+    event.preventDefault()
+    const wasPlaying = playingRef.current
+    if (wasPlaying) {
+      videoRef.current?.pause()
+      pausePreviewAudio()
+      setPlaying(false)
+    }
+    setScrubbing(true)
+    const seekFromX = (clientX: number) => {
+      const rect = inner.getBoundingClientRect()
+      const time = playheadTimeFromX(clientX, rect.left + 158, rect.width - 158, total)
+      seekGlobal(time)
+      const at = segmentAtTime(segments, time)
+      if (at) {
+        setSelectedId(segments[at.index].id)
+        setSelectedExtraId('')
+      }
+    }
+    seekFromX(event.clientX)
+    const move = (ev: PointerEvent) => {
+      // Zoom besar: dekat tepi area gulir, garis waktu ikut bergeser.
+      const scroller = timelineScrollRef.current
+      if (scroller) {
+        const box = scroller.getBoundingClientRect()
+        if (ev.clientX < box.left + 48) scroller.scrollLeft -= 14
+        else if (ev.clientX > box.right - 48) scroller.scrollLeft += 14
+      }
+      seekFromX(ev.clientX)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', up)
+      setScrubbing(false)
+      if (wasPlaying) {
+        syncPreviewAudio(playheadRef.current, true)
+        void videoRef.current?.play().catch(() => {})
+      }
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', up)
+  }
+
   async function handleTranscribe() {
     if (segments.length === 0) return
     setBusy('transcribe')
@@ -1060,6 +1121,7 @@ export function VideoEditorPage() {
             {previewSegment && previewSrc ? (
               <video
                 key={previewSegment.id}
+                data-segment-id={previewSegment.id}
                 ref={videoRef}
                 src={previewSrc}
                 autoPlay={playing}
@@ -1176,6 +1238,9 @@ export function VideoEditorPage() {
               />
             ))}
           <div className="video-editor-transport" aria-label="Transport">
+            <span className="video-editor-frame-hint" title="Panah kiri/kanan geser 1 frame, Shift+panah geser 1 detik">
+              ← → 1 frame
+            </span>
             <div className="video-editor-transport-time" aria-label="Waktu garis waktu">
               <span className="video-editor-time-now">{formatClock(playhead)}</span>
               <span className="video-editor-time-total">/ {formatClock(total)}</span>
@@ -1258,18 +1323,12 @@ export function VideoEditorPage() {
             ) : (
               <>
                 <div className="video-editor-timeline-scroll" ref={timelineScrollRef}>
-                  <div className="video-editor-timeline-inner" style={{ width: `${zoom * 100}%` }}>
+                  <div className="video-editor-timeline-inner" ref={timelineInnerRef} style={{ width: `${zoom * 100}%` }}>
                     <div className="video-editor-ruler" role="slider" aria-label="Penggaris waktu"
                       aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(playhead)}
                       tabIndex={0}
-                      onClick={(event) => {
-                        const rect = event.currentTarget.getBoundingClientRect()
-                        seekGlobal(((event.clientX - rect.left) / rect.width) * total)
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'ArrowLeft') frameStep(-1)
-                        if (event.key === 'ArrowRight') frameStep(1)
-                      }}>
+                      title="Klik atau seret untuk lompat ke waktu itu"
+                      onPointerDown={startPlayheadDrag}>
                       {Array.from({ length: Math.floor(total) + 1 }, (_, sec) => (
                         <span key={sec} className="video-editor-ruler-tick"
                           style={{ left: `${total > 0 ? (sec / total) * 100 : 0}%` }}>
@@ -1450,8 +1509,28 @@ export function VideoEditorPage() {
                         </div>
                       </div>
                     ))}
-                    <div className="video-editor-playhead" aria-hidden="true"
-                      style={{ left: `calc(158px + (100% - 158px) * ${total > 0 ? playhead / total : 0})` }} />
+                    <div
+                      className={`video-editor-playhead${scrubbing ? ' scrubbing' : ''}`}
+                      role="slider"
+                      aria-label="Playhead, seret untuk geser waktu"
+                      aria-valuemin={0}
+                      aria-valuemax={Math.round(total)}
+                      aria-valuenow={Math.round(playhead)}
+                      title="Seret untuk geser waktu"
+                      onPointerDown={startPlayheadDrag}
+                      style={{ left: `calc(158px + (100% - 158px) * ${total > 0 ? playhead / total : 0} - 14px)` }}
+                    >
+                      <span className="video-editor-playhead-line" aria-hidden="true" />
+                      <span className="video-editor-playhead-handle" aria-hidden="true">•••</span>
+                      {scrubbing && (
+                        <span
+                          className={`video-editor-playhead-tooltip${total > 0 && playhead / total < 0.18 ? ' right' : ''}`}
+                          aria-hidden="true"
+                        >
+                          {formatScrubTime(playhead)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
                 <div className="video-editor-toolbar" aria-label="Alat potong">

@@ -189,3 +189,21 @@ setelah dihapus), tombol Bisu/Bunyikan, slider Volume kecil + persen.
 Timeline lebih tinggi mengisi ruang bekas panel (jalur Video 112px,
 Suara bawaan 92px, label jalur 150px). Fungsi bisu/hapus/pulihkan/
 volume dan mix render tidak berubah.
+
+## Playhead mudah diseret (23 Des 2026, visualisasi 93 disetujui)
+Keluhan user: garis potong merah susah dikendalikan pakai mouse.
+Sekarang pegangan pill oranye-merah besar (34x24px, titik grip +
+segitiga penunjuk) di atas garis merah, area seret tak terlihat
+lebar 28px sepanjang garis, tooltip waktu `00:12,0` saat diseret,
+ruler bisa diklik lompat sekaligus diseret, panah kiri/kanan
+geser 1 frame dan Shift+panah 1 detik (keterangan `← → 1 frame`
+di panel transport; tidak jalan saat mengetik/slider). Seret saat
+memutar: jeda selama seret lalu lanjut putar. Preview ikut seek
+saat seret, termasuk pindah bagian; zoom besar dekat tepi area
+gulir garis waktu ikut bergeser. Bukti: build hijau, unit timeline
+7/7 (baru: playheadTimeFromX clamp + formatScrubTime), tes drag
+otomatis app asli mock Tauri klip 27 dtk (klik ruler 00:12, seret
+pegangan ke 00:20 tooltip 00:20,2, area seret 28px, panah +
+Shift+panah jalan, overflow X 0), screenshot
+`94-playhead-seret-asli.png`. Rasa seret di Windows user menunggu
+git pull.

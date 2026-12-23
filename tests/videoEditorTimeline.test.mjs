@@ -113,3 +113,17 @@ test('jalur suara bawaan: gain bisu/hapus/volume diterapkan ke bagian', () => {
   assert.notEqual(timelineSignature(segments, undefined, [vo]), base)
   assert.equal(multitrackDuration(segments, [vo]), 10)
 })
+
+import { formatScrubTime, playheadTimeFromX } from '../src/lib/videoEditorTimeline.ts'
+
+test('playhead dari mouse: klik ruler dan seret pegangan ter-clamp', () => {
+  // Area jalur mulai x=158 lebar 800, total 27 dtk.
+  assert.equal(playheadTimeFromX(158, 158, 800, 27), 0)
+  assert.equal(playheadTimeFromX(558, 158, 800, 27), 13.5)
+  assert.equal(playheadTimeFromX(958, 158, 800, 27), 27)
+  assert.equal(playheadTimeFromX(0, 158, 800, 27), 0)
+  assert.equal(playheadTimeFromX(2000, 158, 800, 27), 27)
+  assert.equal(playheadTimeFromX(558, 158, 0, 27), 0)
+  assert.equal(formatScrubTime(12.04), '00:12,0')
+  assert.equal(formatScrubTime(72.96), '01:12,9')
+})

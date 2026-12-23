@@ -210,6 +210,27 @@ export function formatClock(seconds: number): string {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
 }
 
+/** Waktu playhead dari posisi mouse di area jalur (klik ruler / seret pegangan). */
+export function playheadTimeFromX(
+  clientX: number,
+  laneLeft: number,
+  laneWidth: number,
+  total: number,
+): number {
+  if (laneWidth <= 0 || total <= 0) return 0
+  const ratio = Math.min(1, Math.max(0, (clientX - laneLeft) / laneWidth))
+  return ratio * total
+}
+
+/** Label tooltip saat playhead diseret, mis. 00:12,0. */
+export function formatScrubTime(seconds: number): string {
+  const safe = Math.max(0, seconds)
+  const m = Math.floor(safe / 60)
+  const s = Math.floor(safe - m * 60)
+  const tenth = Math.floor((safe - Math.floor(safe)) * 10)
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')},${tenth}`
+}
+
 /** Jenis jalur tambahan multi timeline. */
 export type ExtraTrackKind = 'video' | 'teks' | 'musik' | 'voiceover'
 
