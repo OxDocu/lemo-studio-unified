@@ -5342,13 +5342,74 @@ async fn potong_clip_assets(
     for frame in &assets.frame_paths {
         allow_preview_file(&app, Path::new(frame));
     }
+    allow_preview_file(&app, Path::new(path.trim()));
     Ok(assets)
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PotongSaveRecordingRequest {
+    base64_data: String,
+    #[serde(default)]
+    mime_type: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PotongSavedRecording {
+    path: String,
+}
+
+/// Simpan hasil rekam mic dari editor (MediaRecorder, base64) jadi
+/// file audio sementara yang bisa dirender/ditranskrip seperti file
+/// voice over biasa.
+#[tauri::command]
+async fn potong_save_voice_recording(
+    app: AppHandle,
+    request: PotongSaveRecordingRequest,
+) -> Result<PotongSavedRecording, String> {
+    let bytes = BASE64
+        .decode(request.base64_data.trim())
+        .map_err(|_| "Data rekaman voice over tidak valid.".to_string())?;
+    if bytes.is_empty() {
+        return Err("Rekaman voice over kosong. Coba rekam lagi.".to_string());
+    }
+    if bytes.len() > 50 * 1024 * 1024 {
+        return Err("Rekaman voice over terlalu besar (maksimal 50 MB).".to_string());
+    }
+    let extension = if request.mime_type.contains("ogg") {
+        "ogg"
+    } else if request.mime_type.contains("mp4") || request.mime_type.contains("m4a") {
+        "m4a"
+    } else if request.mime_type.contains("wav") {
+        "wav"
+    } else {
+        "webm"
+    };
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let directory = std::env::temp_dir().join("lemo-potong-video");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Folder rekaman gagal dibuat: {error}"))?;
+    let path = directory.join(format!("voice-over-{stamp}.{extension}"));
+    fs::write(&path, &bytes)
+        .map_err(|error| format!("Gagal menyimpan rekaman voice over: {error}"))?;
+    allow_preview_file(&app, &path);
+    Ok(PotongSavedRecording {
+        path: path.to_string_lossy().into_owned(),
+    })
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PotongTimelineRequest {
     segments: Vec<video_editor::EditorSegment>,
+    #[serde(default)]
+    extra_clips: Vec<video_editor::ExtraClip>,
+    #[serde(default)]
+    native_audio: video_editor::NativeAudioSettings,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -5376,7 +5437,7 @@ async fn potong_prepare_transcript_audio(
     let render_path = audio_path.clone();
     let duration = tauri::async_runtime::spawn_blocking(move || {
         let mut emit = |percent: f64| emit_potong_progress(&render_app, "audio", percent);
-        video_editor::render_timeline_audio(&request.segments, &render_path, &mut emit)
+        video_editor::render_timeline_audio(&request.segments, &request.extra_clips, &request.native_audio, &render_path, &mut emit)
     })
     .await
     .map_err(|error| format!("Siapkan audio transkrip berhenti tidak wajar: {error}"))??;
@@ -5392,9 +5453,12 @@ async fn potong_prepare_transcript_audio(
 struct PotongRenderRequest {
     title: String,
     segments: Vec<video_editor::EditorSegment>,
-    /// Klip jalur tambahan multi timeline (video/teks/musik).
+    /// Klip jalur tambahan multi timeline (video/teks/musik/voiceover).
     #[serde(default)]
     extra_clips: Vec<video_editor::ExtraClip>,
+    /// Jalur Suara bawaan: bisu/hapus/volume.
+    #[serde(default)]
+    native_audio: video_editor::NativeAudioSettings,
     #[serde(default)]
     use_caption: bool,
     #[serde(default)]
@@ -5532,6 +5596,7 @@ fn potong_render_video_inner(
         let rendered_seconds = video_editor::render_timeline_mp4_extras(
             &request.segments,
             &request.extra_clips,
+            &request.native_audio,
             &timeline_path,
             &mut emit_timeline,
         )?;
@@ -5952,6 +6017,7 @@ pub fn run() {
             potong_probe_video,
             potong_clip_assets,
             potong_prepare_transcript_audio,
+            potong_save_voice_recording,
             potong_render_video,
             product_animation::render_product_animation,
             downloader::downloader_probe,

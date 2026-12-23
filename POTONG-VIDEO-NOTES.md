@@ -155,3 +155,28 @@ Keluhan user: tombol/menu kebanyakan, potong ribet. Layar langkah 1 sekarang: he
 
 ## Transport standar (23 Des 2026, visualisasi 87 disetujui)
 Di bawah preview/di atas timeline: panel waktu berjalan/total + empat tombol berlabel Ke awal, Putar/Jeda (oranye), Berhenti, Ke akhir. Tanpa klip sebelumnya/berikutnya (ditolak user). Ke awal = playhead 0 + pilih klip pertama; Berhenti = jeda + balik awal; Ke akhir = jeda + playhead di akhir + pilih klip terakhir (frame terakhir ditahan, tidak melewati akhir sumber); Putar dari akhir mulai lagi dari awal. Spasi = putar/jeda di langkah Potong (tidak saat mengetik di kolom).
+
+## Jalur audio terpisah (23 Des 2026, visualisasi 89 disetujui)
+Timeline berlabel **Video** (filmstrip), **Suara bawaan** (waveform biru
+terpisah, tombol Bisu + Volume di kiri jalur; klik jalur membuka panel
+Bisu / Hapus suara / slider Volume 0–100%, pulihkan tersedia),
+**Voice Over** (waveform hijau, muncul bila ada klip), **Musik**
+(muncul bila ada klip, volume bawaan 18%). Toolbar tambah
+**+ Voice Over** (rekam mic langsung via MediaRecorder sambil video
+diputar, disimpan command `potong_save_voice_recording` ke file
+sementara, atau pilih file WAV/MP3/M4A/AAC) dan **+ Musik**; klip
+masuk di posisi playhead, klik klip membuka kontrol volume/trim/hapus
+di Lainnya. Render mix: suara bawaan x gain jalur (bisu/hapus = 0)
++ voice over + musik (`adelay`+`amix normalize=0`). Transkrip:
+bila ada voice over, Whisper mendengar VO saja pada posisinya
+(musik/suara bawaan tidak ikut); tanpa VO, suara bawaan hasil
+potongan dengan gain jalur. Tanda tangan transkrip ikut berubah saat
+suara bawaan/VO berubah. Pratinjau transport memutar mix: video
+(volume x gain) + elemen audio VO/musik sinkron playhead.
+Bukti: unit frontend timeline 6/6, unit Rust modul 9/9, render dummy
+nyata native 440Hz vol 35% + VO 880Hz + musik 220Hz (FFT ketiganya
+ada; native dihapus 440Hz hilang; WAV transkrip hanya 880Hz dan
+hening sebelum VO), build hijau, screenshot app asli mock Tauri
+`90-potong-jalur-audio-asli.png` (4 jalur, panel volume 35%,
+overflow X 0). Batasan: izin mic + compile Tauri penuh menunggu
+Windows user (gdk-3.0 absen di VM ini).

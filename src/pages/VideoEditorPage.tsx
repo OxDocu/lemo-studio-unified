@@ -14,6 +14,7 @@ import {
   Trash2,
   TriangleAlert,
   Undo2,
+  Mic,
   Minus,
   Music,
   Type,
@@ -24,6 +25,8 @@ import {
   SkipBack,
   SkipForward,
   Square,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
 import {
@@ -52,11 +55,14 @@ import {
   type PotongClipAssets,
   potongPrepareTranscriptAudio,
   potongProbeVideo,
+  potongSaveVoiceRecording,
   potongRenderVideo,
 } from '../lib/videoEditor'
 import {
   clampExtraClip,
   clampTrim,
+  DEFAULT_NATIVE_AUDIO,
+  nativeAudioGain,
   extraClipEndAt,
   extraClipSeconds,
   formatTimecode,
@@ -76,6 +82,7 @@ import {
   type ExtraClip,
   type ExtraTrack,
   type ExtraTrackKind,
+  type NativeAudioSettings,
 } from '../lib/videoEditorTimeline'
 import type { AffiliateRenderResult } from '../lib/cinematicRenderer'
 import '../components/textAnimation.css'
@@ -149,8 +156,15 @@ export function VideoEditorPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [tracks, setTracks] = useState<ExtraTrack[]>([
     { id: 'jalur-teks', kind: 'teks', name: 'Teks / Caption' },
-    { id: 'jalur-musik', kind: 'musik', name: 'Musik / Suara' },
+    { id: 'jalur-voiceover', kind: 'voiceover', name: 'Voice Over' },
+    { id: 'jalur-musik', kind: 'musik', name: 'Musik' },
   ])
+  // Jalur Suara bawaan terpisah: bisu / hapus / volume.
+  const [nativeAudio, setNativeAudio] = useState<NativeAudioSettings>(DEFAULT_NATIVE_AUDIO)
+  const [showNativePanel, setShowNativePanel] = useState(false)
+  const [showVoiceMenu, setShowVoiceMenu] = useState(false)
+  const [recording, setRecording] = useState(false)
+  const [recordSeconds, setRecordSeconds] = useState(0)
   const [extras, setExtras] = useState<ExtraClip[]>([])
   const [selectedExtraId, setSelectedExtraId] = useState('')
   const [showTrackMenu, setShowTrackMenu] = useState(false)
@@ -196,6 +210,12 @@ export function VideoEditorPage() {
   const [result, setResult] = useState<AffiliateRenderResult | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const previewAudioRefs = useRef<Record<string, HTMLAudioElement | null>>({})
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const recordStreamRef = useRef<MediaStream | null>(null)
+  const recordChunksRef = useRef<Blob[]>([])
+  const recordStartAtRef = useRef(0)
+  const recordTimerRef = useRef<number | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const segmentsRef = useRef<EditorSegment[]>([])
   const playheadRef = useRef(0)
@@ -214,10 +234,12 @@ export function VideoEditorPage() {
   const selected = selectedIndex >= 0 ? segments[selectedIndex] : segments[0]
   const atPlayhead = segmentAtTime(segments, playhead)
   const previewSegment = atPlayhead ? segments[atPlayhead.index] : undefined
-  const signature = timelineSignature(segments)
+  const signature = timelineSignature(segments, nativeAudio, extras)
   const transcriptStale = transcript.length > 0 && transcriptSignature !== signature
   const activeLine =
     transcript.find((line) => audioTime >= line.start && audioTime < line.end) ?? null
+  const voiceoverClips = extras.filter((clip) => clip.kind === 'voiceover')
+  const musicClips = extras.filter((clip) => clip.kind === 'musik')
   const previewLine =
     transcript.find((line) => playhead >= line.start && playhead < line.end) ??
     transcript[0] ??
@@ -397,6 +419,35 @@ export function VideoEditorPage() {
     })
   }
 
+  // Pratinjau mix: voice over + musik diputar sinkron playhead,
+  // suara bawaan lewat elemen video (volume x gain jalur Suara bawaan).
+  function syncPreviewAudio(time: number, shouldPlay: boolean) {
+    for (const clip of extras) {
+      if (clip.kind !== 'voiceover' && clip.kind !== 'musik') continue
+      const element = previewAudioRefs.current[clip.id]
+      if (!element) continue
+      const active = time >= clip.startAtSeconds && time < extraClipEndAt(clip)
+      if (active) {
+        const sourceTime = clip.startSeconds + (time - clip.startAtSeconds) * clip.speed
+        if (Math.abs(element.currentTime - sourceTime) > 0.35) {
+          element.currentTime = sourceTime
+        }
+        element.playbackRate = clip.speed
+        element.volume = Math.min(1, clip.volume)
+        if (shouldPlay && element.paused) void element.play().catch(() => {})
+        if (!shouldPlay && !element.paused) element.pause()
+      } else if (!element.paused) {
+        element.pause()
+      }
+    }
+  }
+
+  function pausePreviewAudio() {
+    for (const element of Object.values(previewAudioRefs.current)) {
+      element?.pause()
+    }
+  }
+
   function seekGlobal(time: number) {
     const clamped = Math.min(Math.max(0, time), total)
     playheadRef.current = clamped
@@ -411,6 +462,7 @@ export function VideoEditorPage() {
         segments[at.index].endSeconds,
       )
     }
+    syncPreviewAudio(clamped, playingRef.current)
   }
 
   function togglePlay() {
@@ -418,11 +470,14 @@ export function VideoEditorPage() {
     if (!video || segments.length === 0) return
     if (playing) {
       video.pause()
+      pausePreviewAudio()
       setPlaying(false)
       return
     }
     // Putar dari akhir = mulai lagi dari awal, seperti editor standar.
-    if (playhead >= total - 0.05) seekGlobal(0)
+    const from = playhead >= total - 0.05 ? 0 : playhead
+    if (from === 0 && playhead !== 0) seekGlobal(0)
+    syncPreviewAudio(from, true)
     void video.play()
   }
 
@@ -435,6 +490,7 @@ export function VideoEditorPage() {
 
   function transportStop() {
     videoRef.current?.pause()
+    pausePreviewAudio()
     setPlaying(false)
     transportStart()
   }
@@ -442,6 +498,7 @@ export function VideoEditorPage() {
   function transportEnd() {
     if (segments.length === 0) return
     videoRef.current?.pause()
+    pausePreviewAudio()
     setPlaying(false)
     setSelectedId(segments[segments.length - 1].id)
     setSelectedExtraId('')
@@ -477,6 +534,7 @@ export function VideoEditorPage() {
         setPlaying(false)
         setPlayhead(timelineDuration(segmentsRef.current))
         video.pause()
+        pausePreviewAudio()
       } else {
         setPlayhead(nextOffset)
         setSelectedId(segmentsRef.current[at.index + 1].id)
@@ -485,7 +543,9 @@ export function VideoEditorPage() {
     }
     if (playingRef.current) {
       const offset = segmentOffsets(segmentsRef.current)[at.index]
-      setPlayhead(offset + (video.currentTime - segment.startSeconds) / segment.speed)
+      const now = offset + (video.currentTime - segment.startSeconds) / segment.speed
+      setPlayhead(now)
+      syncPreviewAudio(now, true)
     }
   }
 
@@ -503,7 +563,7 @@ export function VideoEditorPage() {
   const selectedExtra = extras.find((clip) => clip.id === selectedExtraId)
 
   function addTrack(kind: ExtraTrackKind) {
-    const names = { video: 'Video tambahan', teks: 'Teks / Caption', musik: 'Musik / Suara' }
+    const names = { video: 'Video tambahan', teks: 'Teks / Caption', musik: 'Musik', voiceover: 'Voice Over' }
     const count = tracks.filter((track) => track.kind === kind).length
     const track: ExtraTrack = {
       id: `jalur-${kind}-${Date.now().toString(36)}`,
@@ -539,7 +599,7 @@ export function VideoEditorPage() {
       ? VIDEO_FILTERS
       : [{ name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }]
     const path = await pickFile(filters, {
-      title: track.kind === 'video' ? 'Pilih video jalur tambahan' : 'Pilih musik / suara',
+      title: track.kind === 'video' ? 'Pilih video jalur tambahan' : track.kind === 'voiceover' ? 'Pilih file voice over' : 'Pilih file musik',
     })
     if (!path) return
     setBusy('probe')
@@ -576,6 +636,144 @@ export function VideoEditorPage() {
       ),
     )
     setResult(null)
+  }
+
+  const AUDIO_FILTERS = [
+    { name: 'Audio', extensions: ['wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'webm'] },
+  ]
+
+  /** Masukkan klip voice over / musik ke jalurnya di posisi playhead. */
+  async function addAudioClip(
+    kind: 'voiceover' | 'musik',
+    path: string,
+    startAt: number,
+  ) {
+    const asset = await potongClipAssets(path)
+    const duration = asset.durationSeconds
+    if (!(duration > 0)) throw new Error('Durasi audio tidak terbaca.')
+    const clip = clampExtraClip({
+      id: `${kind}-${Date.now().toString(36)}`,
+      trackId: kind === 'voiceover' ? 'jalur-voiceover' : 'jalur-musik',
+      kind,
+      sourcePath: path,
+      sourceName: fileName(path),
+      sourceDuration: duration,
+      startAtSeconds: startAt,
+      startSeconds: 0,
+      endSeconds: duration,
+      speed: 1,
+      volume: kind === 'musik' ? 0.18 : 1,
+      text: '',
+    })
+    setAssets((current) => ({ ...current, [path]: asset }))
+    setExtras((current) => [...current, clip])
+    setSelectedExtraId(clip.id)
+    setResult(null)
+    return clip
+  }
+
+  async function pickAudioClip(kind: 'voiceover' | 'musik') {
+    setError('')
+    setShowVoiceMenu(false)
+    const path = await pickFile(AUDIO_FILTERS, {
+      title: kind === 'voiceover' ? 'Pilih file voice over' : 'Pilih file musik',
+    })
+    if (!path) return
+    setBusy('probe')
+    try {
+      const clip = await addAudioClip(kind, path, playhead)
+      setNotice(
+        kind === 'voiceover'
+          ? `Voice over ${clip.sourceName} masuk jalur Voice Over di ${formatClock(playhead)}. Suara bawaan bisa dibisukan/diturunkan dari jalurnya.`
+          : `Musik ${clip.sourceName} masuk jalur Musik (volume 18%).`,
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
+  }
+
+  /** Rekam voice over langsung dari mic sambil video diputar. */
+  async function startRecording() {
+    setError('')
+    setShowVoiceMenu(false)
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setError('Rekam mic tidak tersedia di aplikasi ini. Pakai Pilih file audio saja.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const mimeType = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg']
+        .find((mime) => MediaRecorder.isTypeSupported(mime))
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      recordChunksRef.current = []
+      recordStartAtRef.current = playhead >= total - 0.05 ? 0 : playhead
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) recordChunksRef.current.push(event.data)
+      }
+      recorder.onstop = () => {
+        stream.getTracks().forEach((track) => track.stop())
+        void finishRecording(recorder.mimeType || mimeType || 'audio/webm')
+      }
+      recorderRef.current = recorder
+      recordStreamRef.current = stream
+      recorder.start(250)
+      setRecording(true)
+      setRecordSeconds(0)
+      const started = Date.now()
+      recordTimerRef.current = window.setInterval(
+        () => setRecordSeconds(Math.floor((Date.now() - started) / 1000)),
+        500,
+      )
+      if (!playing) togglePlay()
+      setNotice('Merekam voice over… bicara sekarang, klik Berhenti rekam kalau selesai.')
+    } catch (err) {
+      setError(
+        'Mic tidak bisa dibuka. Izinkan akses mikrofon untuk Lemo Studio, ' +
+          `atau pakai Pilih file audio. (${err instanceof Error ? err.message : String(err)})`,
+      )
+    }
+  }
+
+  function stopRecording() {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current)
+      recordTimerRef.current = null
+    }
+    videoRef.current?.pause()
+    pausePreviewAudio()
+    setPlaying(false)
+    setRecording(false)
+    recorderRef.current?.stop()
+    recorderRef.current = null
+  }
+
+  async function finishRecording(mimeType: string) {
+    const blob = new Blob(recordChunksRef.current, { type: mimeType })
+    recordChunksRef.current = []
+    if (blob.size === 0) {
+      setError('Rekaman kosong. Coba rekam lagi.')
+      return
+    }
+    setBusy('probe')
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer())
+      let binary = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      }
+      const saved = await potongSaveVoiceRecording(btoa(binary), mimeType)
+      const clip = await addAudioClip('voiceover', saved.path, recordStartAtRef.current)
+      setNotice(
+        `Voice over hasil rekaman (${extraClipSeconds(clip).toFixed(1)} detik) masuk jalur ` +
+          `Voice Over di ${formatClock(recordStartAtRef.current)}.`,
+      )
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy('')
+    }
   }
 
   function startTrimDrag(
@@ -630,7 +828,7 @@ export function VideoEditorPage() {
       500,
     )
     try {
-      const audio = await potongPrepareTranscriptAudio(segments)
+      const audio = await potongPrepareTranscriptAudio(segments, extras, nativeAudio)
       setAudioPath(audio.audioPath)
       setAudioTime(0)
       setTranscribePhase('whisper')
@@ -639,7 +837,8 @@ export function VideoEditorPage() {
       setTranscript(result.segments)
       setTranscriptSignature(signature)
       setNotice(
-        `Transkrip selesai: ${result.segments.length} baris dari suara hasil potongan ` +
+        `Transkrip selesai: ${result.segments.length} baris dari ` +
+          `${voiceoverClips.length > 0 ? 'voice over' : 'suara bawaan hasil potongan'} ` +
           `(${formatClock(audio.durationSeconds)}). Edit sambil dengar, lalu pilih model caption.`,
       )
     } catch (err) {
@@ -732,6 +931,7 @@ export function VideoEditorPage() {
         title: title.trim() || 'Potong Video',
         segments,
         extraClips: extras,
+        nativeAudio,
         useCaption: withCaption,
         wordsJson: withCaption ? segmentsToWordsJson(transcript) : '',
         presetId,
@@ -757,6 +957,15 @@ export function VideoEditorPage() {
     }
   }
 
+  useEffect(() => {
+    const video = videoRef.current
+    if (video && previewSegment) {
+      video.volume = Math.min(1, previewSegment.volume * nativeAudioGain(nativeAudio))
+      video.muted = nativeAudioGain(nativeAudio) === 0
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nativeAudio, previewSegment?.id, previewSegment?.volume])
+
   const previewSrc =
     previewSegment && isTauri() ? convertFileSrc(previewSegment.sourcePath) : ''
   const audioSrc = audioPath && isTauri() ? convertFileSrc(audioPath) : ''
@@ -770,6 +979,50 @@ export function VideoEditorPage() {
     }
     return bars.map((peak) => Math.max(6, Math.round(peak * 100)))
   }, [segments, assets, mainTotal])
+
+  const renderAudioLane = (
+    kind: 'voiceover' | 'musik',
+    clips: ExtraClip[],
+    label: string,
+    sub: string,
+  ) => (
+    <div className="video-editor-lane-row" key={`jalur-${kind}`}>
+      <span className="video-editor-lane-label video-editor-lane-label-audio">
+        <strong>{label}</strong>
+        <small>{sub}</small>
+      </span>
+      <div className={`video-editor-lane video-editor-lane-${kind}`}>
+        {clips.map((clip) => {
+          const asset = assets[clip.sourcePath]
+          const peaks = asset
+            ? peaksSlice(asset.peaks, asset.durationSeconds, clip.startSeconds, clip.endSeconds, 72)
+            : []
+          return (
+            <button key={clip.id} type="button"
+              aria-selected={selectedExtraId === clip.id}
+              className={`video-editor-extra-clip video-editor-audio-clip${selectedExtraId === clip.id ? ' selected' : ''}`}
+              style={{
+                left: `${total > 0 ? (clip.startAtSeconds / total) * 100 : 0}%`,
+                width: `${total > 0 ? (extraClipSeconds(clip) / total) * 100 : 0}%`,
+              }}
+              onClick={() => {
+                setSelectedExtraId(clip.id)
+                setShowMore(true)
+                seekGlobal(clip.startAtSeconds)
+              }}
+              title={`${clip.sourceName} · vol ${Math.round(clip.volume * 100)}%`}>
+              <span>{clip.sourceName}</span>
+              <span className="video-editor-segment-wave" aria-hidden="true">
+                {(peaks.length > 0 ? peaks : [0.3, 0.6, 0.4, 0.8, 0.5]).map((peak, i) => (
+                  <span key={i} style={{ height: `${Math.max(10, peak * 100)}%` }} />
+                ))}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
 
   return (
     <div className={`video-editor video-editor-step-${step}${dragOver ? ' video-editor-drag' : ''}`}>
@@ -821,7 +1074,8 @@ export function VideoEditorPage() {
                     )
                   }
                   event.currentTarget.playbackRate = previewSegment.speed
-                  event.currentTarget.volume = Math.min(1, previewSegment.volume)
+                  event.currentTarget.volume = Math.min(1, previewSegment.volume * nativeAudioGain(nativeAudio))
+                  event.currentTarget.muted = nativeAudioGain(nativeAudio) === 0
                 }}
                 onTimeUpdate={handleVideoTimeUpdate}
                 onPlay={() => setPlaying(true)}
@@ -909,6 +1163,19 @@ export function VideoEditorPage() {
               </div>
             )}
           </div>
+          {extras
+            .filter((clip) => clip.kind === 'voiceover' || clip.kind === 'musik')
+            .map((clip) => (
+              <audio
+                key={clip.id}
+                ref={(element) => {
+                  previewAudioRefs.current[clip.id] = element
+                }}
+                src={isTauri() ? convertFileSrc(clip.sourcePath) : undefined}
+                preload="auto"
+                aria-hidden="true"
+              />
+            ))}
           <div className="video-editor-transport" aria-label="Transport">
             <div className="video-editor-transport-time" aria-label="Waktu garis waktu">
               <span className="video-editor-time-now">{formatClock(playhead)}</span>
@@ -991,6 +1258,61 @@ export function VideoEditorPage() {
               </button>
             ) : (
               <>
+                {showNativePanel && (
+                  <div className="video-editor-native-panel" aria-label="Pengaturan suara bawaan">
+                    <div>
+                      <strong>Suara bawaan</strong>
+                      <small>
+                        {nativeAudio.removed
+                          ? 'Sudah dihapus dari hasil render.'
+                          : nativeAudio.muted
+                            ? 'Sedang dibisukan.'
+                            : 'Muncul saat jalur suara diklik'}
+                      </small>
+                    </div>
+                    <div className="video-editor-native-panel-actions">
+                      <button type="button" className="button"
+                        aria-pressed={nativeAudio.muted}
+                        onClick={() => {
+                          setNativeAudio((current) => ({ ...current, muted: !current.muted, removed: false }))
+                          setResult(null)
+                        }}>
+                        {nativeAudio.muted ? 'Bunyikan lagi' : 'Bisu'}
+                      </button>
+                      {nativeAudio.removed ? (
+                        <button type="button" className="button"
+                          onClick={() => {
+                            setNativeAudio((current) => ({ ...current, removed: false }))
+                            setResult(null)
+                          }}>
+                          Pulihkan suara
+                        </button>
+                      ) : (
+                        <button type="button" className="button video-editor-danger"
+                          onClick={() => {
+                            setNativeAudio((current) => ({ ...current, removed: true, muted: false }))
+                            setResult(null)
+                          }}>
+                          Hapus suara
+                        </button>
+                      )}
+                    </div>
+                    <label>
+                      Volume <strong>{Math.round(nativeAudio.volume * 100)}%</strong>
+                      <input type="range" min={0} max={1} step={0.01} value={nativeAudio.volume}
+                        aria-label="Volume suara bawaan"
+                        onChange={(event) => {
+                          setNativeAudio((current) => ({
+                            ...current,
+                            volume: Number(event.target.value),
+                            removed: false,
+                          }))
+                          setResult(null)
+                        }} />
+                    </label>
+                    <small>Turunkan kalau pakai voice over sendiri</small>
+                  </div>
+                )}
                 <div className="video-editor-timeline-scroll" ref={timelineScrollRef}>
                   <div className="video-editor-timeline-inner" style={{ width: `${zoom * 100}%` }}>
                     <div className="video-editor-ruler" role="slider" aria-label="Penggaris waktu"
@@ -1012,6 +1334,9 @@ export function VideoEditorPage() {
                       ))}
                     </div>
                     <div className="video-editor-lane-row video-editor-lane-row-main">
+                      <span className="video-editor-lane-label video-editor-lane-label-audio">
+                        <strong>Video</strong>
+                      </span>
                       <div className="video-editor-lane video-editor-lane-main">
                         {segments.map((segment, index) => {
                           const asset = assets[segment.sourcePath]
@@ -1022,9 +1347,6 @@ export function VideoEditorPage() {
                             return t >= segment.startSeconds && t < segment.endSeconds
                           })
                           const shown = frameIdx.length > 0 ? frameIdx : frames.length > 0 ? [0] : []
-                          const peaks = asset
-                            ? peaksSlice(asset.peaks, asset.durationSeconds, segment.startSeconds, segment.endSeconds, 48)
-                            : []
                           return (
                             <button key={segment.id} type="button"
                               aria-selected={selected?.id === segment.id}
@@ -1042,11 +1364,6 @@ export function VideoEditorPage() {
                                     ))
                                   : <span className="video-editor-filmstrip-empty">{segment.sourceName}</span>}
                               </span>
-                              <span className="video-editor-segment-wave" aria-hidden="true">
-                                {peaks.map((peak, i) => (
-                                  <span key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
-                                ))}
-                              </span>
                               {selected?.id === segment.id && <strong className="video-editor-selected-tag">Klip dipilih</strong>}
                               {selected?.id === segment.id && (<>
                                 <span className="video-editor-trim-handle left" role="slider" aria-label="Geser awal klip"
@@ -1059,7 +1376,62 @@ export function VideoEditorPage() {
                         })}
                       </div>
                     </div>
-                    {showMore && tracks.map((track) => (
+                    <div className="video-editor-lane-row">
+                      <span className="video-editor-lane-label video-editor-lane-label-audio">
+                        <strong>Suara bawaan</strong>
+                        <span className="video-editor-native-actions">
+                          <button type="button"
+                            className={nativeAudio.muted ? 'active' : ''}
+                            aria-pressed={nativeAudio.muted}
+                            onClick={() => {
+                              setNativeAudio((current) => ({ ...current, muted: !current.muted, removed: false }))
+                              setShowNativePanel(true)
+                              setResult(null)
+                            }}>
+                            {nativeAudio.muted ? <VolumeX size={12} /> : <Volume2 size={12} />} Bisu
+                          </button>
+                          <button type="button" onClick={() => setShowNativePanel((v) => !v)}>
+                            Volume
+                          </button>
+                        </span>
+                      </span>
+                      <div className={`video-editor-lane video-editor-lane-native${nativeAudioGain(nativeAudio) === 0 ? ' silenced' : ''}`}>
+                        {segments.map((segment, index) => {
+                          const asset = assets[segment.sourcePath]
+                          const peaks = asset
+                            ? peaksSlice(asset.peaks, asset.durationSeconds, segment.startSeconds, segment.endSeconds, 72)
+                            : []
+                          return (
+                            <button key={`native-${segment.id}`} type="button"
+                              className="video-editor-native-clip"
+                              aria-label={`Suara bawaan ${segment.sourceName}`}
+                              style={{
+                                left: `${total > 0 ? (offsets[index] / total) * 100 : 0}%`,
+                                width: `${total > 0 ? (segmentEffectiveSeconds(segment) / total) * 100 : 0}%`,
+                              }}
+                              onClick={() => {
+                                setShowNativePanel(true)
+                                seekGlobal(offsets[index])
+                              }}
+                              title="Klik untuk bisu / hapus / volume suara bawaan">
+                              <span className="video-editor-segment-wave" aria-hidden="true">
+                                {(peaks.length > 0 ? peaks : [0.3, 0.6, 0.4, 0.8, 0.5, 0.7, 0.35]).map((peak, i) => (
+                                  <span key={i} style={{ height: `${Math.max(10, peak * 100)}%` }} />
+                                ))}
+                              </span>
+                            </button>
+                          )
+                        })}
+                        {nativeAudio.removed && (
+                          <span className="video-editor-native-removed">Suara bawaan dihapus</span>
+                        )}
+                      </div>
+                    </div>
+                    {voiceoverClips.length > 0 &&
+                      renderAudioLane('voiceover', voiceoverClips, 'Voice Over', 'Rekam mic / file')}
+                    {musicClips.length > 0 &&
+                      renderAudioLane('musik', musicClips, 'Musik', 'Volume kecil di bawah suara')}
+                    {showMore && tracks.filter((track) => track.kind === 'teks' || track.kind === 'video').map((track) => (
                       <div className="video-editor-lane-row" key={track.id}>
                         <span className="video-editor-lane-label">
                           {track.kind === 'video' ? <Video size={14} /> : track.kind === 'teks' ? <Type size={14} /> : <Music size={14} />}
@@ -1112,7 +1484,7 @@ export function VideoEditorPage() {
                       </div>
                     ))}
                     <div className="video-editor-playhead" aria-hidden="true"
-                      style={{ left: `${total > 0 ? (playhead / total) * 100 : 0}%` }} />
+                      style={{ left: `calc(118px + (100% - 118px) * ${total > 0 ? playhead / total : 0})` }} />
                   </div>
                 </div>
                 <div className="video-editor-toolbar" aria-label="Alat potong">
@@ -1132,6 +1504,23 @@ export function VideoEditorPage() {
                     aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
                     <Ellipsis size={18} /><span>Lainnya</span>
                   </button>
+                  {recording ? (
+                    <button type="button" className="video-editor-tool video-editor-tool-recording"
+                      onClick={stopRecording}>
+                      <Square size={16} fill="currentColor" />
+                      <span>Berhenti rekam {formatClock(recordSeconds)}</span>
+                    </button>
+                  ) : (
+                    <button type="button" className="video-editor-tool video-editor-tool-voice"
+                      aria-expanded={showVoiceMenu}
+                      onClick={() => setShowVoiceMenu((v) => !v)}>
+                      <Mic size={18} /><span>+ Voice Over</span>
+                    </button>
+                  )}
+                  <button type="button" className="video-editor-tool"
+                    onClick={() => void pickAudioClip('musik')}>
+                    <Music size={18} /><span>+ Musik</span>
+                  </button>
                   <div className="video-editor-zoom">
                     <button type="button" aria-label="Zoom keluar" onClick={() => setZoom((z) => Math.max(1, z / 1.5))}><Minus size={14} /></button>
                     <input type="range" min={1} max={8} step={0.1} value={zoom} aria-label="Zoom garis waktu"
@@ -1140,6 +1529,22 @@ export function VideoEditorPage() {
                     <span>Zoom</span>
                   </div>
                 </div>
+                {showVoiceMenu && !recording && (
+                  <div className="video-editor-voice-menu" aria-label="Tambah voice over">
+                    <button type="button" className="button button-primary"
+                      onClick={() => void startRecording()}>
+                      <Mic size={15} /> Rekam mic sekarang
+                    </button>
+                    <button type="button" className="button"
+                      onClick={() => void pickAudioClip('voiceover')}>
+                      <FolderOpen size={15} /> Pilih file audio
+                    </button>
+                    <small>
+                      Masuk di posisi playhead {formatClock(playhead)} · WAV / MP3 / M4A / AAC.
+                      Rekam mic sambil video diputar supaya pas.
+                    </small>
+                  </div>
+                )}
                 {showMore && (
                 <div className="video-editor-more" aria-label="Pengaturan lainnya">
                   <div className="video-editor-more-row">
@@ -1161,7 +1566,7 @@ export function VideoEditorPage() {
                     <span className="video-editor-track-menu">
                       <button type="button" className="button" onClick={() => addTrack('video')}><Video size={14} /> Video</button>
                       <button type="button" className="button" onClick={() => addTrack('teks')}><Type size={14} /> Teks</button>
-                      <button type="button" className="button" onClick={() => addTrack('musik')}><Music size={14} /> Musik/Suara</button>
+                      <button type="button" className="button" onClick={() => addTrack('musik')}><Music size={14} /> Musik</button>
                     </span>
                   )}
                   <button type="button" className="button" onClick={() => void handlePick()}>
@@ -1222,7 +1627,7 @@ export function VideoEditorPage() {
                       <input type="range" min={0.25} max={4} step={0.25} value={selected.speed}
                         onChange={(event) => updateSelected({ speed: Number(event.target.value) })} />
                     </label>
-                    <label>Volume {Math.round(selected.volume * 100)}%
+                    <label>Volume klip ini {Math.round(selected.volume * 100)}%
                       <input type="range" min={0} max={2} step={0.05} value={selected.volume}
                         onChange={(event) => updateSelected({ volume: Number(event.target.value) })} />
                     </label>
@@ -1260,7 +1665,7 @@ export function VideoEditorPage() {
             <div className="video-editor-section-head">
               <div>
                 <small className="video-editor-eyebrow">Langkah 2A · Transkrip</small>
-                <h2>Panel Transkrip — dari suara hasil potongan</h2>
+                <h2>Panel Transkrip — dari {voiceoverClips.length > 0 ? 'voice over' : 'suara bawaan hasil potongan'}</h2>
               </div>
               <label className="video-editor-switch-label">
                 Pakai caption
@@ -1281,7 +1686,7 @@ export function VideoEditorPage() {
                 <strong>1 · Klik tombol</strong> Transkrip otomatis
               </span>
               <span>
-                <strong>2 · Whisper lokal mendengarkan</strong> suara gabungan{' '}
+                <strong>2 · Whisper lokal mendengarkan</strong> {voiceoverClips.length > 0 ? 'voice over di posisinya' : 'suara bawaan gabungan'}{' '}
                 {segments.length} bagian, di komputermu
               </span>
               <span>

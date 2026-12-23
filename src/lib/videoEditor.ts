@@ -2,9 +2,9 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import type { CaptionAlign, CaptionVideoProbe } from './captions'
 import type { AffiliateRenderResult } from './cinematicRenderer'
-import type { EditorSegment, ExtraClip } from './videoEditorTimeline'
+import type { EditorSegment, ExtraClip, NativeAudioSettings } from './videoEditorTimeline'
 
-export type { EditorSegment, EditorTransitionKind, ExtraClip, ExtraTrack, ExtraTrackKind } from './videoEditorTimeline'
+export type { EditorSegment, EditorTransitionKind, ExtraClip, ExtraTrack, ExtraTrackKind, NativeAudioSettings } from './videoEditorTimeline'
 
 /** Bagian seperti dikirim ke backend (tanpa durasi sumber). */
 function backendSegments(segments: EditorSegment[]) {
@@ -38,9 +38,29 @@ export interface PotongTranscriptAudio {
  */
 export function potongPrepareTranscriptAudio(
   segments: EditorSegment[],
+  extraClips: ExtraClip[] = [],
+  nativeAudio?: NativeAudioSettings,
 ): Promise<PotongTranscriptAudio> {
   return invoke<PotongTranscriptAudio>('potong_prepare_transcript_audio', {
-    request: { segments: backendSegments(segments) },
+    request: {
+      segments: backendSegments(segments),
+      extraClips: extraClips.map(({ trackId: _trackId, sourceDuration: _dur, ...clip }) => clip),
+      nativeAudio,
+    },
+  })
+}
+
+export interface PotongSavedRecording {
+  path: string
+}
+
+/** Simpan hasil rekam mic (base64) jadi file audio di komputer. */
+export function potongSaveVoiceRecording(
+  base64Data: string,
+  mimeType: string,
+): Promise<PotongSavedRecording> {
+  return invoke<PotongSavedRecording>('potong_save_voice_recording', {
+    request: { base64Data, mimeType },
   })
 }
 
@@ -48,6 +68,7 @@ export interface PotongRenderRequest {
   title: string
   segments: EditorSegment[]
   extraClips: ExtraClip[]
+  nativeAudio: NativeAudioSettings
   useCaption: boolean
   wordsJson: string
   presetId: string

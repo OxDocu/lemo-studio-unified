@@ -146,15 +146,61 @@ export function clampTrim(segment: EditorSegment, patch: Partial<EditorSegment>)
   return next
 }
 
-/** Tanda tangan garis waktu: berubah = transkrip lama tidak cocok lagi. */
-export function timelineSignature(segments: EditorSegment[]): string {
-  return segments
+/** Pengaturan jalur Suara bawaan (terpisah dari volume per klip). */
+export interface NativeAudioSettings {
+  muted: boolean
+  removed: boolean
+  /** 0..1, pengali volume suara bawaan semua bagian. */
+  volume: number
+}
+
+export const DEFAULT_NATIVE_AUDIO: NativeAudioSettings = {
+  muted: false,
+  removed: false,
+  volume: 1,
+}
+
+/** Gain efektif suara bawaan: bisu/dihapus = 0, selain itu volume-nya. */
+export function nativeAudioGain(settings: NativeAudioSettings): number {
+  if (settings.muted || settings.removed) return 0
+  return Math.min(1, Math.max(0, settings.volume))
+}
+
+/** Bagian dengan volume suara bawaan diterapkan (untuk render/transkrip). */
+export function applyNativeAudio(
+  segments: EditorSegment[],
+  settings: NativeAudioSettings,
+): EditorSegment[] {
+  const gain = nativeAudioGain(settings)
+  return segments.map((segment) => ({ ...segment, volume: segment.volume * gain }))
+}
+
+/**
+ * Tanda tangan garis waktu: berubah = transkrip lama tidak cocok lagi.
+ * Ikut menghitung suara bawaan + klip voice over karena transkrip
+ * mendengar VO bila ada, selain itu suara bawaan hasil potongan.
+ */
+export function timelineSignature(
+  segments: EditorSegment[],
+  nativeAudio: NativeAudioSettings = DEFAULT_NATIVE_AUDIO,
+  extras: ExtraClip[] = [],
+): string {
+  const main = segments
     .map(
       (s) =>
         `${s.sourcePath}|${s.startSeconds.toFixed(3)}|${s.endSeconds.toFixed(3)}|` +
         `${s.speed}|${s.volume}|${s.transitionAfter}|${s.transitionSeconds}`,
     )
     .join(';;')
+  const voice = extras
+    .filter((clip) => clip.kind === 'voiceover')
+    .map(
+      (clip) =>
+        `${clip.sourcePath}|${clip.startAtSeconds.toFixed(3)}|` +
+        `${clip.startSeconds.toFixed(3)}|${clip.endSeconds.toFixed(3)}|${clip.speed}`,
+    )
+    .join(';;')
+  return `${main}##${nativeAudio.muted}|${nativeAudio.removed}|${nativeAudio.volume}##${voice}`
 }
 
 export function formatClock(seconds: number): string {
@@ -165,7 +211,7 @@ export function formatClock(seconds: number): string {
 }
 
 /** Jenis jalur tambahan multi timeline. */
-export type ExtraTrackKind = 'video' | 'teks' | 'musik'
+export type ExtraTrackKind = 'video' | 'teks' | 'musik' | 'voiceover'
 
 export interface ExtraClip {
   id: string

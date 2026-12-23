@@ -105,14 +105,54 @@ pub fn timeline_duration(segments: &[EditorSegment]) -> f64 {
 }
 
 
-/// Klip jalur tambahan (multi timeline): video overlay, teks, atau
-/// musik/suara yang diletakkan pada posisi garis waktu utama.
+/// Pengaturan jalur Suara bawaan: bisu / hapus / volume (0..1)
+/// sebagai pengali volume suara bawaan semua bagian.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeAudioSettings {
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub removed: bool,
+    #[serde(default = "default_volume")]
+    pub volume: f64,
+}
+
+impl Default for NativeAudioSettings {
+    fn default() -> Self {
+        Self { muted: false, removed: false, volume: 1.0 }
+    }
+}
+
+impl NativeAudioSettings {
+    pub fn gain(&self) -> f64 {
+        if self.muted || self.removed { 0.0 } else { self.volume.clamp(0.0, 1.0) }
+    }
+    pub fn validate(&self) -> Result<(), String> {
+        if !self.volume.is_finite() || !(0.0..=1.0).contains(&self.volume) {
+            return Err("Volume suara bawaan harus antara 0% dan 100%.".to_string());
+        }
+        Ok(())
+    }
+    /// Salinan bagian dengan gain suara bawaan diterapkan ke volumenya.
+    pub fn apply(&self, segments: &[EditorSegment]) -> Vec<EditorSegment> {
+        let gain = self.gain();
+        segments.iter().map(|segment| {
+            let mut next = segment.clone();
+            next.volume *= gain;
+            next
+        }).collect()
+    }
+}
+
+/// Klip jalur tambahan (multi timeline): video overlay, teks, musik,
+/// atau voice over yang diletakkan pada posisi garis waktu utama.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExtraClip {
     #[serde(default)]
     pub id: String,
-    /// "video" | "teks" | "musik"
+    /// "video" | "teks" | "musik" | "voiceover"
     pub kind: String,
     #[serde(default)]
     pub source_path: String,
@@ -156,7 +196,7 @@ pub fn validate_extra_clips(extras: &[ExtraClip]) -> Result<(), String> {
     }
     for (index, clip) in extras.iter().enumerate() {
         let label = index + 1;
-        if !["video", "teks", "musik"].contains(&clip.kind.as_str()) {
+        if !["video", "teks", "musik", "voiceover"].contains(&clip.kind.as_str()) {
             return Err(format!("Jenis jalur tambahan {label} tidak dikenal: {}.", clip.kind));
         }
         if !clip.start_at_seconds.is_finite() || clip.start_at_seconds < 0.0 {
@@ -242,18 +282,19 @@ pub fn build_multitrack_filtergraph(
                     current_audio = format!("am{index}");
                 }
             }
-            "musik" => {
+            "musik" | "voiceover" => {
                 let input = segments.len() + media_index;
                 media_index += 1;
+                let label = if clip.kind == "voiceover" { "vo" } else { "mus" };
                 parts.push(format!(
                     "[{input}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,{},volume={},\
                      aresample={OUTPUT_SAMPLE_RATE},aformat=sample_fmts=fltp:sample_rates={OUTPUT_SAMPLE_RATE}:channel_layouts=stereo,\
-                     adelay={}|{}[mus{index}]",
+                     adelay={}|{}[{label}{index}]",
                     fmt_graph(clip.start_seconds), fmt_graph(clip.end_seconds),
                     atempo_chain(clip.speed), fmt_graph(clip.volume),
                     (start * 1000.0).round() as i64, (start * 1000.0).round() as i64));
                 parts.push(format!(
-                    "[{current_audio}][mus{index}]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am{index}]"));
+                    "[{current_audio}][{label}{index}]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am{index}]"));
                 current_audio = format!("am{index}");
             }
             _ => {
@@ -292,8 +333,8 @@ fn probe_media(ffprobe: &str, path: &str, kind: &str, index: usize) -> Result<So
     if kind == "video" && !has_video {
         return Err(format!("Klip tambahan {} tidak punya aliran video.", index + 1));
     }
-    if kind == "musik" && !has_audio {
-        return Err(format!("Klip musik {} tidak punya aliran audio.", index + 1));
+    if (kind == "musik" || kind == "voiceover") && !has_audio {
+        return Err(format!("Klip audio {} tidak punya aliran audio.", index + 1));
     }
     let duration = value.get("format").and_then(|f| f.get("duration"))
         .and_then(|d| d.as_str()).and_then(|d| d.parse::<f64>().ok())
@@ -855,18 +896,22 @@ pub fn render_timeline_mp4(
     output_path: &Path,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
-    render_timeline_mp4_extras(segments, &[], output_path, on_progress)
+    render_timeline_mp4_extras(segments, &[], &NativeAudioSettings::default(), output_path, on_progress)
 }
 
-/// Render multi jalur: utama + overlay video/teks/musik.
+/// Render multi jalur: utama (suara bawaan x gain jalur Suara
+/// bawaan) + overlay video/teks + musik/voice over dicampur.
 pub fn render_timeline_mp4_extras(
     segments: &[EditorSegment],
     extras: &[ExtraClip],
+    native_audio: &NativeAudioSettings,
     output_path: &Path,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
     validate_segments(segments)?;
     validate_extra_clips(extras)?;
+    native_audio.validate()?;
+    let segments = &native_audio.apply(segments);
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() && !parent.is_dir() {
             return Err(format!("Folder hasil tidak ditemukan: {}", parent.display()));
@@ -934,26 +979,69 @@ pub fn render_timeline_mp4_extras(
     Ok(total)
 }
 
-/// Render audio gabungan garis waktu saja (WAV 16 kHz mono, siap
-/// Whisper). Inilah suara yang didengar transkrip: persis hasil
-/// potongan + kecepatan + volume + transisi, bukan file asli.
-/// Blocking. Mengembalikan durasi garis waktu (detik).
+/// Render audio untuk transkrip Whisper (WAV 16 kHz mono).
+/// Bila ada klip voice over, yang didengar transkrip adalah VO saja
+/// pada posisinya di garis waktu (musik & suara bawaan tidak ikut,
+/// supaya kata tidak tercampur). Tanpa VO: suara bawaan hasil
+/// potongan dengan gain jalur Suara bawaan. Blocking.
 pub fn render_timeline_audio(
     segments: &[EditorSegment],
+    extras: &[ExtraClip],
+    native_audio: &NativeAudioSettings,
     output_path: &Path,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
     validate_segments(segments)?;
+    validate_extra_clips(extras)?;
+    native_audio.validate()?;
     if let Some(parent) = output_path.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|error| format!("Folder audio sementara gagal dibuat: {error}"))?;
     }
     let ffmpeg = find_tool("LEMO_FFMPEG", "ffmpeg", "FFmpeg")?;
     let ffprobe = find_tool("LEMO_FFPROBE", "ffprobe", "ffprobe")?;
-    let sources = probe_and_clamp(&ffprobe, segments)?;
-    let graph = build_filtergraph_mode(segments, &sources, true);
-    let total = timeline_duration(segments);
-    let mut args = input_args(segments);
+    let voiceovers: Vec<&ExtraClip> = extras.iter()
+        .filter(|clip| clip.kind == "voiceover").collect();
+    let (graph, total, mut args) = if voiceovers.is_empty() {
+        let applied = native_audio.apply(segments);
+        let sources = probe_and_clamp(&ffprobe, &applied)?;
+        let graph = build_filtergraph_mode(&applied, &sources, true);
+        (graph, timeline_duration(segments), input_args(segments))
+    } else {
+        for (index, clip) in voiceovers.iter().enumerate() {
+            probe_media(&ffprobe, &clip.source_path, "voiceover", index)?;
+        }
+        let total = voiceovers.iter().map(|c| c.end_at_seconds())
+            .fold(timeline_duration(segments), f64::max);
+        let mut parts = vec![format!(
+            "anullsrc=channel_layout=stereo:sample_rate={OUTPUT_SAMPLE_RATE},\
+             atrim=0:{},asetpts=PTS-STARTPTS,\
+             aformat=sample_fmts=fltp:sample_rates={OUTPUT_SAMPLE_RATE}:\
+             channel_layouts=stereo[abase]", fmt_graph(total))];
+        let mut current = "abase".to_string();
+        for (index, clip) in voiceovers.iter().enumerate() {
+            let delay = (clip.start_at_seconds * 1000.0).round() as i64;
+            parts.push(format!(
+                "[{index}:a]atrim=start={}:end={},asetpts=PTS-STARTPTS,{},volume={},\
+                 aresample={OUTPUT_SAMPLE_RATE},\
+                 aformat=sample_fmts=fltp:sample_rates={OUTPUT_SAMPLE_RATE}:\
+                 channel_layouts=stereo,adelay={delay}|{delay}[vo{index}]",
+                fmt_graph(clip.start_seconds), fmt_graph(clip.end_seconds),
+                atempo_chain(clip.speed), fmt_graph(clip.volume)));
+            parts.push(format!(
+                "[{current}][vo{index}]amix=inputs=2:duration=first:\
+                 dropout_transition=0:normalize=0[vm{index}]"));
+            current = format!("vm{index}");
+        }
+        parts.push(format!(
+            "[{current}]apad,atrim=0:{},asetpts=PTS-STARTPTS[aout]", fmt_graph(total)));
+        let mut args: Vec<String> = vec!["-hide_banner".into(), "-y".into()];
+        for clip in &voiceovers {
+            args.push("-i".into());
+            args.push(clip.source_path.clone());
+        }
+        (parts.join(";"), total, args)
+    };
     args.extend([
         "-filter_complex".into(),
         graph,
@@ -1111,6 +1199,30 @@ mod tests {
         assert!(graph.contains("amix=inputs=2"), "{graph}");
         assert!(graph.ends_with("[aout]"), "{graph}");
         assert!(validate_extra_clips(&extras[1..2]).is_ok());
+    }
+
+    #[test]
+    fn native_audio_gain_and_voiceover_mix() {
+        let segments = vec![segment(0.0, 6.0, 1.0, "none", 0.5)];
+        let quiet = NativeAudioSettings { muted: false, removed: false, volume: 0.35 };
+        assert_eq!(quiet.gain(), 0.35);
+        assert_eq!(quiet.apply(&segments)[0].volume, 0.35);
+        assert_eq!(NativeAudioSettings { muted: true, ..quiet }.gain(), 0.0);
+        assert_eq!(NativeAudioSettings { removed: true, ..quiet }.gain(), 0.0);
+        assert!(NativeAudioSettings { volume: 2.0, ..quiet }.validate().is_err());
+        let extras = vec![ExtraClip {
+            id: "vo".into(), kind: "voiceover".into(), source_path: "vo.webm".into(),
+            source_name: "voice-over.webm".into(), start_at_seconds: 1.0,
+            start_seconds: 0.0, end_seconds: 4.0, speed: 1.0, volume: 1.0,
+            text: String::new(),
+        }];
+        let applied = quiet.apply(&segments);
+        let graph = build_multitrack_filtergraph(
+            &applied, &[source(true)], &extras, &[source(true)]);
+        assert!(graph.contains("volume=0.350"), "{graph}");
+        assert!(graph.contains("[vo0]"), "{graph}");
+        assert!(graph.contains("adelay=1000|1000"), "{graph}");
+        assert!(graph.contains("amix=inputs=2"), "{graph}");
     }
 
     #[test]

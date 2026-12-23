@@ -84,3 +84,32 @@ test('multi timeline: durasi total mengikuti jalur tambahan terpanjang', () => {
   assert.equal(formatTimecode(72.08), '01:12.08')
   assert.deepEqual(peaksSlice([0, 0.5, 1, 0.25], 4, 1, 3, 2), [0.5, 1])
 })
+
+import {
+  applyNativeAudio,
+  nativeAudioGain,
+} from '../src/lib/videoEditorTimeline.ts'
+
+test('jalur suara bawaan: gain bisu/hapus/volume diterapkan ke bagian', () => {
+  const segments = [segment(0, 6, 1), { ...segment(0, 4, 1), volume: 0.5 }]
+  assert.equal(nativeAudioGain({ muted: false, removed: false, volume: 0.35 }), 0.35)
+  assert.equal(nativeAudioGain({ muted: true, removed: false, volume: 0.35 }), 0)
+  assert.equal(nativeAudioGain({ muted: false, removed: true, volume: 0.35 }), 0)
+  const applied = applyNativeAudio(segments, { muted: false, removed: false, volume: 0.35 })
+  assert.equal(applied[0].volume, 0.35)
+  assert.equal(applied[1].volume, 0.175)
+  // Tanda tangan transkrip berubah saat suara bawaan / voice over berubah.
+  const base = timelineSignature(segments)
+  assert.notEqual(
+    timelineSignature(segments, { muted: true, removed: false, volume: 1 }),
+    base,
+  )
+  const vo = {
+    id: 'vo', trackId: 'jalur-voiceover', kind: 'voiceover',
+    sourcePath: '/vo.webm', sourceName: 'vo.webm', sourceDuration: 5,
+    startAtSeconds: 1, startSeconds: 0, endSeconds: 5,
+    speed: 1, volume: 1, text: '',
+  }
+  assert.notEqual(timelineSignature(segments, undefined, [vo]), base)
+  assert.equal(multitrackDuration(segments, [vo]), 10)
+})

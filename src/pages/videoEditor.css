@@ -907,3 +907,61 @@
 .video-editor-step-1 .video-editor-step-nav .button-primary { background: #f5a623; border-color: #f5a623; color: #211710; font-weight: 700; }
 @media (max-width: 900px) { .video-editor-filename { display: none; } .video-editor-brand span { display: none; } }
 
+
+/* Jalur audio terpisah (visualisasi 89): Video / Suara bawaan / Voice Over / Musik */
+.video-editor-step-1 .video-editor-ruler { margin-left: 118px; }
+.video-editor-lane-row-main { grid-template-columns: 110px minmax(0, 1fr); }
+.video-editor-lane-label-audio { display: grid; align-content: center; gap: 4px; }
+.video-editor-lane-label-audio strong { font-size: 12.5px; color: #e8e9ec; }
+.video-editor-lane-label-audio small { color: #9a9da3; font-size: 11px; }
+.video-editor-native-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+.video-editor-native-actions button {
+  display: inline-flex; align-items: center; gap: 3px; padding: 3px 8px;
+  border: 0; border-radius: 6px; background: #232529; color: #c9ccd2;
+  font: inherit; font-size: 11.5px; cursor: pointer;
+}
+.video-editor-native-actions button.active { background: #5a2d2d; color: #ffb3b3; }
+.video-editor-lane-native, .video-editor-lane-voiceover, .video-editor-lane-musik { min-height: 52px; }
+.video-editor-native-clip {
+  position: absolute; top: 4px; bottom: 4px; min-width: 40px; overflow: hidden;
+  padding: 4px 6px; border: 1px solid #2c4a6e; border-radius: 8px;
+  background: rgba(70,130,190,.14); cursor: pointer; font: inherit;
+}
+.video-editor-native-clip .video-editor-segment-wave { height: 100%; }
+.video-editor-native-clip .video-editor-segment-wave span { background: #6db3f2; }
+.video-editor-lane-native.silenced .video-editor-native-clip { opacity: .45; }
+.video-editor-lane-native.silenced .video-editor-segment-wave span { background: #6b7280; }
+.video-editor-native-removed {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  color: #ffb3b3; font-size: 12px; font-weight: 700; pointer-events: none;
+}
+.video-editor-audio-clip { top: 4px; bottom: 4px; }
+.video-editor-lane-voiceover .video-editor-extra-clip { border-color: #1f7a5c; background: rgba(46,204,150,.14); }
+.video-editor-lane-voiceover .video-editor-segment-wave span { background: #2ecc96; }
+.video-editor-lane-musik .video-editor-segment-wave span { background: #b48ce0; }
+.video-editor-audio-clip .video-editor-segment-wave { height: 20px; }
+.video-editor-native-panel {
+  justify-self: end; width: min(360px, 100%); display: grid; gap: 10px;
+  padding: 14px 16px; border: 1px solid #2c2e33; border-radius: 12px; background: #141518;
+}
+.video-editor-native-panel > div:first-child { display: grid; gap: 2px; }
+.video-editor-native-panel small { color: #9a9da3; font-size: 12px; }
+.video-editor-native-panel-actions { display: flex; gap: 8px; }
+.video-editor-native-panel-actions .button { flex: 1; justify-content: center; }
+.video-editor-native-panel .video-editor-danger { background: #4a2323; border-color: #6e3434; color: #ffb3b3; }
+.video-editor-native-panel label { display: grid; gap: 6px; font-size: 13px; color: #c9ccd2; }
+.video-editor-native-panel input[type='range'] { width: 100%; accent-color: #f5a623; }
+.video-editor-tool-voice { background: #173d2e; color: #7de8c3; border: 1px solid #1f7a5c; }
+.video-editor-tool-voice:hover { background: #1d4d3a; color: #a7f3d0; }
+.video-editor-tool-recording { background: #4a2323; color: #ffb3b3; border: 1px solid #6e3434; }
+.video-editor-voice-menu {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 12px 14px; border: 1px solid #1f7a5c; border-radius: 12px; background: #101a16;
+}
+.video-editor-voice-menu small { color: #9a9da3; font-size: 12px; }
+.video-editor-step-1 .video-editor-filmstrip { height: 56px; }
+.video-editor-step-1 .video-editor-filmstrip img { height: 56px; }
+.video-editor-audio-clip { padding: 3px 8px; gap: 1px; font-size: 11.5px; }
+.video-editor-audio-clip .video-editor-segment-wave { height: 16px; }
+.video-editor-native-panel label { display: flex; justify-content: space-between; flex-wrap: wrap; }
+.video-editor-native-panel label input[type='range'] { flex-basis: 100%; }
