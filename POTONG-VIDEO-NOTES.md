@@ -217,3 +217,6 @@ peringatan API key teks kecil. Panel instruksi 1-2-3 dan 2A/2B dihapus.
 - Tampilan langkah Caption ringkas dibatalkan atas permintaan pengguna: panel 2A Transkrip (kartu alur 1-2-3, waveform, baris audio kecepatan/ulangi) dan 2B Model caption (grid model, saklar Pakai model/animasi, animasi teks, posisi/skala/perataan tampil) kembali seperti sebelum batch ringkas.
 - Satu-satunya perubahan baru: edit baris transkrip memakai textarea selebar penuh panel di bawah baris, tombol Simpan/Batal di bawah kanan.
 - Batch Audio buang hening pendek tidak diubah.
+
+## Prev/next baris transkrip (23 Des 2026)
+- Tombol Sebelumnya/Berikutnya mengapit tombol Putar di baris audio transkrip: klik lompat + putar baris sebelum/sesudah baris aktif, nonaktif di ujung. Tampilan lain tidak diubah.

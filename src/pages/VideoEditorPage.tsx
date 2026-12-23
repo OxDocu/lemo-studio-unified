@@ -241,6 +241,19 @@ export function VideoEditorPage() {
   const transcriptStale = transcript.length > 0 && transcriptSignature !== signature
   const activeLine =
     transcript.find((line) => audioTime >= line.start && audioTime < line.end) ?? null
+  const activeLineIndex = activeLine
+    ? transcript.findIndex((line) => line.id === activeLine.id)
+    : -1
+  const prevLine =
+    activeLineIndex > 0
+      ? transcript[activeLineIndex - 1]
+      : activeLineIndex === 0
+        ? null
+        : ([...transcript].reverse().find((line) => line.end <= audioTime) ?? null)
+  const nextLine =
+    activeLineIndex >= 0
+      ? (transcript[activeLineIndex + 1] ?? null)
+      : (transcript.find((line) => line.start > audioTime) ?? null)
   const voiceoverClips = extras.filter((clip) => clip.kind === 'voiceover')
   const musicClips = extras.filter((clip) => clip.kind === 'musik')
   const previewLine =
@@ -1811,6 +1824,18 @@ export function VideoEditorPage() {
                 <div className="video-editor-audio-row">
                   <button
                     type="button"
+                    className="button"
+                    disabled={!prevLine}
+                    onClick={() => {
+                      if (!prevLine) return
+                      setRepeatUntil(null)
+                      seekAudio(prevLine.start, true)
+                    }}
+                  >
+                    <SkipBack size={14} /> Sebelumnya
+                  </button>
+                  <button
+                    type="button"
                     className="button button-primary"
                     aria-label="Putar suara hasil potongan"
                     onClick={() => {
@@ -1820,6 +1845,18 @@ export function VideoEditorPage() {
                     }}
                   >
                     <Play size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={!nextLine}
+                    onClick={() => {
+                      if (!nextLine) return
+                      setRepeatUntil(null)
+                      seekAudio(nextLine.start, true)
+                    }}
+                  >
+                    Berikutnya <SkipForward size={14} />
                   </button>
                   <span>{formatClock(audioTime)} / {formatClock(total)} · suara hasil potongan</span>
                   <label>Kecepatan
