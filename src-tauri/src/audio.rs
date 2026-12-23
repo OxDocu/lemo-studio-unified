@@ -14,7 +14,6 @@ use tauri::Manager;
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[derive(Clone, Debug, Deserialize)]
 pub struct KeepSegment {
     pub start: f64,
     pub end: f64,
