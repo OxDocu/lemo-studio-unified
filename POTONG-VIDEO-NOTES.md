@@ -180,3 +180,12 @@ hening sebelum VO), build hijau, screenshot app asli mock Tauri
 `90-potong-jalur-audio-asli.png` (4 jalur, panel volume 35%,
 overflow X 0). Batasan: izin mic + compile Tauri penuh menunggu
 Windows user (gdk-3.0 absen di VM ini).
+
+## Volume nempel jalur (23 Des 2026, visualisasi 91 disetujui)
+Panel melayang Suara bawaan kanan atas dihapus (keluhan user: menu
+volume ngambang makan tempat). Kontrol nempel di kiri jalur Suara
+bawaan: label + ikon tong sampah Hapus suara (jadi ikon pulihkan
+setelah dihapus), tombol Bisu/Bunyikan, slider Volume kecil + persen.
+Timeline lebih tinggi mengisi ruang bekas panel (jalur Video 112px,
+Suara bawaan 92px, label jalur 150px). Fungsi bisu/hapus/pulihkan/
+volume dan mix render tidak berubah.

@@ -161,7 +161,6 @@ export function VideoEditorPage() {
   ])
   // Jalur Suara bawaan terpisah: bisu / hapus / volume.
   const [nativeAudio, setNativeAudio] = useState<NativeAudioSettings>(DEFAULT_NATIVE_AUDIO)
-  const [showNativePanel, setShowNativePanel] = useState(false)
   const [showVoiceMenu, setShowVoiceMenu] = useState(false)
   const [recording, setRecording] = useState(false)
   const [recordSeconds, setRecordSeconds] = useState(0)
@@ -1258,61 +1257,6 @@ export function VideoEditorPage() {
               </button>
             ) : (
               <>
-                {showNativePanel && (
-                  <div className="video-editor-native-panel" aria-label="Pengaturan suara bawaan">
-                    <div>
-                      <strong>Suara bawaan</strong>
-                      <small>
-                        {nativeAudio.removed
-                          ? 'Sudah dihapus dari hasil render.'
-                          : nativeAudio.muted
-                            ? 'Sedang dibisukan.'
-                            : 'Muncul saat jalur suara diklik'}
-                      </small>
-                    </div>
-                    <div className="video-editor-native-panel-actions">
-                      <button type="button" className="button"
-                        aria-pressed={nativeAudio.muted}
-                        onClick={() => {
-                          setNativeAudio((current) => ({ ...current, muted: !current.muted, removed: false }))
-                          setResult(null)
-                        }}>
-                        {nativeAudio.muted ? 'Bunyikan lagi' : 'Bisu'}
-                      </button>
-                      {nativeAudio.removed ? (
-                        <button type="button" className="button"
-                          onClick={() => {
-                            setNativeAudio((current) => ({ ...current, removed: false }))
-                            setResult(null)
-                          }}>
-                          Pulihkan suara
-                        </button>
-                      ) : (
-                        <button type="button" className="button video-editor-danger"
-                          onClick={() => {
-                            setNativeAudio((current) => ({ ...current, removed: true, muted: false }))
-                            setResult(null)
-                          }}>
-                          Hapus suara
-                        </button>
-                      )}
-                    </div>
-                    <label>
-                      Volume <strong>{Math.round(nativeAudio.volume * 100)}%</strong>
-                      <input type="range" min={0} max={1} step={0.01} value={nativeAudio.volume}
-                        aria-label="Volume suara bawaan"
-                        onChange={(event) => {
-                          setNativeAudio((current) => ({
-                            ...current,
-                            volume: Number(event.target.value),
-                            removed: false,
-                          }))
-                          setResult(null)
-                        }} />
-                    </label>
-                    <small>Turunkan kalau pakai voice over sendiri</small>
-                  </div>
-                )}
                 <div className="video-editor-timeline-scroll" ref={timelineScrollRef}>
                   <div className="video-editor-timeline-inner" style={{ width: `${zoom * 100}%` }}>
                     <div className="video-editor-ruler" role="slider" aria-label="Penggaris waktu"
@@ -1377,23 +1321,49 @@ export function VideoEditorPage() {
                       </div>
                     </div>
                     <div className="video-editor-lane-row">
-                      <span className="video-editor-lane-label video-editor-lane-label-audio">
-                        <strong>Suara bawaan</strong>
+                      <span className="video-editor-lane-label video-editor-lane-label-audio video-editor-native-label">
+                        <span className="video-editor-native-label-head">
+                          <strong>Suara bawaan</strong>
+                          <button type="button"
+                            className="video-editor-native-delete"
+                            aria-label={nativeAudio.removed ? 'Pulihkan suara' : 'Hapus suara'}
+                            title={nativeAudio.removed ? 'Pulihkan suara' : 'Hapus suara'}
+                            onClick={() => {
+                              setNativeAudio((current) => current.removed
+                                ? { ...current, removed: false }
+                                : { ...current, removed: true, muted: false })
+                              setResult(null)
+                            }}>
+                            {nativeAudio.removed ? <RotateCcw size={13} /> : <Trash2 size={13} />}
+                          </button>
+                        </span>
                         <span className="video-editor-native-actions">
                           <button type="button"
                             className={nativeAudio.muted ? 'active' : ''}
                             aria-pressed={nativeAudio.muted}
                             onClick={() => {
                               setNativeAudio((current) => ({ ...current, muted: !current.muted, removed: false }))
-                              setShowNativePanel(true)
                               setResult(null)
                             }}>
-                            {nativeAudio.muted ? <VolumeX size={12} /> : <Volume2 size={12} />} Bisu
+                            {nativeAudio.muted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+                            {nativeAudio.muted ? 'Bunyikan' : 'Bisu'}
                           </button>
-                          <button type="button" onClick={() => setShowNativePanel((v) => !v)}>
-                            Volume
-                          </button>
+                          <span className="video-editor-native-volume-label">Volume</span>
                         </span>
+                        <label className="video-editor-native-volume">
+                          <input type="range" min={0} max={1} step={0.01} value={nativeAudio.volume}
+                            aria-label="Volume suara bawaan"
+                            title="Turunkan kalau pakai voice over sendiri"
+                            onChange={(event) => {
+                              setNativeAudio((current) => ({
+                                ...current,
+                                volume: Number(event.target.value),
+                                removed: false,
+                              }))
+                              setResult(null)
+                            }} />
+                          <strong>{Math.round(nativeAudio.volume * 100)}%</strong>
+                        </label>
                       </span>
                       <div className={`video-editor-lane video-editor-lane-native${nativeAudioGain(nativeAudio) === 0 ? ' silenced' : ''}`}>
                         {segments.map((segment, index) => {
@@ -1409,11 +1379,8 @@ export function VideoEditorPage() {
                                 left: `${total > 0 ? (offsets[index] / total) * 100 : 0}%`,
                                 width: `${total > 0 ? (segmentEffectiveSeconds(segment) / total) * 100 : 0}%`,
                               }}
-                              onClick={() => {
-                                setShowNativePanel(true)
-                                seekGlobal(offsets[index])
-                              }}
-                              title="Klik untuk bisu / hapus / volume suara bawaan">
+                              onClick={() => seekGlobal(offsets[index])}
+                              title="Suara bawaan — atur bisu, hapus, dan volume di kiri jalur">
                               <span className="video-editor-segment-wave" aria-hidden="true">
                                 {(peaks.length > 0 ? peaks : [0.3, 0.6, 0.4, 0.8, 0.5, 0.7, 0.35]).map((peak, i) => (
                                   <span key={i} style={{ height: `${Math.max(10, peak * 100)}%` }} />
@@ -1484,7 +1451,7 @@ export function VideoEditorPage() {
                       </div>
                     ))}
                     <div className="video-editor-playhead" aria-hidden="true"
-                      style={{ left: `calc(118px + (100% - 118px) * ${total > 0 ? playhead / total : 0})` }} />
+                      style={{ left: `calc(158px + (100% - 158px) * ${total > 0 ? playhead / total : 0})` }} />
                   </div>
                 </div>
                 <div className="video-editor-toolbar" aria-label="Alat potong">
