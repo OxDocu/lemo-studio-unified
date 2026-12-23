@@ -294,8 +294,8 @@ export function AudioPage() {
     <div className="audio-page">
       <PageHeading
         eyebrow="BERSIHKAN SUARA, BUANG HENING, LANGSUNG JADI VOICE OVER"
-        title="Audio"
-        description="Masukkan rekaman suaramu, buang bagian diam termasuk yang pendek di tengah, bersihkan, lalu kirim ke Potong Video."
+        title="Bersihkan Audio"
+        description="Masukkan rekaman suaramu, buang bagian diam termasuk yang pendek di tengah, bersihkan, lalu kirim ke Edit Video."
       />
       <audio
         ref={audioRef}
@@ -565,7 +565,7 @@ export function AudioPage() {
           onClick={() => void sendToEditor()}
           disabled={busy || !analysis || !plan || plan.segments.length === 0}
         >
-          <Send size={15} /> Kirim ke Potong Video sbg Voice Over →
+          <Send size={15} /> Kirim ke Edit Video sbg Voice Over →
         </button>
       </section>
       <p className="audio-footnote">

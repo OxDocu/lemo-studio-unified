@@ -37,17 +37,17 @@ export function DashboardPage() {
           </Link>
           <Link className="simple-flow-card" to="/clipper">
             <span className="simple-flow-icon"><Scissors size={26} /></span>
-            <strong>Potong Video Jadi Shorts</strong>
+            <strong>Cari Momen Viral</strong>
             <span>Video panjang jadi klip vertikal 9:16 otomatis.</span>
             <span className="simple-flow-cta">Mulai <ArrowRight size={15} /></span>
           </Link>
           <div className="simple-flow-card simple-flow-card-split">
             <span className="simple-flow-icon"><Captions size={26} /></span>
-            <strong>Caption &amp; Audio</strong>
+            <strong>Teks Otomatis &amp; Bersihkan Audio</strong>
             <span>Caption karaoke, animasi teks, dan suara bersih buat videomu.</span>
             <span className="simple-flow-actions">
-              <Link className="button button-primary" to="/captions">Caption</Link>
-              <Link className="button" to="/audio"><AudioLines size={15} /> Audio</Link>
+              <Link className="button button-primary" to="/captions">Teks Otomatis</Link>
+              <Link className="button" to="/audio"><AudioLines size={15} /> Bersihkan Audio</Link>
             </span>
           </div>
         </div>

@@ -935,9 +935,9 @@ export function AffiliateWorkflowPage() {
     } catch (cause) {
       const raw = cause instanceof Error ? cause.message : String(cause)
       const friendly = raw.includes('WHISPER_MODEL_NOT_CACHED')
-        ? 'Model Whisper belum terunduh di perangkat ini. Jalankan Potong Jadi Shorts sekali untuk mengunduhnya, lalu coba lagi — atau pakai estimasi proporsional di bawah.'
+        ? 'Model Whisper belum terunduh di perangkat ini. Jalankan Cari Momen Viral sekali untuk mengunduhnya, lalu coba lagi — atau pakai estimasi proporsional di bawah.'
         : raw.includes('WHISPER_NOT_INSTALLED')
-          ? 'faster-whisper belum terpasang. Pasang dependensi Potong Jadi Shorts dulu, lalu coba lagi — atau pakai estimasi proporsional di bawah.'
+          ? 'faster-whisper belum terpasang. Pasang dependensi Cari Momen Viral dulu, lalu coba lagi — atau pakai estimasi proporsional di bawah.'
           : `Sinkron gagal: ${raw} Render tanpa sinkron tetap aman, atau pakai estimasi proporsional di bawah.`
       setSyncError(friendly)
       setShowEstimateSync(true)
@@ -2236,7 +2236,7 @@ export function AffiliateWorkflowPage() {
                   <p>
                     Kata kinetik muncul dan menyala mengikuti kata yang diucapkan;
                     batas scene mengikuti jeda ucapan. Transkripsi Whisper berjalan
-                    lokal di perangkat ini (mesin yang sama dengan Potong Jadi Shorts).
+                    lokal di perangkat ini (mesin yang sama dengan Cari Momen Viral).
                   </p>
                   {workflow.textSync && textSync && (
                     <p className="affiliate-sync-status" role="status">

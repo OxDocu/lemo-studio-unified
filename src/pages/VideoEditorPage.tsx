@@ -704,7 +704,7 @@ export function VideoEditorPage() {
     addAudioClip('voiceover', incoming, 0)
       .then((clip) => {
         setNotice(
-          `Voice over ${clip.sourceName} dari halaman Audio masuk jalur Voice Over. ` +
+          `Voice over ${clip.sourceName} dari Bersihkan Audio masuk jalur Voice Over. ` +
             'Masukkan videonya, suara bawaan bisa dibisukan/diturunkan dari jalurnya.',
         )
       })
@@ -1020,7 +1020,7 @@ export function VideoEditorPage() {
     setRenderPhase('render')
     try {
       const rendered = await potongRenderVideo({
-        title: title.trim() || 'Potong Video',
+        title: title.trim() || 'Edit Video',
         segments,
         extraClips: extras,
         nativeAudio,
@@ -1113,7 +1113,7 @@ export function VideoEditorPage() {
   return (
     <div className={`video-editor video-editor-step-${step}${dragOver ? ' video-editor-drag' : ''}`}>
       <div className="video-editor-head video-editor-head-compact">
-        <div className="video-editor-brand"><strong>Lemo Studio</strong><span>Potong Video</span></div>
+        <div className="video-editor-brand"><strong>Lemo Studio</strong><span>Edit Video</span></div>
         <div className="video-editor-steps" aria-label="Langkah">
           {([
             [1, 'Potong'],
@@ -1724,7 +1724,7 @@ export function VideoEditorPage() {
                 <div className="video-editor-step-nav">
                   <span />
                   <button type="button" className="button button-primary" onClick={() => setStep(2)}>
-                    Lanjut ke Caption →
+                    Lanjut ke Teks Otomatis →
                   </button>
                 </div>
               </>

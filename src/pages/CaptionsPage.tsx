@@ -976,7 +976,7 @@ export function CaptionsPage() {
     <div className="captions-page caption-flow-page">
       <PageHeading
         eyebrow="CAPTION UNTUK VIDEO JADI"
-        title="Caption"
+        title="Teks Otomatis"
         description="Masukkan video yang sudah jadi, perbaiki transkripnya, pilih model caption, render MP4 dengan caption terbakar."
       />
 
