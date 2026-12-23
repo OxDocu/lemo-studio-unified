@@ -7,9 +7,36 @@
     <meta name="theme-color" content="#0d0e10" />
     <meta name="description" content="Lemo Studio — ruang kerja kreatif untuk memulai proyek film." />
     <title>Lemo Studio — AI Film Production</title>
+    <style>
+      html, body { margin: 0; background: #0d0e10; color: #e8e4dd; font-family: Inter, "Segoe UI", Arial, sans-serif; }
+      #lemo-loading { min-height: 100vh; display: grid; place-items: center; text-align: center; padding: 24px; }
+      #lemo-loading button { margin-top: 14px; padding: 10px 18px; border-radius: 8px; border: 0; background: #f59e0b; color: #111; font-weight: 700; cursor: pointer; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="lemo-loading">
+        <div>
+          <strong>Lemo Studio</strong>
+          <p id="lemo-loading-text">Memuat…</p>
+        </div>
+      </div>
+    </div>
+    <script>
+      // Pengaman layar putih: bila modul utama tidak jalan/render dalam
+      // 10 detik, tampilkan petunjuk, jangan diam putih.
+      window.__lemoWatchdog = setTimeout(function () {
+        var el = document.getElementById('lemo-loading-text')
+        if (!el) return
+        el.innerHTML =
+          'App belum kebuka. Tutup app, tekan Ctrl+C di terminal, ' +
+          'jalankan lagi <code>npm run tauri dev</code>, lalu klik tombol ini.'
+        var btn = document.createElement('button')
+        btn.textContent = 'Muat ulang'
+        btn.onclick = function () { window.location.reload() }
+        el.parentNode.appendChild(btn)
+      }, 10000)
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
