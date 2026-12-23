@@ -207,3 +207,8 @@ pegangan ke 00:20 tooltip 00:20,2, area seret 28px, panah +
 Shift+panah jalan, overflow X 0), screenshot
 `94-playhead-seret-asli.png`. Rasa seret di Windows user menunggu
 git pull.
+
+## Caption ringkas (23 Desember 2026)
+Langkah Caption jadi satu panel: daftar baris transkrip edit, tombol Perbaiki teks,
+model caption satu baris geser, animasi teks + posisi caption masuk Lainnya,
+peringatan API key teks kecil. Panel instruksi 1-2-3 dan 2A/2B dihapus.

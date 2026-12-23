@@ -1015,3 +1015,16 @@
 }
 .video-editor-playhead-tooltip.right { right: auto; left: calc(100% + 6px); }
 .video-editor-step-1 .video-editor-playhead { background: transparent; }
+
+/* Caption ringkas: satu panel, model satu baris geser */
+.video-editor-caption-compact { display: grid; gap: 12px; }
+.video-editor-caption-sub { margin: 4px 0 0; color: #9a9da3; font-size: 13px; }
+.video-editor-api-small { margin: 6px 0 0; color: #d99a8a; font-size: 12.5px; }
+.video-editor-model-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 4px; }
+.video-editor-model-head h3 { margin: 0; font-size: 15px; }
+.video-editor-model-head span { color: #9a9da3; font-size: 12.5px; }
+.video-editor-chips-scroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.video-editor-chips-scroll .video-editor-chip { flex: none; }
+.video-editor-caption-more summary { cursor: pointer; color: #c9ccd2; font-size: 13.5px; padding: 6px 0; }
+.video-editor-caption-more { display: grid; gap: 10px; }
+.video-editor-more-checks { display: flex; gap: 18px; flex-wrap: wrap; }

@@ -185,8 +185,7 @@ export function VideoEditorPage() {
   const [transcriptSignature, setTranscriptSignature] = useState('')
   const [audioPath, setAudioPath] = useState('')
   const [audioTime, setAudioTime] = useState(0)
-  const [audioPlaying, setAudioPlaying] = useState(false)
-  const [audioSpeed, setAudioSpeed] = useState(1)
+  const audioSpeed = 1
   const [repeatUntil, setRepeatUntil] = useState<number | null>(null)
   const [proposals, setProposals] = useState<Record<string, string>>({})
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -232,7 +231,6 @@ export function VideoEditorPage() {
   }, [segments, playhead, playing])
   const lastHistoryPush = useRef(0)
 
-  const mainTotal = timelineDuration(segments)
   const total = multitrackDuration(segments, extras)
   const offsets = useMemo(() => segmentOffsets(segments), [segments])
   const selectedIndex = segments.findIndex((s) => s.id === selectedId)
@@ -1050,27 +1048,17 @@ export function VideoEditorPage() {
   const previewSrc =
     previewSegment && isTauri() ? convertFileSrc(previewSegment.sourcePath) : ''
   const audioSrc = audioPath && isTauri() ? convertFileSrc(audioPath) : ''
-  const waveformBars = useMemo(() => {
-    const bars: number[] = []
-    for (const segment of segments) {
-      const asset = assets[segment.sourcePath]
-      if (!asset) continue
-      const share = mainTotal > 0 ? Math.max(4, Math.round((segmentEffectiveSeconds(segment) / mainTotal) * 72)) : 12
-      bars.push(...peaksSlice(asset.peaks, asset.durationSeconds, segment.startSeconds, segment.endSeconds, share))
-    }
-    return bars.map((peak) => Math.max(6, Math.round(peak * 100)))
-  }, [segments, assets, mainTotal])
 
   const renderAudioLane = (
     kind: 'voiceover' | 'musik',
-    clips: ExtraClip[],
+    clips: typeof extras,
     label: string,
-    sub: string,
+    hint: string,
   ) => (
-    <div className="video-editor-lane-row" key={`jalur-${kind}`}>
-      <span className="video-editor-lane-label video-editor-lane-label-audio">
-        <strong>{label}</strong>
-        <small>{sub}</small>
+    <div className="video-editor-lane-row">
+      <span className="video-editor-lane-label">
+        {label}
+        <small>{hint}</small>
       </span>
       <div className={`video-editor-lane video-editor-lane-${kind}`}>
         {clips.map((clip) => {
@@ -1129,12 +1117,12 @@ export function VideoEditorPage() {
         </div>
       </div>
 
-      {error && (
+      {error && !(step === 2 && error.startsWith('API key')) && (
         <p className="video-editor-alert video-editor-alert-error" role="alert">
           <TriangleAlert size={16} /> {error}
         </p>
       )}
-      {notice && <p className="video-editor-alert">{notice}</p>}
+      {notice && step !== 2 && <p className="video-editor-alert">{notice}</p>}
 
       <div className="video-editor-grid">
         <section className="video-editor-preview" aria-label="Pratinjau">
@@ -1728,11 +1716,18 @@ export function VideoEditorPage() {
           )}
 
           {step === 2 && (<>
-          <section className="panel video-editor-transcript" aria-label="Transkrip">
+          <section className="panel video-editor-transcript video-editor-caption-compact" aria-label="Caption">
             <div className="video-editor-section-head">
               <div>
-                <small className="video-editor-eyebrow">Langkah 2A · Transkrip</small>
-                <h2>Panel Transkrip — dari {voiceoverClips.length > 0 ? 'voice over' : 'suara bawaan hasil potongan'}</h2>
+                <h2>Caption dari {voiceoverClips.length > 0 ? 'voice over' : 'suara bawaan'}</h2>
+                <p className="video-editor-caption-sub">
+                  {transcript.length > 0
+                    ? `${transcript.length} baris · klik baris untuk lompat, klik edit untuk betulkan`
+                    : 'Klik Transkrip otomatis, baris teksnya muncul di sini'}
+                </p>
+                {error && error.startsWith('API key') && (
+                  <p className="video-editor-api-small">API key AI belum diatur — edit manual saja, atau atur di Pengaturan.</p>
+                )}
               </div>
               <label className="video-editor-switch-label">
                 Pakai caption
@@ -1748,19 +1743,7 @@ export function VideoEditorPage() {
                 </button>
               </label>
             </div>
-            <div className="video-editor-flow">
-              <span>
-                <strong>1 · Klik tombol</strong> Transkrip otomatis
-              </span>
-              <span>
-                <strong>2 · Whisper lokal mendengarkan</strong> {voiceoverClips.length > 0 ? 'voice over di posisinya' : 'suara bawaan gabungan'}{' '}
-                {segments.length} bagian, di komputermu
-              </span>
-              <span>
-                <strong>3 · Baris teks muncul di bawah</strong> edit sambil dengar, lalu
-                pilih model caption
-              </span>
-            </div>
+            {(transcript.length === 0 || transcriptStale) && (
             <div className="video-editor-transcribe-row">
               <button
                 type="button"
@@ -1775,6 +1758,7 @@ export function VideoEditorPage() {
                 {whisperStatus || 'Whisper lokal · kata sinkron suara'}
               </span>
             </div>
+            )}
             {busy === 'transcribe' && (
               <div className="video-editor-progress" aria-live="polite">
                 <div
@@ -1811,76 +1795,10 @@ export function VideoEditorPage() {
                     setRepeatUntil(null)
                   }
                 }}
-                onPlay={() => setAudioPlaying(true)}
-                onPause={() => setAudioPlaying(false)}
               />
             )}
             {transcript.length > 0 && (
               <>
-                <div className="video-editor-waveform" aria-hidden="true">
-                  {waveformBars.map((height, i) => (
-                    <span
-                      key={i}
-                      className={
-                        total > 0 && audioTime / total >= i / waveformBars.length
-                          ? 'heard'
-                          : ''
-                      }
-                      style={{ height: `${height}%` }}
-                    />
-                  ))}
-                </div>
-                <div className="video-editor-audio-row">
-                  <button
-                    type="button"
-                    className="button button-primary video-editor-play"
-                    onClick={() => {
-                      const audio = audioRef.current
-                      if (!audio) return
-                      if (audioPlaying) audio.pause()
-                      else {
-                        audio.playbackRate = audioSpeed
-                        void audio.play()
-                      }
-                    }}
-                    aria-label={audioPlaying ? 'Jeda suara' : 'Putar suara'}
-                  >
-                    {audioPlaying ? <Pause size={15} /> : <Play size={15} />}
-                  </button>
-                  <span>
-                    {formatClock(audioTime)} / {formatClock(total)} · suara hasil potongan
-                  </span>
-                  <label>
-                    Kecepatan
-                    <select
-                      value={audioSpeed}
-                      onChange={(event) => {
-                        const speed = Number(event.target.value)
-                        setAudioSpeed(speed)
-                        if (audioRef.current) audioRef.current.playbackRate = speed
-                      }}
-                    >
-                      {[0.5, 0.75, 1, 1.25].map((speed) => (
-                        <option key={speed} value={speed}>
-                          {speed}×
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    className="button"
-                    disabled={!activeLine}
-                    onClick={() => {
-                      if (!activeLine) return
-                      setRepeatUntil(activeLine.end)
-                      seekAudio(activeLine.start, true)
-                    }}
-                  >
-                    <RotateCcw size={14} /> Ulangi baris ini
-                  </button>
-                  <span className="video-editor-hint">klik baris = lompat ke detiknya</span>
-                </div>
                 <div className="video-editor-lines">
                   {transcript.map((line) => {
                     const proposal = proposals[line.id]
@@ -2005,12 +1923,9 @@ export function VideoEditorPage() {
                 onClick={() => void handleAiCorrect()}
               >
                 <Sparkles size={15} />{' '}
-                {busy === 'ai' ? 'AI memeriksa…' : 'Perbaiki dengan AI'}
+                {busy === 'ai' ? 'Memeriksa…' : 'Perbaiki teks'}
               </button>
-              <span>
-                aktif setelah transkrip selesai — betulkan kata yang salah dengar, kamu
-                yang setujui
-              </span>
+              <span>betulkan kata yang salah dengar, kamu yang setujui</span>
               {Object.keys(proposals).length > 1 && (
                 <button
                   type="button"
@@ -2021,29 +1936,11 @@ export function VideoEditorPage() {
                 </button>
               )}
             </div>
-          </section>
-
-          <section className="panel video-editor-caption" aria-label="Model caption dan render">
-            <div className="video-editor-section-head">
-              <h2>2B · Model caption</h2>
-              <label className="video-editor-check">
-                <input
-                  type="checkbox"
-                  checked={useModel}
-                  onChange={(event) => setUseModel(event.target.checked)}
-                />{' '}
-                Pakai model
-              </label>
-              <label className="video-editor-check">
-                <input
-                  type="checkbox"
-                  checked={useAnimation}
-                  onChange={(event) => setUseAnimation(event.target.checked)}
-                />{' '}
-                Pakai animasi
-              </label>
+            <div className="video-editor-model-head">
+              <h3>Model caption</h3>
+              <span>geser ›</span>
             </div>
-            <div className="video-editor-chips" role="listbox" aria-label="Model caption">
+            <div className="video-editor-chips video-editor-chips-scroll" role="listbox" aria-label="Model caption">
               {presets.map((preset) => {
                 const style = captionPresetStyle(preset.id)
                 return (
@@ -2076,6 +1973,18 @@ export function VideoEditorPage() {
                 )
               })}
             </div>
+            <details className="video-editor-caption-more">
+              <summary>Lainnya — animasi teks &amp; posisi caption</summary>
+              <div className="video-editor-more-checks">
+                <label className="video-editor-check">
+                  <input type="checkbox" checked={useModel}
+                    onChange={(event) => setUseModel(event.target.checked)} /> Pakai model
+                </label>
+                <label className="video-editor-check">
+                  <input type="checkbox" checked={useAnimation}
+                    onChange={(event) => setUseAnimation(event.target.checked)} /> Pakai animasi
+                </label>
+              </div>
             <div className="video-editor-chips" role="listbox" aria-label="Animasi teks">
               {animations.map((animation) => (
                 <button
@@ -2160,6 +2069,7 @@ export function VideoEditorPage() {
                 </select>
               </label>
             </div>
+            </details>
             <div className="video-editor-step-nav">
               <button type="button" className="button" onClick={() => setStep(1)}>← Kembali potong</button>
               <button type="button" className="button button-primary" onClick={() => setStep(3)}>

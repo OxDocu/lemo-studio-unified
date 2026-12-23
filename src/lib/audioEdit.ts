@@ -37,13 +37,18 @@ export function silenceSettings(sensitivity: number): SilenceSettings {
   const toDefault = Math.min(s / 0.55, 1)
   const pastDefault = Math.max(0, (s - 0.55) / 0.45)
   return {
-    // Pelan: hanya hening sangat senyap; agresif: suara pelan pun dibuang.
-    thresholdDb: -54 + s * 20,
-    // 0: >= 1,20 dtk; 55 (bawaan): >= 0,35 dtk; 100: >= 0,25 dtk.
-    minSilenceSeconds: 1.2 - toDefault * 0.85 - pastDefault * 0.1,
-    // Sisa di tiap sisi. Bawaan 2 x 0,06 = jeda total sekitar 0,12 dtk,
+    // Pelan: hanya hening sangat senyap; bawaan -40 dB menangkap jeda
+    // antar-kata pada rekaman voice over yang sudah dibersihkan (level
+    // jedanya terukur sekitar -40 dB, jauh di bawah suara -16 dB);
+    // agresif naik ke -34 dB untuk jeda yang lebih berisik.
+    thresholdDb: -52 + toDefault * 12 + pastDefault * 6,
+    // 0: >= 1,20 dtk; 55 (bawaan): >= 0,15 dtk; 100: >= 0,12 dtk.
+    // Jeda pendek 0,15-0,25 dtk di tengah kalimat ikut dibuang di
+    // posisi bawaan, sesuai keluhan pengguna pada file aslinya.
+    minSilenceSeconds: 1.2 - toDefault * 1.05 - pastDefault * 0.03,
+    // Sisa di tiap sisi. Bawaan 2 x 0,04 = jeda total sekitar 0,08 dtk,
     // cukup supaya sambungan tidak patah tetapi tidak terasa berhenti.
-    keepPauseSeconds: 0.2 - toDefault * 0.14 - pastDefault * 0.02,
+    keepPauseSeconds: 0.18 - toDefault * 0.14 - pastDefault * 0.01,
   }
 }
 
@@ -89,7 +94,9 @@ export function detectSilences(
     if (!quiet && runStart !== null) {
       const start = runStart * frameSeconds
       const end = Math.min(durationSeconds, i * frameSeconds)
-      if (end - start >= minSilenceSeconds) silences.push({ start, end })
+      // Epsilon: 3 frame 50 ms persis 0,15 dtk, tetapi selisih float
+      // indeks frame bisa 0,149999... dan jeda itu hilang dari tanda.
+      if (end - start >= minSilenceSeconds - 1e-9) silences.push({ start, end })
       runStart = null
     }
   }

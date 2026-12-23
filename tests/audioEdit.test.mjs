@@ -16,15 +16,15 @@ function levels(pattern) {
   return out
 }
 
-test('deteksi hening lama, jeda napas pendek dipertahankan', () => {
+test('deteksi hening lama dan jeda tengah 0,3 dtk di bawaan', () => {
   // 2 dtk suara, 3 dtk hening, 2 dtk suara, 0,3 dtk jeda, 2 dtk suara,
   // 2 dtk hening akhir. Total 11,3 dtk.
   const lv = levels([[2, -20], [3, -70], [2, -20], [0.3, -70], [2, -20], [2, -70]])
   const silences = detectSilences(lv, 0.1, 11.3, 55)
-  assert.equal(silences.length, 2)
+  assert.equal(silences.length, 3)
   assert.ok(Math.abs(silences[0].start - 2) < 0.11)
   assert.ok(Math.abs(silences[0].end - 5) < 0.11)
-  assert.ok(Math.abs(silences[1].start - 9.3) < 0.11)
+  assert.ok(Math.abs(silences[2].start - 9.3) < 0.11)
 })
 
 test('bawaan 55 menangkap hening pendek 0,4 dtk di tengah, pelan tidak', () => {
@@ -36,9 +36,10 @@ test('bawaan 55 menangkap hening pendek 0,4 dtk di tengah, pelan tidak', () => {
   ])
   assert.equal(detectSilences(lv, 0.1, 7.2, 55).length, 3)
   assert.equal(detectSilences(lv, 0.1, 7.2, 10).length, 0)
-  assert.ok(Math.abs(silenceSettings(55).minSilenceSeconds - 0.35) < 0.001)
-  // Sisa jeda total di hening tengah sekitar 0,12 dtk.
-  assert.ok(Math.abs(silenceSettings(55).keepPauseSeconds * 2 - 0.12) < 0.001)
+  assert.ok(Math.abs(silenceSettings(55).minSilenceSeconds - 0.15) < 0.001)
+  assert.ok(Math.abs(silenceSettings(55).thresholdDb - -40) < 0.001)
+  // Sisa jeda total di hening tengah sekitar 0,08 dtk.
+  assert.ok(Math.abs(silenceSettings(55).keepPauseSeconds * 2 - 0.08) < 0.001)
   const plan = planKeepSegments({
     durationSeconds: 7.2,
     trimStart: 0,
@@ -49,9 +50,27 @@ test('bawaan 55 menangkap hening pendek 0,4 dtk di tengah, pelan tidak', () => {
     splitAt: null,
     splitKeep: 'keduanya',
   })
-  // 3 x (0,4 - 0,12) dibuang.
-  assert.ok(Math.abs(plan.removedSilenceSeconds - 0.84) < 0.01)
-  assert.ok(Math.abs(plan.resultSeconds - 6.36) < 0.01)
+  // 3 x (0,4 - 0,08) dibuang.
+  assert.ok(Math.abs(plan.removedSilenceSeconds - 0.96) < 0.01)
+  assert.ok(Math.abs(plan.resultSeconds - 6.24) < 0.01)
+})
+
+test('bawaan menangkap jeda antar-kata 0,15-0,25 dtk level -42 dB', () => {
+  // Pola dari file hasil pengguna: suara sekitar -16 dB, jeda tengah
+  // 0,15 / 0,20 / 0,25 dtk pada level sekitar -42 dB frame 50 ms.
+  const frame = (seconds, db) => Array(Math.round(seconds / 0.05)).fill(db)
+  const lv = [
+    ...frame(2, -16), ...frame(0.15, -42), ...frame(2, -16),
+    ...frame(0.2, -42), ...frame(2, -16), ...frame(0.25, -42),
+    ...frame(2, -16),
+  ]
+  const silences = detectSilences(lv, 0.05, 8.6, 55)
+  assert.equal(silences.length, 3)
+  assert.deepEqual(
+    silences.map((silence) => Math.round((silence.end - silence.start) * 100) / 100),
+    [0.15, 0.2, 0.25],
+  )
+  assert.equal(detectSilences(lv, 0.05, 8.6, 10).length, 0)
 })
 
 test('klik singkat di tengah hening pendek tidak memecah deteksi', () => {

@@ -350,11 +350,11 @@ export function AudioPage() {
                   key={index}
                   className={`audio-silence${removeSilence ? '' : ' kept'}${silence.end - silence.start < 0.8 ? ' short' : ''}`}
                   style={{ left: `${percent(silence.start)}%`, width: `${percent(silence.end - silence.start)}%` }}
-                  title={`Hening ${(silence.end - silence.start).toFixed(1).replace('.', ',')} detik`}
+                  title={`Hening ${(silence.end - silence.start).toFixed(2).replace('.', ',')} detik`}
                 >
                   <small>
                     {silence.end - silence.start < 0.8
-                      ? (silence.end - silence.start).toFixed(1).replace('.', ',')
+                      ? (silence.end - silence.start).toFixed(2).replace('.', ',')
                       : `hening ${(silence.end - silence.start).toFixed(1).replace('.', ',')} dtk`}
                   </small>
                 </div>
