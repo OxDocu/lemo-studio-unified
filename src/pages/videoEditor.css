@@ -806,3 +806,51 @@
 }
 .video-editor-extra-clip > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .video-editor-extra-clip .video-editor-segment-wave { height: 14px; }
+
+/* Editor simpel pola CapCut: preview atas, timeline, toolbar bawah */
+.video-editor-head-compact { align-items: center; flex-wrap: nowrap; }
+.video-editor-brand { display: flex; gap: 10px; align-items: baseline; white-space: nowrap; }
+.video-editor-brand span, .video-editor-filename { color: #9a9da3; font-size: 13px; }
+.video-editor-head-compact .video-editor-steps { margin: 0 auto; flex-wrap: nowrap; }
+.video-editor-head-compact .video-editor-steps > button { border: 0; background: transparent; padding: 6px 8px; }
+.video-editor-head-compact .video-editor-steps > button.active { color: #fff; font-weight: 700; }
+.video-editor-head-compact .video-editor-steps button.active b { background: #f5a623; }
+.video-editor-step-1 .video-editor-grid { grid-template-columns: 1fr; }
+.video-editor-step-1 .video-editor-preview { position: static; display: grid; justify-items: center; gap: 8px; }
+.video-editor-step-1 .video-editor-frame { width: min(340px, 90vw); max-height: 52vh; }
+.video-editor-step-1 .video-editor-safe-line, .video-editor-step-1 .video-editor-hint { display: none; }
+.video-editor-duration-badge { position: absolute; right: 10px; bottom: 10px; padding: 3px 9px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-size: 12.5px; font-weight: 700; }
+.video-editor-step-1 .video-editor-transport { justify-content: center; }
+.video-editor-step-1 .video-editor-transport input[type='range'] { display: none; }
+.video-editor-step-1 .video-editor-play { background: #f5a623; border-color: #f5a623; color: #211710; width: 42px; height: 42px; }
+.video-editor-step-1 .video-editor-timeline { border: 0; background: transparent; padding: 0; }
+.video-editor-step-1 .video-editor-ruler { margin-left: 0; }
+.video-editor-lane-row-main { grid-template-columns: 1fr; }
+.video-editor-step-1 .video-editor-lane-main { min-height: 92px; border-radius: 12px; }
+.video-editor-step-1 .video-editor-lane .video-editor-segment { top: 22px; bottom: 6px; padding: 0; border-radius: 6px; background: #1b1c20; }
+.video-editor-step-1 .video-editor-filmstrip { height: 38px; }
+.video-editor-step-1 .video-editor-segment-wave { height: 22px; padding: 2px 4px; }
+.video-editor-step-1 .video-editor-segment-wave span { background: #6db3f2; }
+.video-editor-step-1 .video-editor-segment.selected { border: 2px solid #f5a623; background: #1b1c20; }
+.video-editor-step-1 .video-editor-segment.selected .video-editor-segment-wave span { background: #f5c04e; }
+.video-editor-selected-tag { position: absolute; top: 4px; left: 8px; z-index: 2; padding: 1px 7px; border-radius: 5px; background: rgba(0,0,0,.7); color: #f5a623; font-size: 11.5px; }
+.video-editor-trim-handle { position: absolute; top: 0; bottom: 0; width: 12px; z-index: 3; cursor: ew-resize; background: #f5a623; opacity: .9; }
+.video-editor-trim-handle.left { left: 0; border-radius: 5px 0 0 5px; }
+.video-editor-trim-handle.right { right: 0; border-radius: 0 5px 5px 0; }
+.video-editor-step-1 .video-editor-playhead { background: #ff4d4d; }
+.video-editor-step-1 .video-editor-playhead::before { border-top-color: #ff4d4d; }
+.video-editor-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.video-editor-tool { display: grid; place-items: center; gap: 3px; min-width: 72px; padding: 8px 10px; border: 0; border-radius: 10px; background: transparent; color: #c9ccd2; font: inherit; font-size: 12.5px; cursor: pointer; }
+.video-editor-tool:hover:not(:disabled), .video-editor-tool.active { background: #232529; color: #fff; }
+.video-editor-tool:disabled { opacity: .4; cursor: not-allowed; }
+.video-editor-zoom { margin-left: auto; display: flex; align-items: center; gap: 6px; color: #9a9da3; font-size: 12.5px; }
+.video-editor-zoom button { border: 0; background: transparent; color: #c9ccd2; cursor: pointer; padding: 4px; }
+.video-editor-zoom input[type='range'] { width: 150px; accent-color: #c9ccd2; }
+.video-editor-more { display: grid; gap: 12px; padding: 14px; border: 1px solid #26282c; border-radius: 12px; background: #141518; }
+.video-editor-more-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.video-editor-step-1 .video-editor-step-nav .button-primary { background: #f5a623; border-color: #f5a623; color: #211710; font-weight: 700; }
+@media (max-width: 900px) { .video-editor-filename { display: none; } .video-editor-brand span { display: none; } }
+
+.video-editor-step-1 .video-editor-play { border-radius: 50%; }
+.video-editor-time-now { font-weight: 700; color: #fff; }
+.video-editor-time-total { color: #9a9da3; }

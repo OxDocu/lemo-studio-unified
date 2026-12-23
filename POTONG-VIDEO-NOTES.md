@@ -149,3 +149,6 @@ sekalian caption sebelum render, hasil masuk Hasil Produksi.
   Hasil render tersimpan di Hasil Produksi.
 - Output selalu vertikal 1080×1920; dimensi lain belum ada.
 - FFmpeg/ffprobe eksternal belum dibundel (sama seperti fitur lain).
+
+## Editor simpel pola CapCut (23 Des 2026)
+Keluhan user: tombol/menu kebanyakan, potong ribet. Layar langkah 1 sekarang: header ringkas langkah 1 Potong 2 Caption 3 Render, preview 9:16 atas tengah, timeline filmstrip+waveform lebar penuh dengan ruler/playhead merah, klip terpilih bingkai oranye + pegangan trim geser di kedua ujung, toolbar bawah hanya Potong/Hapus/Duplikat/Urungkan/Lainnya + zoom slider. Transisi/kecepatan/volume/trim angka/geser klip/frame-step/jalur teks-musik-video masuk panel Lainnya. Fungsi transkrip caption dan render Hasil Produksi tidak diubah.

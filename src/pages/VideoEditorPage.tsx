@@ -4,7 +4,6 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { Link } from 'react-router-dom'
 import {
   Captions,
-  Copy,
   FolderOpen,
   Pause,
   Play,
@@ -21,8 +20,9 @@ import {
   Video,
   ChevronLeft,
   ChevronRight,
+  Ellipsis,
+  X,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   listCaptionPresets,
   listTextAnimationPresets,
@@ -151,6 +151,7 @@ export function VideoEditorPage() {
   const [extras, setExtras] = useState<ExtraClip[]>([])
   const [selectedExtraId, setSelectedExtraId] = useState('')
   const [showTrackMenu, setShowTrackMenu] = useState(false)
+  const [showMore, setShowMore] = useState(false)
   const [zoom, setZoom] = useState(1)
   const [assets, setAssets] = useState<Record<string, PotongClipAssets>>({})
   const [textDraft, setTextDraft] = useState('')
@@ -516,6 +517,39 @@ export function VideoEditorPage() {
     setResult(null)
   }
 
+  function startTrimDrag(
+    event: React.PointerEvent,
+    segment: EditorSegment,
+    edge: 'start' | 'end',
+  ) {
+    event.preventDefault()
+    event.stopPropagation()
+    const lane = (event.currentTarget as HTMLElement).closest('.video-editor-lane')
+    if (!lane || total <= 0) return
+    const rect = lane.getBoundingClientRect()
+    const origin = { start: segment.startSeconds, end: segment.endSeconds }
+    pushHistory()
+    const move = (ev: PointerEvent) => {
+      const delta = ((ev.clientX - event.clientX) / rect.width) * total * segment.speed
+      setSegments((current) =>
+        current.map((item) =>
+          item.id === segment.id
+            ? clampTrim(item, edge === 'start'
+                ? { startSeconds: origin.start + delta }
+                : { endSeconds: origin.end + delta })
+            : item,
+        ),
+      )
+      setResult(null)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
   function frameStep(direction: -1 | 1) {
     seekGlobal(playhead + direction / 30)
   }
@@ -677,37 +711,27 @@ export function VideoEditorPage() {
   }, [segments, assets, mainTotal])
 
   return (
-    <div className={`video-editor${dragOver ? ' video-editor-drag' : ''}`}>
-      <div className="video-editor-head">
-        <PageHeading
-          eyebrow="Potong Video"
-          title="Potong Video + Caption"
-          description="Potong videonya, transkrip suaranya, kasih caption, render sekali jadi."
-        />
+    <div className={`video-editor video-editor-step-${step}${dragOver ? ' video-editor-drag' : ''}`}>
+      <div className="video-editor-head video-editor-head-compact">
+        <div className="video-editor-brand"><strong>Lemo Studio</strong><span>Potong Video</span></div>
+        <div className="video-editor-steps" aria-label="Langkah">
+          {([
+            [1, 'Potong'],
+            [2, 'Caption'],
+            [3, 'Render'],
+          ] as const).map(([value, label]) => (
+            <button key={value} type="button" aria-current={step === value ? 'step' : undefined}
+              className={step === value ? 'active' : ''} onClick={() => setStep(value)}>
+              <b>{value}</b> {label}
+            </button>
+          ))}
+        </div>
         <div className="video-editor-head-actions">
-          <span>atau seret &amp; letakkan file</span>
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => void handlePick()}
-            disabled={busy === 'probe'}
-          >
-            <Plus size={16} /> {busy === 'probe' ? 'Membaca video…' : 'Masukkan Video'}
+          {segments[0] && <span className="video-editor-filename">{segments[0].sourceName}</span>}
+          <button type="button" className="button" onClick={() => void handlePick()} disabled={busy === 'probe'}>
+            <Plus size={15} /> {busy === 'probe' ? 'Membaca…' : 'Masukkan Video'}
           </button>
         </div>
-      </div>
-
-      <div className="video-editor-steps" aria-label="Langkah">
-        {([
-          [1, '1 · Potong', segments.length > 0 ? `${segments.length} bagian · ${formatClock(total)}` : 'masukkan & potong video'],
-          [2, '2 · Transkrip & Caption', transcript.length > 0 && !transcriptStale ? `${transcript.length} baris` : 'dibuka setelah potong beres'],
-          [3, '3 · Render', result ? 'selesai' : 'MP4 masuk Hasil Produksi'],
-        ] as const).map(([value, label, note]) => (
-          <button key={value} type="button" aria-current={step === value ? 'step' : undefined}
-            className={step === value ? 'active' : ''} onClick={() => setStep(value)}>
-            <b>{value}</b> {label} <small>{note}</small>
-          </button>
-        ))}
       </div>
 
       {error && (
@@ -718,8 +742,7 @@ export function VideoEditorPage() {
       {notice && <p className="video-editor-alert">{notice}</p>}
 
       <div className="video-editor-grid">
-        <section className="video-editor-preview panel" aria-label="Pratinjau">
-          <h2>Pratinjau · 9:16</h2>
+        <section className="video-editor-preview" aria-label="Pratinjau">
           <div className="video-editor-frame">
             {previewSegment && previewSrc ? (
               <video
@@ -756,6 +779,7 @@ export function VideoEditorPage() {
           {extras.filter((clip) => clip.kind === 'teks' && playhead >= clip.startAtSeconds && playhead < extraClipEndAt(clip)).map((clip) => (
             <div key={clip.id} className="video-editor-text-overlay">{clip.text}</div>
           ))}
+            {segments.length > 0 && <span className="video-editor-duration-badge">{formatClock(total)}</span>}
             <div className="video-editor-safe-line" aria-hidden="true">
               <span>zona keranjang — caption di atas garis ini</span>
             </div>
@@ -825,6 +849,7 @@ export function VideoEditorPage() {
             )}
           </div>
           <div className="video-editor-transport">
+            <span className="video-editor-time-now">{formatClock(playhead)}</span>
             <button
               type="button"
               className="button button-primary video-editor-play"
@@ -839,9 +864,8 @@ export function VideoEditorPage() {
             >
               {playing ? <Pause size={16} /> : <Play size={16} />}
             </button>
-            <span>
-              {formatClock(playhead)} / {formatClock(total)}
-            </span>
+            
+            <span className="video-editor-time-total">/ {formatClock(total)}</span>
             <input
               type="range"
               min={0}
@@ -864,10 +888,6 @@ export function VideoEditorPage() {
         <div className="video-editor-main">
           {step === 1 && (
           <section className="panel video-editor-timeline" aria-label="Garis waktu">
-            <div className="video-editor-section-head">
-              <h2>Garis waktu hasil potongan</h2>
-              <span>total hasil {formatClock(total)} · playhead {formatTimecode(playhead)}</span>
-            </div>
             {segments.length === 0 ? (
               <button type="button" className="video-editor-drop" onClick={() => void handlePick()}>
                 <Plus size={18} /> Masukkan Video atau seret file ke sini
@@ -875,27 +895,6 @@ export function VideoEditorPage() {
               </button>
             ) : (
               <>
-                <div className="video-editor-zoom-row">
-                  <button type="button" className="button" aria-label="Zoom keluar"
-                    onClick={() => setZoom((z) => Math.max(1, z / 1.5))}><Minus size={15} /></button>
-                  <input type="range" min={1} max={8} step={0.1} value={zoom}
-                    aria-label="Zoom garis waktu"
-                    onChange={(event) => setZoom(Number(event.target.value))} />
-                  <button type="button" className="button" aria-label="Zoom masuk"
-                    onClick={() => setZoom((z) => Math.min(8, z * 1.5))}><Plus size={15} /></button>
-                  <button type="button" className="button"
-                    onClick={() => { setZoom(1); timelineScrollRef.current?.scrollTo({ left: 0 }) }}>
-                    Pas layar
-                  </button>
-                  <button type="button" className="button" onClick={() => frameStep(-1)}>
-                    <ChevronLeft size={15} /> frame
-                  </button>
-                  <span className="video-editor-timecode">{formatTimecode(playhead)}</span>
-                  <button type="button" className="button" onClick={() => frameStep(1)}>
-                    frame <ChevronRight size={15} />
-                  </button>
-                  <span className="video-editor-hint">zoom buat potong presisi · geser garis waktu bila zoom besar</span>
-                </div>
                 <div className="video-editor-timeline-scroll" ref={timelineScrollRef}>
                   <div className="video-editor-timeline-inner" style={{ width: `${zoom * 100}%` }}>
                     <div className="video-editor-ruler" role="slider" aria-label="Penggaris waktu"
@@ -916,8 +915,7 @@ export function VideoEditorPage() {
                         </span>
                       ))}
                     </div>
-                    <div className="video-editor-lane-row">
-                      <span className="video-editor-lane-label"><Video size={14} /> Video utama</span>
+                    <div className="video-editor-lane-row video-editor-lane-row-main">
                       <div className="video-editor-lane video-editor-lane-main">
                         {segments.map((segment, index) => {
                           const asset = assets[segment.sourcePath]
@@ -953,18 +951,19 @@ export function VideoEditorPage() {
                                   <span key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
                                 ))}
                               </span>
-                              <strong>Bagian {index + 1}{selected?.id === segment.id ? ' terpilih' : ''}</strong>
-                              <small>{formatClock(offsets[index])} · {segmentEffectiveSeconds(segment).toFixed(1)} dtk
-                                {segment.speed !== 1 && ` · ${segment.speed}×`}
-                                {index < segments.length - 1 && segment.transitionAfter !== 'none' &&
-                                  ` · ${TRANSITION_OPTIONS.find((o) => o.value === segment.transitionAfter)?.label ?? ''}`}
-                              </small>
+                              {selected?.id === segment.id && <strong className="video-editor-selected-tag">Klip dipilih</strong>}
+                              {selected?.id === segment.id && (<>
+                                <span className="video-editor-trim-handle left" role="slider" aria-label="Geser awal klip"
+                                  onPointerDown={(event) => startTrimDrag(event, segment, 'start')} />
+                                <span className="video-editor-trim-handle right" role="slider" aria-label="Geser akhir klip"
+                                  onPointerDown={(event) => startTrimDrag(event, segment, 'end')} />
+                              </>)}
                             </button>
                           )
                         })}
                       </div>
                     </div>
-                    {tracks.map((track) => (
+                    {showMore && tracks.map((track) => (
                       <div className="video-editor-lane-row" key={track.id}>
                         <span className="video-editor-lane-label">
                           {track.kind === 'video' ? <Video size={14} /> : track.kind === 'teks' ? <Type size={14} /> : <Music size={14} />}
@@ -1017,9 +1016,44 @@ export function VideoEditorPage() {
                       </div>
                     ))}
                     <div className="video-editor-playhead" aria-hidden="true"
-                      style={{ left: `calc(118px + (100% - 118px) * ${total > 0 ? playhead / total : 0})` }} />
+                      style={{ left: `${total > 0 ? (playhead / total) * 100 : 0}%` }} />
                   </div>
                 </div>
+                <div className="video-editor-toolbar" aria-label="Alat potong">
+                  <button type="button" className="video-editor-tool active" onClick={handleSplit}>
+                    <Scissors size={18} /><span>Potong</span>
+                  </button>
+                  <button type="button" className="video-editor-tool" onClick={handleDelete} disabled={!selected}>
+                    <X size={18} /><span>Hapus</span>
+                  </button>
+                  <button type="button" className="video-editor-tool" onClick={handleDuplicate} disabled={!selected}>
+                    <Plus size={18} /><span>Duplikat</span>
+                  </button>
+                  <button type="button" className="video-editor-tool" onClick={handleUndo} disabled={history.length === 0}>
+                    <Undo2 size={18} /><span>Urungkan</span>
+                  </button>
+                  <button type="button" className={`video-editor-tool${showMore ? ' active' : ''}`}
+                    aria-expanded={showMore} onClick={() => setShowMore((v) => !v)}>
+                    <Ellipsis size={18} /><span>Lainnya</span>
+                  </button>
+                  <div className="video-editor-zoom">
+                    <button type="button" aria-label="Zoom keluar" onClick={() => setZoom((z) => Math.max(1, z / 1.5))}><Minus size={14} /></button>
+                    <input type="range" min={1} max={8} step={0.1} value={zoom} aria-label="Zoom garis waktu"
+                      onChange={(event) => setZoom(Number(event.target.value))} />
+                    <button type="button" aria-label="Zoom masuk" onClick={() => setZoom((z) => Math.min(8, z * 1.5))}><Plus size={14} /></button>
+                    <span>Zoom</span>
+                  </div>
+                </div>
+                {showMore && (
+                <div className="video-editor-more" aria-label="Pengaturan lainnya">
+                  <div className="video-editor-more-row">
+                    <button type="button" className="button" onClick={() => frameStep(-1)}><ChevronLeft size={15} /> frame</button>
+                    <span className="video-editor-timecode">{formatTimecode(playhead)}</span>
+                    <button type="button" className="button" onClick={() => frameStep(1)}>frame <ChevronRight size={15} /></button>
+                    <button type="button" className="button" onClick={() => handleMove(-1)}>← Geser klip</button>
+                    <button type="button" className="button" onClick={() => handleMove(1)}>Geser klip →</button>
+                    <button type="button" className="button" onClick={() => { setZoom(1); timelineScrollRef.current?.scrollTo({ left: 0 }) }}>Pas layar</button>
+                  </div>
                 <div className="video-editor-track-add-row">
                   <input value={textDraft} placeholder="Teks jalur tambahan, mis. Promo hari ini"
                     aria-label="Teks jalur tambahan" maxLength={120}
@@ -1037,18 +1071,6 @@ export function VideoEditorPage() {
                   <button type="button" className="button" onClick={() => void handlePick()}>
                     <Plus size={15} /> Tambah klip utama
                   </button>
-                </div>
-                <div className="video-editor-actions">
-                  <button type="button" className="button button-primary" onClick={handleSplit}>
-                    <Scissors size={15} /> Potong di sini · {formatTimecode(playhead)}
-                  </button>
-                  <button type="button" className="button" onClick={handleDelete}><Trash2 size={15} /> Hapus bagian</button>
-                  <button type="button" className="button" onClick={handleDuplicate}><Copy size={15} /> Duplikat</button>
-                  <button type="button" className="button" onClick={handleUndo} disabled={history.length === 0}>
-                    <Undo2 size={15} /> Urungkan
-                  </button>
-                  <button type="button" className="button" onClick={() => handleMove(-1)}>← Geser</button>
-                  <button type="button" className="button" onClick={() => handleMove(1)}>Geser →</button>
                 </div>
                 {selectedExtra ? (
                   <div className="video-editor-segment-controls" aria-label="Klip jalur tambahan terpilih">
@@ -1124,10 +1146,12 @@ export function VideoEditorPage() {
                     </label>
                   </div>
                 )}
+                </div>
+                )}
                 <div className="video-editor-step-nav">
-                  <span className="video-editor-hint">Jalur tambahan tampil saat render: video overlay, teks, musik dicampur.</span>
+                  <span />
                   <button type="button" className="button button-primary" onClick={() => setStep(2)}>
-                    Lanjut ke Transkrip &amp; Caption →
+                    Lanjut ke Caption →
                   </button>
                 </div>
               </>
