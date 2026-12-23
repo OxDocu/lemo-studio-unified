@@ -5334,8 +5334,9 @@ async fn potong_clip_assets(
     path: String,
 ) -> Result<video_editor::ClipAssets, String> {
     let cache_root = std::env::temp_dir().join("lemo-potong-assets");
+    let assets_path = path.clone();
     let assets = tauri::async_runtime::spawn_blocking(move || {
-        video_editor::clip_assets(&path, &cache_root)
+        video_editor::clip_assets(&assets_path, &cache_root)
     })
     .await
     .map_err(|error| format!("Siapkan filmstrip/waveform berhenti tidak wajar: {error}"))??;
