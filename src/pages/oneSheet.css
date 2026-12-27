@@ -445,7 +445,7 @@
 }
 .one-sheet-material-tabs { flex-wrap: nowrap; }
 .one-sheet-material-tabs button { padding: 6px 7px; font-size: 13px; }
-.one-sheet-material-actions { display: grid; grid-template-columns: 1fr 1.2fr 1fr; }
+.one-sheet-material-actions { display: grid; grid-template-columns: 1fr; }
 .one-sheet-material-actions .button { padding-inline: 6px; font-size: 13px; }
 
 
@@ -479,3 +479,36 @@
 .one-sheet-align-row button:last-child { border-right: 0; }
 .one-sheet-align-row button:hover, .one-sheet-icon-button:hover, .one-sheet-adjust-title button:hover { background: #30333a; }
 .one-sheet-frame { background: #000; border-radius: 6px; }
+
+/* Tab Audio: waveform edit voice over di panel kanan. */
+.one-sheet-audio-wave {
+  position: relative;
+  height: 84px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 6px 4px;
+  border: 1px solid #34363c;
+  border-radius: 10px;
+  background: #101d2c;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  overflow: hidden;
+}
+.one-sheet-audio-wave i {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 1px;
+  background: rgba(125, 211, 252, 0.9);
+  pointer-events: none;
+}
+.one-sheet-wave-selection {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(249, 115, 22, 0.35);
+  border-left: 2px solid #fb923c;
+  border-right: 2px solid #fb923c;
+  pointer-events: none;
+}
