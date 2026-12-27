@@ -174,3 +174,35 @@ menghapusnya dulu. Mockup `112-hapus-blok-merah.png` disetujui.
 
 Batasan: tidak ada perubahan Rust di batch ini; compile Tauri dan
 rasa klik/dengar di Windows pengguna menunggu `git pull`.
+
+## Transport gaya Audacity (27 Desember 2026)
+
+- Di bawah waveform ada transport Ke awal / Putar / Jeda / Berhenti /
+  Ke akhir, waktu berjalan persepuluh detik (`00:18,4 / 00:39,0`),
+  dan label sumber yang sedang diputar (suara asli / hasil / bagian
+  terpilih). Penggaris waktu tampil di mode Otomatis dan Manual.
+- Playhead merah bergerak halus (requestAnimationFrame) dan bagian
+  waveform yang sudah dilewati lebih terang. Klik waveform lompat ke
+  situ juga saat sedang memutar/dijeda; Spasi = Putar/Jeda (tidak
+  berlaku saat mengetik di kolom). Berhenti mengembalikan garis ke
+  titik mulai putar seperti Audacity; Putar di ujung mulai lagi dari
+  awal. Di mode Manual dengan pilihan aktif, Putar/Spasi memutar
+  bagian terpilih.
+- Satu playhead garis waktu kerja untuk semua sumber: Dengar asli
+  memetakan garis rapat ke file asli dan melompati celah terhapus;
+  Dengar hasil/bagian diputar dari file hasil proses dan posisinya
+  dipetakan balik lewat segmen rencana (`workingTimeToResult` /
+  `resultTimeToWorking` di `audioEdit.ts`), jadi garisnya tetap
+  menunjuk tempat yang sama di waveform rapat sesudah blok merah
+  dihapus atau edit manual. Edit/preset berubah saat hasil diputar
+  menghentikan putaran supaya garis tidak menunjuk salah.
+- Tes: unit transport baru (format persepuluh + pemetaan hasil),
+  `tests/audioEdit.test.mjs` 16/16, suite frontend 78/78, build
+  hijau, oxlint bersih. Playback app asli mock Tauri + WAV nada 39
+  dtk: klik waveform 00:18,3, Putar bergerak, Jeda membeku, Spasi
+  melanjutkan, Berhenti balik 00:18,3, Ke awal 00:00,0, Ke akhir
+  00:39,0, Dengar hasil bergerak dengan label "Memutar: hasil",
+  seret pilihan manual 8–11 dtk + Spasi memutar bagian terpilih,
+  overflow X 0, nol page error. Screenshot
+  `115-audio-play-audacity-asli.png`. Tidak ada perubahan Rust;
+  rasa putar di Windows pengguna menunggu `git pull`.

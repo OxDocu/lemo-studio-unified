@@ -419,7 +419,7 @@ export function workingTimeToSource(
   let cursor = 0
   for (const segment of baseSegments) {
     const length = segment.end - segment.start
-    if (time <= cursor + length) {
+    if (time < cursor + length) {
       return segment.start + Math.max(0, time - cursor)
     }
     cursor += length
@@ -439,4 +439,50 @@ export function sourceTimeToWorking(
     cursor += segment.end - segment.start
   }
   return cursor
+}
+
+/** Waktu transport gaya Audacity: mm:ss,t (persepuluh detik). */
+export function formatSecondsTenths(seconds: number): string {
+  const safe = Math.max(0, seconds)
+  const totalTenths = Math.floor(safe * 10 + 1e-9)
+  const minutes = Math.floor(totalTenths / 600)
+  const restTenths = totalTenths % 600
+  const whole = Math.floor(restTenths / 10)
+  const tenth = restTenths % 10
+  return `${String(minutes).padStart(2, '0')}:${String(whole).padStart(2, '0')},${tenth}`
+}
+
+/**
+ * Waktu garis waktu kerja -> waktu file hasil proses. Segmen rencana
+ * (buang hening/manual) berurutan di garis waktu kerja; posisi di
+ * celah yang dibuang lompat ke awal potongan berikut, posisi sebelum
+ * potongan pertama mulai dari 0.
+ */
+export function workingTimeToResult(
+  time: number,
+  segments: KeepSegment[],
+): number {
+  let cursor = 0
+  for (const segment of segments) {
+    if (time < segment.start) return cursor
+    if (time <= segment.end) return cursor + (time - segment.start)
+    cursor += segment.end - segment.start
+  }
+  return cursor
+}
+
+/** Waktu file hasil proses -> waktu garis waktu kerja (playhead). */
+export function resultTimeToWorking(
+  time: number,
+  segments: KeepSegment[],
+): number {
+  let cursor = 0
+  for (const segment of segments) {
+    const length = segment.end - segment.start
+    if (time < cursor + length) {
+      return segment.start + Math.max(0, time - cursor)
+    }
+    cursor += length
+  }
+  return segments.length > 0 ? segments[segments.length - 1].end : time
 }

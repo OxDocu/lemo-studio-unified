@@ -5,15 +5,18 @@ import {
   compactPeaks,
   deleteManualRange,
   detectSilences,
+  formatSecondsTenths,
   intersectManualSegments,
   manualRangeGain,
   manualResultSeconds,
   mapSegmentsThrough,
   planKeepSegments,
+  resultTimeToWorking,
   sourceTimeToWorking,
   silenceSettings,
   splitManualAt,
   touchManualRange,
+  workingTimeToResult,
   workingTimeToSource,
 } from '../src/lib/audioEdit.ts'
 
@@ -283,4 +286,22 @@ test('level dan peak garis waktu rapat hanya dari potongan simpan', () => {
   assert.equal(workingTimeToSource(2.5, base), 6.5)
   assert.equal(sourceTimeToWorking(6.5, base), 2.5)
   assert.equal(sourceTimeToWorking(5, base), 2)
+})
+
+test('transport: waktu persepuluh dan pemetaan hasil ke waveform rapat', () => {
+  assert.equal(formatSecondsTenths(18.44), '00:18,4')
+  assert.equal(formatSecondsTenths(65.09), '01:05,0')
+  // Rencana hasil membuang 4-6 dan 10-12 dari garis waktu kerja.
+  const segments = [
+    { start: 0, end: 4 },
+    { start: 6, end: 10 },
+    { start: 12, end: 15 },
+  ]
+  assert.equal(workingTimeToResult(3.5, segments), 3.5)
+  assert.equal(workingTimeToResult(5, segments), 4)
+  assert.equal(workingTimeToResult(7, segments), 5)
+  assert.equal(workingTimeToResult(15, segments), 11)
+  assert.equal(resultTimeToWorking(5, segments), 7)
+  assert.equal(resultTimeToWorking(8, segments), 12)
+  assert.equal(resultTimeToWorking(11, segments), 15)
 })

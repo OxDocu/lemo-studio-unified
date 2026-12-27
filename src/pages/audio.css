@@ -633,3 +633,44 @@
   .audio-delete-red-row { grid-template-columns: 1fr; }
   .audio-listen-row { grid-template-columns: 1fr 1fr; }
 }
+
+/* Transport gaya Audacity di bawah waveform. */
+.audio-bars span.played { background: #a8d4f5; }
+.audio-bars span.selected.played { background: #ffc38a; }
+.audio-transport {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.audio-transport button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 13px;
+  border: 1px solid #34343c;
+  border-radius: 9px;
+  background: #1b1b20;
+  color: #e8e9ec;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.audio-transport button:hover:not(:disabled) { border-color: #e07f35; }
+.audio-transport button:disabled { opacity: 0.42; cursor: not-allowed; }
+.audio-transport .audio-transport-play {
+  border-color: #e07f35;
+  background: #e07f35;
+  color: #fff7ee;
+}
+.audio-transport-time {
+  margin-left: 6px;
+  color: #ffd9ae;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.audio-transport-source { color: #9a9da3; font-size: 12.5px; }
