@@ -286,3 +286,56 @@ resolusi peak analisa (maks 360 batang sumber).
   pilihan lalu Play dengan simulasi lock Windows: sebelum perbaikan
   proses gagal dan audio paused, sesudah perbaikan proses jalan,
   durasi hasil 8,0 dtk, audio playing dan playhead bergerak.
+
+## Audit menyeluruh standar Audacity + file asli (27 Des 2026 malam)
+
+Pengguna: "lu pastiin lagi deh", lalu mengirim `kemei.aac` dan
+`triliun_pvc.aac/.wav/-bersih.wav` untuk dites di mesin Muse.
+
+Pengukuran file asli:
+- `kemei.aac`: AAC mono 44,1 kHz, ter-decode 44,536 dtk, -22,1 LUFS,
+  true peak -4,2 dBTP. Kepekaan 55: 15 blok merah, rencana hasil
+  38,920 dtk (buang 5,616 dtk), persis label app 45 -> 39 dtk.
+- `triliun_pvc.aac` dan `.wav` identik isinya: 32,067 dtk,
+  -23,6 LUFS. Kepekaan 55: 12 blok merah, rencana 26,580 dtk.
+  `triliun_pvc-bersih.wav` pengguna tepat 26,580 dtk: hasil buang
+  hening kepekaan 55 saja, loudness tetap -23,5 LUFS (belum
+  mastering), sisa jeda alami 0,10-0,14 dtk. Nilai: edit heningnya
+  benar, tapi belum keras standar posting.
+
+Lubang yang ketemu dan diperbaiki:
+1. **Proses kemei preset Keras GAGAL total**: sesudah buang hening,
+   hasil rapat tidak punya bagian senyap, noise reduction melempar
+   error dan seluruh proses (termasuk Play sesudah edit) gagal.
+   Sekarang langkah itu dilewati dan dicatat
+   `noise_reduction_dilewati_tidak_ada_senyap`.
+2. Mastering target -14 berhenti di -16,0 LUFS (kemei) / -15,2
+   (triliun) karena limiter menurunkan loudness lagi; target -12
+   malah error. Mastering kini iteratif kompensasi + fallback hasil
+   terbaik/gain aman: kemei -15,18 LUFS, triliun -14,20 LUFS,
+   true peak <= -1,0 dBTP, tidak ada lagi error target keras.
+3. Klik waveform manual tidak membatalkan pilihan lama, jadi Play
+   memutar pilihan lama bukan titik klik. Sekarang klik membatalkan
+   pilihan (Audacity), Shift+klik memperpanjang, dobel klik pilih
+   semua.
+4. Transport Play/Spasi mode Otomatis memutar file asli termasuk
+   hening merah; sekarang memutar hasil edit (Dengar asli tetap ada).
+5. Urungkan tidak aktif sesudah trim/split/kepekaan/preset otomatis;
+   riwayat kini mencakup semuanya termasuk preset dan opsi.
+6. Ctrl+M ikut menambah penanda; shortcut polos kini mengabaikan
+   Ctrl/Cmd. Ctrl+scroll wheel passive (console error + zoom
+   halaman) kini non-passive.
+7. Ulang pilihan di ujung file berhenti (onEnded memanggil playWhich
+   yang malah pause); kini seek ke awal pilihan dan putar lagi.
+8. Aksi manual tanpa perubahan (mis. bagi dua di batas) mengotori
+   riwayat Urungkan; kini no-op. Play nonaktif bila hasil kosong.
+   Hasil tidak boleh menimpa file asli (cek frontend + Rust + sidecar).
+
+Tes: harness Playwright mock Tauri dengan analisa + audio kemei asli
+82/82 PASS (transport, zoom/scroll, pilih, semua aksi manual,
+Play sesudah TIAP aksi, blok merah, preset, shortcut keyboard,
+penanda, ulang, hapus semua+undo, proses, kirim Edit Video, nol
+page error). Sidecar nyata: semua preset x kemei/triliun jalan,
+edit manual hapus 2 dtk kemei 44,536 -> 36,920 dtk -15,20 LUFS.
+Unit frontend 82/82, build hijau, oxlint 0 error. Tidak ada
+perubahan Rust; compile Tauri + rasa di Windows menunggu git pull.

@@ -114,6 +114,14 @@ interface EditSnapshot {
   mode: 'otomatis' | 'manual'
   removeSilence: boolean
   sensitivity: number
+  presetId: PresetId | null
+  humRemoval: boolean
+  noiseReduction: boolean
+  breathReduction: boolean
+  eqPreset: string
+  compressorPreset: string
+  mastering: boolean
+  targetLufs: number
 }
 
 const PRESET_CARDS: { id: PresetId; name: string; hint: string }[] = [
@@ -358,6 +366,7 @@ export function AudioPage() {
   }
 
   function applyPreset(id: PresetId) {
+    if (id !== presetId) pushHistory()
     setPresetId(id)
     if (id === 'bersih') {
       setHumRemoval(true); setNoiseReduction(true); setBreathReduction(true)
@@ -402,6 +411,10 @@ export function AudioPage() {
     setBusy(true)
     setError('')
     const output = outputPath.trim() || suggestedOutputPath(inputPath)
+    if (output.toLowerCase() === inputPath.trim().toLowerCase()) {
+      setError('File hasil tidak boleh sama dengan file asli. Pilih nama hasil lain.')
+      return null
+    }
     if (loadedPlaybackPathRef.current === output) unloadPlayback()
     try {
       const processed = await processAudio({
@@ -478,6 +491,7 @@ export function AudioPage() {
   }
 
   async function playWhich(which: PlaybackSource) {
+    setError('')
     if (playing === which && !paused) {
       pauseAudio()
       return
@@ -646,7 +660,7 @@ export function AudioPage() {
         if (playing && !paused) pauseAudio()
         else if (playing && paused) void resumeAudio()
         else if (manual && selection) void playWhich('bagian')
-        else void playWhich(manual ? 'hasil' : 'asli')
+        else void playWhich('hasil')
         return
       }
       if (mod && key === 'z' && !event.shiftKey) { event.preventDefault(); undoEdit(); return }
@@ -668,19 +682,19 @@ export function AudioPage() {
       if ((event.key === 'Delete' || event.key === 'Backspace') && manual && selection) {
         event.preventDefault(); deleteSelection(); return
       }
-      if (event.key === 'Home') { event.preventDefault(); seekTo(0); return }
-      if (event.key === 'End') { event.preventDefault(); seekTo(activeDuration); return }
-      if (event.key === 'ArrowLeft') {
+      if (!mod && event.key === 'Home') { event.preventDefault(); seekTo(0); return }
+      if (!mod && event.key === 'End') { event.preventDefault(); seekTo(activeDuration); return }
+      if (!mod && event.key === 'ArrowLeft') {
         event.preventDefault(); seekTo(playhead - (event.shiftKey ? 5 : 1)); return
       }
-      if (event.key === 'ArrowRight') {
+      if (!mod && event.key === 'ArrowRight') {
         event.preventDefault(); seekTo(playhead + (event.shiftKey ? 5 : 1)); return
       }
-      if (key === '+' || key === '=') { event.preventDefault(); setZoomAround(playhead, zoom * 1.25); return }
-      if (key === '-') { event.preventDefault(); setZoomAround(playhead, zoom * 0.8); return }
-      if (key === '0') { event.preventDefault(); setZoom(1); setViewStart(0); return }
-      if (key === 'm' && manual) { event.preventDefault(); addMarker(); return }
-      if (key === 'l' && manual) { event.preventDefault(); setLoopSelection((value) => !value) }
+      if (!mod && (key === '+' || key === '=')) { event.preventDefault(); setZoomAround(playhead, zoom * 1.25); return }
+      if (!mod && key === '-') { event.preventDefault(); setZoomAround(playhead, zoom * 0.8); return }
+      if (!mod && key === '0') { event.preventDefault(); setZoom(1); setViewStart(0); return }
+      if (!mod && key === 'm' && manual) { event.preventDefault(); addMarker(); return }
+      if (!mod && key === 'l' && manual) { event.preventDefault(); setLoopSelection((value) => !value) }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
@@ -713,7 +727,7 @@ export function AudioPage() {
     )
   }
 
-  function onWaveWheel(event: React.WheelEvent) {
+  function onWaveWheel(event: WheelEvent) {
     if (!event.ctrlKey && !event.metaKey) return
     event.preventDefault()
     const box = waveRef.current?.getBoundingClientRect()
@@ -721,6 +735,18 @@ export function AudioPage() {
     const center = clampedViewStart + ratio * viewDuration
     setZoomAround(center, zoom * (event.deltaY < 0 ? 1.25 : 0.8))
   }
+
+  // Ctrl+scroll harus non-passive, kalau tidak preventDefault gagal
+  // (console error) dan WebView ikut zoom halaman.
+  const waveWheelRef = useRef(onWaveWheel)
+  useEffect(() => { waveWheelRef.current = onWaveWheel })
+  useEffect(() => {
+    const wave = waveRef.current
+    if (!wave) return
+    const handler = (event: WheelEvent) => waveWheelRef.current(event)
+    wave.addEventListener('wheel', handler, { passive: false })
+    return () => wave.removeEventListener('wheel', handler)
+  }, [analysis])
 
   function snapshot(): EditSnapshot {
     return {
@@ -736,6 +762,14 @@ export function AudioPage() {
         mode,
         removeSilence,
         sensitivity,
+        presetId,
+        humRemoval,
+        noiseReduction,
+        breathReduction,
+        eqPreset,
+        compressorPreset,
+        mastering,
+        targetLufs,
     }
   }
 
@@ -758,9 +792,21 @@ export function AudioPage() {
     setMode(previous.mode)
     setRemoveSilence(previous.removeSilence)
     setSensitivity(previous.sensitivity)
+    setPresetId(previous.presetId)
+    setHumRemoval(previous.humRemoval)
+    setNoiseReduction(previous.noiseReduction)
+    setBreathReduction(previous.breathReduction)
+    setEqPreset(previous.eqPreset)
+    setCompressorPreset(previous.compressorPreset)
+    setMastering(previous.mastering)
+    setTargetLufs(previous.targetLufs)
   }
 
   function changeManual(next: ManualClip[], nextMarkers?: number[]) {
+    if (
+      JSON.stringify(next) === JSON.stringify(manualClips) &&
+      (nextMarkers === undefined || JSON.stringify(nextMarkers) === JSON.stringify(markers))
+    ) return
     pushHistory()
     setManualClips(next)
     if (nextMarkers) setMarkers(nextMarkers)
@@ -946,13 +992,24 @@ export function AudioPage() {
   function onWavePointerDown(event: React.PointerEvent) {
     if (!analysis) return
     const target = (event.target as HTMLElement).closest<HTMLElement>('[data-drag]')
+    if (mode === 'manual' && event.shiftKey && selection && !target) {
+      const time = waveTime(event)
+      setSelection({
+        start: Math.min(selection.start, time),
+        end: Math.max(selection.end, time),
+      })
+      dragRef.current = null
+      return
+    }
     if (mode === 'manual') {
       const kind = target?.dataset.drag
       dragRef.current = kind === 'pilih-awal' || kind === 'pilih-akhir' ? kind : 'pilih'
       selectAnchorRef.current = waveTime(event)
       selectMovedRef.current = false
     } else {
-      dragRef.current = (target?.dataset.drag as 'awal' | 'akhir') || 'seek'
+      const dragKind = target?.dataset.drag as 'awal' | 'akhir' | undefined
+      dragRef.current = dragKind || 'seek'
+      if (dragKind) pushHistory()
     }
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
     onWavePointerMove(event)
@@ -984,6 +1041,9 @@ export function AudioPage() {
 
   function onWavePointerUp() {
     if (mode === 'manual' && dragRef.current === 'pilih' && !selectMovedRef.current) {
+      // Seperti Audacity: klik biasa membatalkan pilihan lama dan
+      // memindah garis ke titik klik, jadi Play jalan dari situ.
+      setSelection(null)
       seekTo(selectAnchorRef.current)
     }
     dragRef.current = null
@@ -1017,7 +1077,11 @@ export function AudioPage() {
         ref={audioRef}
         onEnded={() => {
           if (playing === 'bagian' && loopSelection && selection) {
-            void playWhich('bagian')
+            const audio = audioRef.current
+            if (audio) {
+              audio.currentTime = workingTimeToResult(selection.start, plan?.segments ?? [])
+              void audio.play().catch(() => setError('Suara gagal diputar di aplikasi ini.'))
+            }
             return
           }
           setPlaying(null)
@@ -1112,7 +1176,7 @@ export function AudioPage() {
                     type="range" min={0} max={150} step={5}
                     disabled={!selection}
                     value={selection ? Math.round(clipsRangeGain(manualClips, selection.start, selection.end) * 100) : 100}
-                    onPointerDown={pushHistory}
+                    onFocus={pushHistory}
                     onChange={(event) => {
                       if (!selection) return
                       setManualClips(
@@ -1138,7 +1202,9 @@ export function AudioPage() {
               onPointerDown={onWavePointerDown}
               onPointerMove={onWavePointerMove}
               onPointerUp={onWavePointerUp}
-              onWheel={onWaveWheel}
+              onDoubleClick={() => {
+                if (mode === 'manual') setSelection({ start: 0, end: activeDuration })
+              }}
               role="slider"
               aria-label={mode === 'manual' ? 'Waveform: seret untuk memilih bagian, klik untuk lompat, Ctrl+scroll zoom' : 'Waveform: klik untuk lompat, seret pegangan oranye untuk trim, Ctrl+scroll zoom'}
               aria-valuetext={`${formatSecondsClock(playhead)} dari ${formatSecondsClock(activeDuration)}`}
@@ -1275,9 +1341,9 @@ export function AudioPage() {
                 onClick={() => {
                   if (playing && paused) void resumeAudio()
                   else if (!playing && mode === 'manual' && selection) void playWhich('bagian')
-                  else if (!playing) void playWhich(mode === 'manual' ? 'hasil' : 'asli')
+                  else if (!playing) void playWhich('hasil')
                 }}
-                disabled={playing !== null && !paused}
+                disabled={(playing !== null && !paused) || !plan || plan.segments.length === 0}
                 title="Putar Spasi"
                 aria-label="Putar Spasi"
                 data-tip="Putar Spasi"
@@ -1338,7 +1404,7 @@ export function AudioPage() {
               <button
                 type="button"
                 className={`audio-silence-button${removeSilence ? ' active' : ''}`}
-                onClick={() => setRemoveSilence((value) => !value)}
+                onClick={() => { pushHistory(); setRemoveSilence((value) => !value) }}
                 aria-pressed={removeSilence}
               >
                 <Scissors size={15} /> Buang hening otomatis {removeSilence ? '· aktif' : '· mati'}
@@ -1347,6 +1413,7 @@ export function AudioPage() {
                 <span>Kepekaan hening</span>
                 <input
                   type="range" min={0} max={100} value={sensitivity}
+                  onFocus={pushHistory}
                   onChange={(event) => setSensitivity(Number(event.target.value))}
                   aria-label="Kepekaan hening"
                 />
@@ -1357,7 +1424,7 @@ export function AudioPage() {
             <div className="audio-listen-row">
               {toolButton('Dengar asli', <AudioLines size={17} />, () => void playWhich('asli'))}
               {toolButton(busy ? 'Memproses…' : 'Dengar hasil', <Ear size={17} />, () => void playWhich('hasil'), busy)}
-              {toolButton('Potong di sini (bagi dua)', <Split size={17} />, () => { setSplitAt(playhead); setSplitKeep('keduanya') })}
+              {toolButton('Potong di sini (bagi dua)', <Split size={17} />, () => { pushHistory(); setSplitAt(playhead); setSplitKeep('keduanya') })}
               {toolButton('Urungkan Ctrl+Z', <Undo2 size={17} />, undoEdit, editHistory.length === 0)}
               {toolButton('Ulangi Ctrl+Y', <Redo2 size={17} />, redoEdit, redoHistory.length === 0)}
             </div>
@@ -1369,12 +1436,12 @@ export function AudioPage() {
                     key={keep}
                     type="button"
                     className={splitKeep === keep ? 'active' : ''}
-                    onClick={() => setSplitKeep(keep)}
+                    onClick={() => { if (keep !== splitKeep) pushHistory(); setSplitKeep(keep) }}
                   >
                     {keep === 'keduanya' ? 'Keduanya' : keep === 'sebelum' ? 'Sebelum potongan' : 'Sesudah potongan'}
                   </button>
                 ))}
-                <button type="button" onClick={() => { setSplitAt(null); setSplitKeep('keduanya') }}>
+                <button type="button" onClick={() => { pushHistory(); setSplitAt(null); setSplitKeep('keduanya') }}>
                   Batalkan potongan
                 </button>
               </div>
@@ -1410,26 +1477,26 @@ export function AudioPage() {
         </div>
         <div className="audio-options">
           <label>
-            <input type="checkbox" checked={humRemoval} onChange={(e) => { setHumRemoval(e.target.checked); setPresetId(null) }} />{' '}
+            <input type="checkbox" checked={humRemoval} onChange={(e) => { pushHistory(); setHumRemoval(e.target.checked); setPresetId(null) }} />{' '}
             Hilangkan dengung (50–200 Hz)
           </label>
           <label>
-            <input type="checkbox" checked={noiseReduction} onChange={(e) => { setNoiseReduction(e.target.checked); setPresetId(null) }} />{' '}
+            <input type="checkbox" checked={noiseReduction} onChange={(e) => { pushHistory(); setNoiseReduction(e.target.checked); setPresetId(null) }} />{' '}
             Kurangi noise
           </label>
           <label>
-            <input type="checkbox" checked={breathReduction} onChange={(e) => { setBreathReduction(e.target.checked); setPresetId(null) }} />{' '}
+            <input type="checkbox" checked={breathReduction} onChange={(e) => { pushHistory(); setBreathReduction(e.target.checked); setPresetId(null) }} />{' '}
             Kurangi suara napas
           </label>
           <label>
-            <input type="checkbox" checked={mastering} onChange={(e) => { setMastering(e.target.checked); setPresetId(null) }} />{' '}
+            <input type="checkbox" checked={mastering} onChange={(e) => { pushHistory(); setMastering(e.target.checked); setPresetId(null) }} />{' '}
             Mastering keras suara
           </label>
         </div>
         <div className="audio-presets">
           <label className="form-field">
             <span>Preset EQ</span>
-            <select value={eqPreset} onChange={(e) => { setEqPreset(e.target.value); setPresetId(null) }}>
+            <select value={eqPreset} onChange={(e) => { pushHistory(); setEqPreset(e.target.value); setPresetId(null) }}>
               <option value="">Tidak pakai</option>
               {presets?.eqPresets.map((preset) => (
                 <option key={preset.key} value={preset.key}>{preset.name}</option>
@@ -1438,7 +1505,7 @@ export function AudioPage() {
           </label>
           <label className="form-field">
             <span>Preset kompresor</span>
-            <select value={compressorPreset} onChange={(e) => { setCompressorPreset(e.target.value); setPresetId(null) }}>
+            <select value={compressorPreset} onChange={(e) => { pushHistory(); setCompressorPreset(e.target.value); setPresetId(null) }}>
               <option value="">Tidak pakai</option>
               {presets?.compressorPresets.map((preset) => (
                 <option key={preset.key} value={preset.key}>{preset.name}</option>
@@ -1449,7 +1516,7 @@ export function AudioPage() {
             <span>Target keras suara (LUFS)</span>
             <select
               value={targetLufs}
-              onChange={(e) => { setTargetLufs(Number(e.target.value)); setPresetId(null) }}
+              onChange={(e) => { pushHistory(); setTargetLufs(Number(e.target.value)); setPresetId(null) }}
               disabled={!mastering}
             >
               <option value={-14}>−14 (standar posting)</option>

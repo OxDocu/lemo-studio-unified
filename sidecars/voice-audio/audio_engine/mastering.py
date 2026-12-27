@@ -13,8 +13,8 @@ TRUE_PEAK_SAFETY_MARGIN_DB = 0.05
 LIMITER_SAMPLE_PEAK_MARGIN_DB = 0.75
 LIMITER_LOOKAHEAD_MS = 5.0
 LIMITER_ATTACK_MS = 1.0
-LIMITER_RELEASE_MS = 80.0
-MAX_LIMITER_REDUCTION_DB = 6.0
+LIMITER_RELEASE_MS = 25.0
+MAX_LIMITER_REDUCTION_DB = 9.0
 
 
 def master_peak(
@@ -111,27 +111,56 @@ def master_loudness(
     )
     limiter_applied = target_gain_db > peak_limited_gain_db
     applied_gain_db = target_gain_db
-    normalized = array * (10.0 ** (applied_gain_db / 20.0))
-    if limiter_applied:
-        limiter_reduction_db = 0.0
-        for attempt in range(5):
-            result, limiter_reduction_db = _limit_sample_peaks(
-                normalized, sample_rate, max_true_peak_dbtp
-            )
-            output_true_peak = measure_true_peak_dbtp(result, sample_rate)
-            if output_true_peak <= max_true_peak_dbtp:
-                break
-            if attempt == 4:
-                raise ValueError(
-                    "Unable to meet the true-peak ceiling within the conservative "
-                    "limiter reduction limit."
+    limiter_reduction_db = 0.0
+    result = array.copy()
+    best_result = None
+    best_lufs = float("-inf")
+    # Limiter menurunkan loudness lagi sesudah gain target diterapkan
+    # (kasus nyata voice over: target -14 berhenti di -16). Ukur ulang
+    # dan kompensasi selisihnya, tetap di bawah plafon true peak.
+    for _round in range(4):
+        normalized = array * (10.0 ** (applied_gain_db / 20.0))
+        if limiter_applied:
+            for attempt in range(5):
+                result, limiter_reduction_db = _limit_sample_peaks(
+                    normalized, sample_rate, max_true_peak_dbtp
                 )
-            correction_db = max_true_peak_dbtp - output_true_peak - 0.02
-            normalized *= 10.0 ** (correction_db / 20.0)
-            applied_gain_db += correction_db
-    else:
-        result = normalized
-        limiter_reduction_db = 0.0
+                output_true_peak = measure_true_peak_dbtp(result, sample_rate)
+                if output_true_peak <= max_true_peak_dbtp:
+                    break
+                if attempt == 4:
+                    if best_result is None:
+                        # Target terlalu keras untuk limiter: pakai gain
+                        # aman plafon peak saja, jangan gagalkan proses.
+                        result = array * (10.0 ** (peak_limited_gain_db / 20.0))
+                        applied_gain_db = peak_limited_gain_db
+                    else:
+                        result = best_result
+                    break
+                correction_db = max_true_peak_dbtp - output_true_peak - 0.02
+                normalized *= 10.0 ** (correction_db / 20.0)
+                applied_gain_db += correction_db
+        else:
+            result = normalized
+            limiter_reduction_db = 0.0
+        try:
+            output_lufs = integrated_loudness(result, sample_rate)
+        except ValueError:
+            break
+        if output_lufs > best_lufs and measure_true_peak_dbtp(result, sample_rate) <= max_true_peak_dbtp:
+            best_result = result.copy()
+            best_lufs = output_lufs
+        shortfall_db = target_lufs - output_lufs
+        if shortfall_db <= 0.3:
+            break
+        applied_gain_db += min(shortfall_db, 3.0)
+        limiter_applied = True
+    if best_result is not None:
+        try:
+            if integrated_loudness(result, sample_rate) < best_lufs:
+                result = best_result
+        except ValueError:
+            result = best_result
     for _ in range(3):
         output_true_peak = measure_true_peak_dbtp(result, sample_rate)
         if output_true_peak <= max_true_peak_dbtp:

@@ -283,8 +283,17 @@ def process(request):
         processed = remove_hum(processed, sample_rate)
         steps.append("hum_removal")
     if request.get("noiseReduction", False):
-        processed = reduce_noise(processed, sample_rate)
-        steps.append("noise_reduction")
+        try:
+            processed = reduce_noise(processed, sample_rate)
+            steps.append("noise_reduction")
+        except ValueError as exc:
+            # Sesudah buang hening, hasil rapat bisa tidak punya bagian
+            # senyap untuk profil noise (kasus nyata kemei.aac preset
+            # Keras). Itu bukan alasan menggagalkan seluruh proses/Play:
+            # lewati langkah ini dan catat di steps.
+            if "quiet" not in str(exc).lower():
+                raise
+            steps.append("noise_reduction_dilewati_tidak_ada_senyap")
     if request.get("breathReduction", False):
         processed = reduce_breaths(processed, sample_rate)
         steps.append("breath_reduction")
