@@ -185,6 +185,53 @@ fn render_ass_placed_from_words_json(
 }
 
 /// Bangun + validasi posisi bebas dari parameter UI.
+/// Folder sementara berisi sub.ass + fonts bundel untuk filter
+/// `ass=sub.ass:fontsdir=fonts` (path relatif, aman dari escape path
+/// Windows). Dipakai render satu lembar: ASS ditempel ke filtergraph
+/// timeline yang sama sehingga video hanya di-encode sekali.
+/// Folder terhapus saat struct ini drop.
+pub struct CaptionAssDir {
+    guard: WorkDirGuard,
+}
+
+impl CaptionAssDir {
+    pub fn path(&self) -> &Path {
+        self.guard.path()
+    }
+}
+
+/// Bangun ASS posisi bebas + siapkan folder kerjanya (satu lembar).
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_caption_ass_dir(
+    words_json: &str,
+    preset_id: &str,
+    width: u32,
+    height: u32,
+    x_percent: f64,
+    y_percent: f64,
+    align: &str,
+    scale_percent: f64,
+    use_model: bool,
+    use_animation: bool,
+    animation_id: &str,
+    box_animation_id: &str,
+) -> Result<CaptionAssDir, String> {
+    let position = caption_position_from_input(x_percent, y_percent, align, scale_percent)?;
+    let switches =
+        CaptionSwitches::from_input(use_model, use_animation, animation_id, box_animation_id)?;
+    let ass = render_ass_placed_from_words_json(
+        words_json,
+        preset_id,
+        width,
+        height,
+        Some(position),
+        &switches,
+    )?;
+    let guard = WorkDirGuard::new("lemo-satu-lembar")?;
+    setup_work_dir(guard.path(), &ass)?;
+    Ok(CaptionAssDir { guard })
+}
+
 fn caption_position_from_input(
     x_percent: f64,
     y_percent: f64,

@@ -177,12 +177,14 @@ pub async fn analyze_audio(
     Ok(result)
 }
 
-#[tauri::command]
-pub async fn process_audio(
-    app: tauri::AppHandle,
-    request: ProcessAudioRequest,
+/// Proses audio blocking (sidecar), dipakai command process_audio dan
+/// render satu lembar (WAV voice over hasil mastering, di-cache
+/// berdasarkan signature di pemanggil).
+pub fn process_audio_blocking(
+    app: &tauri::AppHandle,
+    request: &ProcessAudioRequest,
 ) -> Result<serde_json::Value, String> {
-    validate_request(&request)?;
+    validate_request(request)?;
     let keep_segments: Option<Vec<serde_json::Value>> = request
         .keep_segments
         .as_ref()
@@ -214,12 +216,20 @@ pub async fn process_audio(
         "maxTruePeakDbtp": request.max_true_peak_dbtp,
     })
     .to_string();
+    run_sidecar(app, "process", Some(&payload))
+}
+
+#[tauri::command]
+pub async fn process_audio(
+    app: tauri::AppHandle,
+    request: ProcessAudioRequest,
+) -> Result<serde_json::Value, String> {
     // Clone sebelum closure: output_path masih dipakai sesudahnya
     // untuk izin pratinjau (pola moved value yang pernah gagal compile).
     let output_path = request.output_path.clone();
     let sidecar_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        run_sidecar(&sidecar_app, "process", Some(&payload))
+        process_audio_blocking(&sidecar_app, &request)
     })
     .await
     .map_err(|error| format!("Proses audio berhenti tidak wajar: {error}"))??;

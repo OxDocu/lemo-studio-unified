@@ -10,6 +10,7 @@ import {
   CirclePlus,
   FolderOpen,
   LayoutDashboard,
+  Layers,
   ListChecks,
   Film,
   Download,
@@ -47,6 +48,7 @@ const navigation: {
       { label: 'Skills', to: '/skills', icon: BookOpen },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
       { label: 'Edit Video', to: '/potong-video', icon: Scissors },
+      { label: 'Kerja Satu Lembar', to: '/kerja-satu-lembar', icon: Layers },
       { label: 'Pra-Produksi', to: '/pra-produksi', icon: ListChecks },
       { label: 'Mode Video Saya', to: '/pra-produksi/mode-video', icon: Palette },
       { label: 'Unduh File', to: '/unduh-file', icon: Download },
@@ -71,6 +73,7 @@ const simpleGroups: {
       { label: 'Beranda', to: '/', icon: LayoutDashboard },
       { label: 'Bikin Video Afiliasi', to: '/production/affiliate', icon: BadgePercent },
       { label: 'Sambung Klip', to: '/sambung-klip', icon: Film },
+      { label: 'Kerja Satu Lembar', to: '/kerja-satu-lembar', icon: Layers },
       { label: 'Edit Video', to: '/potong-video', icon: Scissors },
       { label: 'Cari Momen Viral', to: '/clipper', icon: Scissors },
       { label: 'Teks Otomatis', to: '/captions', icon: Captions },
@@ -110,6 +113,7 @@ const pageNames: Record<string, string> = {
   '/konverter': 'Konverter',
   '/hasil-produksi': 'Hasil Produksi',
   '/potong-video': 'Edit Video',
+  '/kerja-satu-lembar': 'Kerja Satu Lembar',
   '/settings': 'Settings & AI providers',
 }
 
