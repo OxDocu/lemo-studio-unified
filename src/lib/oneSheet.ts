@@ -45,6 +45,7 @@ function backendSegments(project: OneSheetProject) {
     volume: segment.volume,
     transitionAfter: segment.transitionAfter,
     transitionSeconds: segment.transitionSeconds,
+    adjust: segment.adjust,
   }))
 }
 

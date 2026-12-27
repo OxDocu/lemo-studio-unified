@@ -10,6 +10,73 @@ export type EditorTransitionKind =
   | 'glitch'
   | 'blur'
 
+export interface VideoAdjust {
+  scaleXPercent: number
+  scaleYPercent: number
+  uniformScale: boolean
+  positionXPercent: number
+  positionYPercent: number
+  rotationDegrees: number
+  flipHorizontal: boolean
+  flipVertical: boolean
+  cropLeftPercent: number
+  cropRightPercent: number
+  cropTopPercent: number
+  cropBottomPercent: number
+  brightness: number
+  contrast: number
+  saturation: number
+  sharpness: number
+}
+
+export const DEFAULT_VIDEO_ADJUST: VideoAdjust = {
+  scaleXPercent: 100,
+  scaleYPercent: 100,
+  uniformScale: true,
+  positionXPercent: 0,
+  positionYPercent: 0,
+  rotationDegrees: 0,
+  flipHorizontal: false,
+  flipVertical: false,
+  cropLeftPercent: 0,
+  cropRightPercent: 0,
+  cropTopPercent: 0,
+  cropBottomPercent: 0,
+  brightness: 0,
+  contrast: 0,
+  saturation: 0,
+  sharpness: 0,
+}
+
+function clampNumber(value: number, min: number, max: number, fallback: number): number {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+}
+
+/** Normalisasi penyesuaian video; crop berlawanan tidak boleh menelan gambar. */
+export function normalizeVideoAdjust(input?: Partial<VideoAdjust> | null): VideoAdjust {
+  const next = { ...DEFAULT_VIDEO_ADJUST, ...(input ?? {}) }
+  next.scaleXPercent = clampNumber(next.scaleXPercent, 10, 300, 100)
+  next.scaleYPercent = next.uniformScale
+    ? next.scaleXPercent
+    : clampNumber(next.scaleYPercent, 10, 300, 100)
+  next.positionXPercent = clampNumber(next.positionXPercent, -50, 50, 0)
+  next.positionYPercent = clampNumber(next.positionYPercent, -50, 50, 0)
+  next.rotationDegrees = clampNumber(next.rotationDegrees, -180, 180, 0)
+  for (const key of ['cropLeftPercent','cropRightPercent','cropTopPercent','cropBottomPercent'] as const) {
+    next[key] = clampNumber(next[key], 0, 45, 0)
+  }
+  if (next.cropLeftPercent + next.cropRightPercent > 90) {
+    next.cropRightPercent = 90 - next.cropLeftPercent
+  }
+  if (next.cropTopPercent + next.cropBottomPercent > 90) {
+    next.cropBottomPercent = 90 - next.cropTopPercent
+  }
+  for (const key of ['brightness','contrast','saturation','sharpness'] as const) {
+    next[key] = clampNumber(next[key], -100, 100, 0)
+  }
+  return next
+}
+
 export interface EditorSegment {
   id: string
   sourcePath: string
@@ -22,6 +89,7 @@ export interface EditorSegment {
   volume: number
   transitionAfter: EditorTransitionKind
   transitionSeconds: number
+  adjust?: VideoAdjust
 }
 
 export const MIN_SEGMENT_SECONDS = 0.1
@@ -98,6 +166,7 @@ export function makeSegment(
     volume: 1,
     transitionAfter: 'none',
     transitionSeconds: 0.5,
+    adjust: { ...DEFAULT_VIDEO_ADJUST },
   }
 }
 
@@ -143,6 +212,7 @@ export function clampTrim(segment: EditorSegment, patch: Partial<EditorSegment>)
   next.speed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, next.speed || 1))
   next.volume = Math.min(MAX_VOLUME, Math.max(0, next.volume))
   next.transitionSeconds = Math.min(5, Math.max(0.1, next.transitionSeconds || 0.5))
+  next.adjust = normalizeVideoAdjust(next.adjust)
   return next
 }
 

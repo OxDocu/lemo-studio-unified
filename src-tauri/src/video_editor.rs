@@ -66,6 +66,170 @@ pub struct EditorSegment {
     pub transition_after: String,
     #[serde(default = "default_transition_seconds")]
     pub transition_seconds: f64,
+    #[serde(default)]
+    pub adjust: VideoAdjust,
+}
+
+/// Penyesuaian gambar per klip (tab Video Kerja Satu Lembar).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct VideoAdjust {
+    pub scale_x_percent: f64,
+    pub scale_y_percent: f64,
+    pub uniform_scale: bool,
+    pub position_x_percent: f64,
+    pub position_y_percent: f64,
+    pub rotation_degrees: f64,
+    pub flip_horizontal: bool,
+    pub flip_vertical: bool,
+    pub crop_left_percent: f64,
+    pub crop_right_percent: f64,
+    pub crop_top_percent: f64,
+    pub crop_bottom_percent: f64,
+    pub brightness: f64,
+    pub contrast: f64,
+    pub saturation: f64,
+    pub sharpness: f64,
+}
+
+impl Default for VideoAdjust {
+    fn default() -> Self {
+        Self {
+            scale_x_percent: 100.0,
+            scale_y_percent: 100.0,
+            uniform_scale: true,
+            position_x_percent: 0.0,
+            position_y_percent: 0.0,
+            rotation_degrees: 0.0,
+            flip_horizontal: false,
+            flip_vertical: false,
+            crop_left_percent: 0.0,
+            crop_right_percent: 0.0,
+            crop_top_percent: 0.0,
+            crop_bottom_percent: 0.0,
+            brightness: 0.0,
+            contrast: 0.0,
+            saturation: 0.0,
+            sharpness: 0.0,
+        }
+    }
+}
+
+impl VideoAdjust {
+    pub fn normalized(mut self) -> Self {
+        let clamp = |v: f64, lo: f64, hi: f64, fallback: f64| {
+            if v.is_finite() { v.clamp(lo, hi) } else { fallback }
+        };
+        self.scale_x_percent = clamp(self.scale_x_percent, 10.0, 300.0, 100.0);
+        self.scale_y_percent = if self.uniform_scale {
+            self.scale_x_percent
+        } else {
+            clamp(self.scale_y_percent, 10.0, 300.0, 100.0)
+        };
+        self.position_x_percent = clamp(self.position_x_percent, -50.0, 50.0, 0.0);
+        self.position_y_percent = clamp(self.position_y_percent, -50.0, 50.0, 0.0);
+        self.rotation_degrees = clamp(self.rotation_degrees, -180.0, 180.0, 0.0);
+        self.crop_left_percent = clamp(self.crop_left_percent, 0.0, 45.0, 0.0);
+        self.crop_right_percent = clamp(self.crop_right_percent, 0.0, 45.0, 0.0);
+        self.crop_top_percent = clamp(self.crop_top_percent, 0.0, 45.0, 0.0);
+        self.crop_bottom_percent = clamp(self.crop_bottom_percent, 0.0, 45.0, 0.0);
+        if self.crop_left_percent + self.crop_right_percent > 90.0 {
+            self.crop_right_percent = 90.0 - self.crop_left_percent;
+        }
+        if self.crop_top_percent + self.crop_bottom_percent > 90.0 {
+            self.crop_bottom_percent = 90.0 - self.crop_top_percent;
+        }
+        self.brightness = clamp(self.brightness, -100.0, 100.0, 0.0);
+        self.contrast = clamp(self.contrast, -100.0, 100.0, 0.0);
+        self.saturation = clamp(self.saturation, -100.0, 100.0, 0.0);
+        self.sharpness = clamp(self.sharpness, -100.0, 100.0, 0.0);
+        self
+    }
+
+    fn validate(&self, label: usize) -> Result<(), String> {
+        let values = [
+            self.scale_x_percent, self.scale_y_percent,
+            self.position_x_percent, self.position_y_percent,
+            self.rotation_degrees, self.crop_left_percent,
+            self.crop_right_percent, self.crop_top_percent,
+            self.crop_bottom_percent, self.brightness, self.contrast,
+            self.saturation, self.sharpness,
+        ];
+        if values.iter().any(|v| !v.is_finite()) {
+            return Err(format!("Penyesuaian video bagian {label} tidak valid."));
+        }
+        Ok(())
+    }
+
+    /// Filter gambar sebelum normalisasi 1080x1920: crop, cermin,
+    /// putar, warna, tajam. Transform skala/posisi sesudah canvas.
+    fn source_filters(&self) -> String {
+        let a = self.normalized();
+        let mut filters = Vec::new();
+        if a.crop_left_percent + a.crop_right_percent > 0.0
+            || a.crop_top_percent + a.crop_bottom_percent > 0.0
+        {
+            filters.push(format!(
+                "crop=w=trunc(iw*{}):h=trunc(ih*{}):x=trunc(iw*{}):y=trunc(ih*{})",
+                fmt_graph((100.0 - a.crop_left_percent - a.crop_right_percent) / 100.0),
+                fmt_graph((100.0 - a.crop_top_percent - a.crop_bottom_percent) / 100.0),
+                fmt_graph(a.crop_left_percent / 100.0),
+                fmt_graph(a.crop_top_percent / 100.0),
+            ));
+        }
+        if a.flip_horizontal { filters.push("hflip".to_string()); }
+        if a.flip_vertical { filters.push("vflip".to_string()); }
+        if a.rotation_degrees.abs() > 0.001 {
+            let radians = a.rotation_degrees.to_radians();
+            filters.push(format!(
+                "rotate={}:ow=rotw({}):oh=roth({}):fillcolor=black",
+                fmt_graph(radians), fmt_graph(radians), fmt_graph(radians)
+            ));
+        }
+        if a.brightness.abs() > 0.001 || a.contrast.abs() > 0.001 || a.saturation.abs() > 0.001 {
+            filters.push(format!(
+                "eq=brightness={}:contrast={}:saturation={}",
+                fmt_graph(a.brightness / 200.0),
+                fmt_graph((1.0 + a.contrast / 100.0).max(0.0)),
+                fmt_graph((1.0 + a.saturation / 100.0).max(0.0)),
+            ));
+        }
+        if a.sharpness.abs() > 0.001 {
+            filters.push(format!(
+                "unsharp=5:5:{}:5:5:0",
+                fmt_graph((a.sharpness / 50.0).clamp(-2.0, 2.0))
+            ));
+        }
+        if filters.is_empty() { String::new() } else { format!("{},", filters.join(",")) }
+    }
+
+    /// Skala + posisi di canvas keluaran, latar hitam, hasil tetap
+    /// tepat 1080x1920 untuk concat/xfade/caption.
+    fn canvas_filters(&self) -> String {
+        let a = self.normalized();
+        if (a.scale_x_percent - 100.0).abs() < 0.001
+            && (a.scale_y_percent - 100.0).abs() < 0.001
+            && a.position_x_percent.abs() < 0.001
+            && a.position_y_percent.abs() < 0.001
+        {
+            return String::new();
+        }
+        let width = ((OUTPUT_WIDTH as f64 * a.scale_x_percent / 100.0) / 2.0).round() * 2.0;
+        let height = ((OUTPUT_HEIGHT as f64 * a.scale_y_percent / 100.0) / 2.0).round() * 2.0;
+        // Pad cukup besar untuk offset positif/negatif, lalu crop
+        // jendela keluaran dari tengah pad yang digeser berlawanan.
+        format!(
+            "scale={}:{},pad=w=max(iw\,{})+{}:h=max(ih\,{})+{}:x=(ow-iw)/2:y=(oh-ih)/2:color=black,crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:x=(iw-{OUTPUT_WIDTH})/2-{}:y=(ih-{OUTPUT_HEIGHT})/2-{},",
+            width as u32,
+            height as u32,
+            OUTPUT_WIDTH,
+            OUTPUT_WIDTH,
+            OUTPUT_HEIGHT,
+            OUTPUT_HEIGHT,
+            fmt_graph(OUTPUT_WIDTH as f64 * a.position_x_percent / 100.0),
+            fmt_graph(OUTPUT_HEIGHT as f64 * a.position_y_percent / 100.0),
+        )
+    }
 }
 
 fn default_speed() -> f64 {
@@ -531,6 +695,7 @@ pub fn validate_segments(segments: &[EditorSegment]) -> Result<(), String> {
                 TRANSITION_KINDS.join(", ")
             ));
         }
+        segment.adjust.validate(label)?;
         if kind != "none"
             && !(MIN_TRANSITION_SECONDS..=MAX_TRANSITION_SECONDS)
                 .contains(&segment.transition_seconds)
@@ -584,13 +749,15 @@ fn build_filtergraph_mode(
         if !audio_only {
             parts.push(format!(
             "[{index}:v]trim=start={}:end={},setpts=(PTS-STARTPTS)/{},\
-             scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:\
+             {}scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:\
              force_original_aspect_ratio=increase,\
-             crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},setsar=1,fps={OUTPUT_FPS},\
+             crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},{}setsar=1,fps={OUTPUT_FPS},\
              format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[v{index}]",
             fmt_graph(segment.start_seconds),
             fmt_graph(segment.end_seconds),
                 fmt_graph(segment.speed),
+                segment.adjust.source_filters(),
+                segment.adjust.canvas_filters(),
             ));
         }
         if source.has_audio {
@@ -1128,6 +1295,7 @@ mod tests {
             volume: 1.0,
             transition_after: transition.to_string(),
             transition_seconds: seconds,
+            adjust: VideoAdjust::default(),
         }
     }
 
@@ -1180,6 +1348,34 @@ mod tests {
         let graph = build_filtergraph(&pair, &[source(true), source(true)]);
         assert!(graph.contains("concat=n=2:v=1:a=0[vout]"));
         assert!(!graph.contains("xfade"));
+    }
+
+    #[test]
+    fn filtergraph_video_adjust_transform_crop_color() {
+        let mut seg = segment(0.0, 5.0, 1.5, "none", 0.5);
+        seg.adjust = VideoAdjust {
+            scale_x_percent: 80.0,
+            scale_y_percent: 120.0,
+            uniform_scale: false,
+            position_x_percent: 10.0,
+            position_y_percent: -5.0,
+            rotation_degrees: 90.0,
+            flip_horizontal: true,
+            crop_left_percent: 10.0,
+            crop_top_percent: 5.0,
+            brightness: 20.0,
+            contrast: 10.0,
+            saturation: -20.0,
+            sharpness: 50.0,
+            ..VideoAdjust::default()
+        };
+        let graph = build_filtergraph(&[seg], &[source(true)]);
+        assert!(graph.contains("crop=w=trunc(iw*0.900)"), "{graph}");
+        assert!(graph.contains("hflip,rotate=1.571"), "{graph}");
+        assert!(graph.contains("eq=brightness=0.100:contrast=1.100:saturation=0.800"), "{graph}");
+        assert!(graph.contains("unsharp=5:5:1.000"), "{graph}");
+        assert!(graph.contains("scale=864:2304,pad="), "{graph}");
+        assert!(graph.contains("crop=1080:1920:x=(iw-1080)/2-108.000"), "{graph}");
     }
 
     #[test]

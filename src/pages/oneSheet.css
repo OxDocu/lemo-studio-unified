@@ -447,3 +447,35 @@
 .one-sheet-material-tabs button { padding: 6px 7px; font-size: 13px; }
 .one-sheet-material-actions { display: grid; grid-template-columns: 1fr 1.2fr 1fr; }
 .one-sheet-material-actions .button { padding-inline: 6px; font-size: 13px; }
+
+
+/* Tab Video standar CapCut: transform/crop/kecepatan/sesuaikan. */
+.one-sheet-adjust-head { display: flex; justify-content: space-between; gap: 10px; align-items: start; }
+.one-sheet-icon-button, .one-sheet-adjust-title button {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border: 1px solid #34363c; border-radius: 8px; background: #1b1c20;
+  color: inherit; cursor: pointer; flex: 0 0 auto;
+}
+.one-sheet-adjust-section { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid #26282e; }
+.one-sheet-adjust-title { display: flex; align-items: center; justify-content: space-between; font-weight: 700; }
+.one-sheet-adjust-title button { width: 28px; height: 28px; }
+.one-sheet-adjust-row {
+  display: grid; grid-template-columns: 82px minmax(0, 1fr) 76px;
+  gap: 8px; align-items: center; color: #c9ccd2; font-size: 13px;
+}
+.one-sheet-adjust-row input[type='range'] { width: 100%; accent-color: #2f7df6; }
+.one-sheet-adjust-number { display: flex; align-items: center; gap: 3px; }
+.one-sheet-adjust-number input {
+  width: 58px; min-width: 0; padding: 6px 7px; border: 1px solid #34363c;
+  border-radius: 7px; background: #111216; color: inherit; text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.one-sheet-adjust-number small { color: #9a9da3; }
+.one-sheet-align-row { display: grid; grid-template-columns: repeat(6, 1fr); overflow: hidden; border: 1px solid #34363c; border-radius: 8px; }
+.one-sheet-align-row button {
+  height: 34px; border: 0; border-right: 1px solid #34363c;
+  background: #26282e; color: inherit; cursor: pointer; font-size: 16px;
+}
+.one-sheet-align-row button:last-child { border-right: 0; }
+.one-sheet-align-row button:hover, .one-sheet-icon-button:hover, .one-sheet-adjust-title button:hover { background: #30333a; }
+.one-sheet-frame { background: #000; border-radius: 6px; }
