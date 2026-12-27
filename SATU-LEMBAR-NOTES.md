@@ -70,3 +70,7 @@ transkrip mengikuti hasil edit, render final satu encode.
   Musik 44px, Caption 40px.
 - Toolbar simbol: Potong, Hapus, Duplikat, Urungkan, Ulangi
   (Ctrl+Z/Y, Delete, Ctrl+D). Klip terpilih berbingkai oranye.
+
+## Pola CapCut (mockup 126, disetujui pengguna)
+- Bahan kiri (tab Bahan/Audio/Teks/Caption/Efek, Impor/Voice Over/Musik, kartu bahan Terpasang), preview tengah + transport simbol, pengaturan kanan tab Video/Audio/Caption/Transkrip, timeline lebar bawah toolbar simbol + zoom + filmstrip + waveform + blok caption, playhead merah.
+- Semua fungsi existing dipertahankan; kontrol suara bawaan pindah tab Video, slider Ukuran teks caption ditambah.
