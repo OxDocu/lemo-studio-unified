@@ -15,7 +15,6 @@ import {
   Zap,
   type LucideIcon,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   listSkills,
   readSkill,
@@ -193,11 +192,6 @@ export function SkillsPage() {
 
   return (
     <div className="skills-page">
-      <PageHeading
-        eyebrow="PRESET SKILL EDITING"
-        title="Skills"
-        description="Pilih preset skill seperti memilih model caption: klik kartunya, baca isinya, lalu pakai sebagai preset workflow berikutnya."
-      />
       {error && (
         <p className="storage-notice" role="alert">
           <TriangleAlert size={16} /> {error}

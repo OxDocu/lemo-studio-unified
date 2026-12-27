@@ -118,7 +118,6 @@ import {
   type SceneStyle,
 } from '../types/affiliate'
 import type { NewProject } from '../types/project'
-import { PageHeading } from '../components/PageHeading'
 import { StatusNotice } from '../components/StatusNotice'
 
 const browserOnlyMessage = 'Affiliate projects can be saved when Lemo Studio is running as a desktop app.'
@@ -1402,11 +1401,6 @@ export function AffiliateWorkflowPage() {
         </span>
       </div>
 
-      <PageHeading
-        eyebrow="PRODUCT STORYTELLING"
-        title={isNew && !currentProjectId ? 'Start a product story' : 'Affiliate video workflow'}
-        description="Build a product brief, shape the script, and arrange the storyboard at your own pace."
-      />
 
       <nav className="affiliate-stepper" aria-label="Affiliate production stages">
         {affiliateStages.map((stage, index) => {

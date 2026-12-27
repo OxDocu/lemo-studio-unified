@@ -12,7 +12,6 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   clipperAnalyze,
   clipperExtractAudio,
@@ -302,11 +301,6 @@ export function ClipperPage() {
 
   return (
     <div className="clipper-page">
-      <PageHeading
-        eyebrow="CLIP-PRO, SEKARANG DI DALAM LEMO"
-        title="Cari Momen Viral"
-        description="Alur baru: transkrip audio dulu, perbaiki teksnya sambil mendengarkan, analisis momen menariknya, baru buat klip. Subtitle memakai teks hasil koreksimu."
-      />
 
       {error && (
         <p className="storage-notice" role="alert">

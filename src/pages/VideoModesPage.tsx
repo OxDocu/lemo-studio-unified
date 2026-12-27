@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { PageHeading } from '../components/PageHeading'
 import VideoModeGallery from '../components/VideoModeGallery'
 import type { CustomMotionModeDef } from '../lib/customVideoModes'
 
@@ -16,11 +15,6 @@ export function VideoModesPage() {
 
   return (
     <div className="video-modes-page">
-      <PageHeading
-        eyebrow="PRA-PRODUKSI"
-        title="Mode Video Saya"
-        description="Siapkan gaya visual videomu sebelum produksi: 21 mode bawaan plus mode custom buatanmu sendiri, semua komponennya bisa diedit. Di storyboard tinggal pilih, tanpa editor panjang."
-      />
       <VideoModeGallery
         onChange={(modeId, customDef) => {
           setSelectedMode(modeId)

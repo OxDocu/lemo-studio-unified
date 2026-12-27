@@ -1,6 +1,6 @@
 import { ArrowRight, BadgePercent, CirclePlus, FolderOpen } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { PageHeading } from './PageHeading'
+import { PageActions } from './PageActions'
 import { useProjects } from '../context/useProjects'
 import { DeleteProjectButton } from './DeleteProjectButton'
 
@@ -10,16 +10,11 @@ export function AffiliateProjectList() {
 
   return (
     <div className="affiliate-landing">
-      <PageHeading
-        eyebrow="PRODUCT STORYTELLING"
-        title="Affiliate video production"
-        description="Build a product brief, shape a script, and arrange an editable storyboard."
-        action={
+      <PageActions action={
           <Link className="button button-primary" to="/production/affiliate/new">
             <CirclePlus size={16} /> New affiliate project
           </Link>
-        }
-      />
+        } />
 
       <div className="affiliate-landing-note">
         <span className="affiliate-landing-icon"><BadgePercent size={18} /></span>

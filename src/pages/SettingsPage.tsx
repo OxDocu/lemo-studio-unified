@@ -1,6 +1,5 @@
 import { Check, Clapperboard, Cpu, Database, FolderOpen, KeyRound, Plus, RefreshCw, ShieldCheck, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { PageHeading } from '../components/PageHeading'
 import { useProjects } from '../context/useProjects'
 import {
   getCinematicRenderSettings,
@@ -98,11 +97,6 @@ export function SettingsPage() {
 
   return (
     <div className="settings-page">
-      <PageHeading
-        eyebrow="YOUR STUDIO"
-        title="Settings & AI providers"
-        description="A clear view of what is — and isn't — connected to Lemo Studio."
-      />
       <div className="settings-grid">
         <section className="settings-card">
           <div className="settings-card-heading">

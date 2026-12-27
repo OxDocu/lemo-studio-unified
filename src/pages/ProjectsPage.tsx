@@ -1,6 +1,6 @@
 import { FolderOpen, Plus, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { PageHeading } from '../components/PageHeading'
+import { PageActions } from '../components/PageActions'
 import { ProjectList } from '../components/ProjectList'
 import { StatusNotice } from '../components/StatusNotice'
 import { useProjects } from '../context/useProjects'
@@ -10,16 +10,11 @@ export function ProjectsPage() {
 
   return (
     <div>
-      <PageHeading
-        eyebrow="YOUR CREATIVE WORKSPACE"
-        title="My projects"
-        description="Every idea you have started, all in one place."
-        action={
+      <PageActions action={
           <Link className="button button-primary" to="/projects/new">
             <Plus size={16} /> New project
           </Link>
-        }
-      />
+        } />
       <section className="projects-panel">
         <div className="panel-heading">
           <div className="panel-heading-title">

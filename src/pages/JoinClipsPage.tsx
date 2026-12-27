@@ -8,7 +8,6 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import { pickFile, pickSavePath } from '../lib/filePicker'
 import {
   joinClips,
@@ -169,11 +168,6 @@ export function JoinClipsPage() {
 
   return (
     <div className="join-clips-page">
-      <PageHeading
-        eyebrow="SAMBUNG KLIP"
-        title="Sambung Klip + Transisi"
-        description="Gabungkan beberapa klip pendek jadi satu video vertikal 1080×1920, lengkap dengan transisi antar klip. Klip yang rasionya beda akan di-crop memenuhi layar. Klip tanpa suara tetap aman, diberi suara hening otomatis."
-      />
 
       {error && (
         <p className="storage-notice" role="alert">

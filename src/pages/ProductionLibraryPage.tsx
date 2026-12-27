@@ -208,14 +208,7 @@ export function ProductionLibraryPage() {
 
   return (
     <div className="production-library">
-      <header className="production-library-heading">
-        <div>
-          <h1>Hasil Produksi</h1>
-          <p>
-            Semua MP4 jadi terkumpul di sini, namanya sesuai produk dan platform,
-            deskripsi serta hashtag-nya nempel per video.
-          </p>
-        </div>
+      <div className="production-library-actions">
         <button
           type="button"
           className="production-secondary"
@@ -223,7 +216,7 @@ export function ProductionLibraryPage() {
         >
           <FolderOpen size={16} /> Buka folder hasil
         </button>
-      </header>
+      </div>
 
       <section className="production-folder-card" aria-label="Pengaturan folder hasil produksi">
         <div className="production-folder-copy">

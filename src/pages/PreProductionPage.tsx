@@ -17,7 +17,6 @@ import {
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   createChecklistItem,
   createPlan,
@@ -185,11 +184,6 @@ export function PreProductionPage() {
 
   return (
     <div className="preprod-page">
-      <PageHeading
-        eyebrow="PRA-PRODUKSI"
-        title="Siapkan dulu, baru produksi."
-        description="Semua persiapan dalam satu tempat sebelum masuk Bikin Video Afiliasi."
-      />
 
       <ol className="preprod-flow" aria-label="Alur pra-produksi">
         <li><strong>1</strong> Pilih gaya</li>

@@ -26,7 +26,6 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import { TextAnimationGallery } from '../components/TextAnimationGallery'
 import {
   listCaptionPresets,
@@ -974,11 +973,6 @@ export function CaptionsPage() {
 
   return (
     <div className="captions-page caption-flow-page">
-      <PageHeading
-        eyebrow="CAPTION UNTUK VIDEO JADI"
-        title="Teks Otomatis"
-        description="Masukkan video yang sudah jadi, perbaiki transkripnya, pilih model caption, render MP4 dengan caption terbakar."
-      />
 
       <ol className="caption-stepper" aria-label="Langkah caption">
         {steps.map((step) => (

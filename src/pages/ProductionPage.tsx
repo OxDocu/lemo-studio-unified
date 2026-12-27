@@ -1,28 +1,18 @@
 import { ArrowLeft, ArrowRight, Clapperboard, Clock3, CircleDashed } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { AffiliateProjectList } from '../components/AffiliateProjectList'
-import { PageHeading } from '../components/PageHeading'
 
 type ProductionKind = 'documentary' | 'affiliate'
 
 const content: Record<ProductionKind, {
-  eyebrow: string
-  title: string
-  description: string
   detail: string
   type: string
 }> = {
   documentary: {
-    eyebrow: 'STORY-LED FILMMAKING',
-    title: 'Documentary production',
-    description: 'A thoughtful home for the real stories you want to tell.',
     detail: 'Planning, research, and production workflows are not available yet. This space is a preview of the documentary module.',
     type: 'documentary',
   },
   affiliate: {
-    eyebrow: 'PRODUCT STORYTELLING',
-    title: 'Affiliate video production',
-    description: 'Build product stories with a point of view — not just a pitch.',
     detail: 'Product briefs, shot planning, and video workflows are not available yet. This space is a preview of the affiliate module.',
     type: 'affiliate',
   },
@@ -41,11 +31,6 @@ export function ProductionPage({ kind }: { kind: ProductionKind }) {
       <Link className="back-link" to="/">
         <ArrowLeft size={15} /> Back to dashboard
       </Link>
-      <PageHeading
-        eyebrow={module.eyebrow}
-        title={module.title}
-        description={module.description}
-      />
 
       <section className={`module-preview ${module.type}`}>
         <div className="module-preview-art">

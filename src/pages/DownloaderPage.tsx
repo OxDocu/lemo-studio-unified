@@ -8,7 +8,6 @@ import {
   RefreshCw,
   TriangleAlert,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   checkYtdlpUpdate,
   downloadFile,
@@ -195,11 +194,6 @@ export function DownloaderPage() {
 
   return (
     <div className="downloader-page">
-      <PageHeading
-        eyebrow="UNDUH DARI INTERNET"
-        title="Unduh Video / Audio"
-        description="Tempel link video dari YouTube, TikTok, Instagram, X, Facebook, dan platform lain yang didukung yt-dlp — atau link file langsung (.mp4, .mp3, .pdf, dll). Pilih kualitas atau ambil audionya saja sebagai MP3."
-      />
 
       {!inDesktopApp && (
         <p className="storage-notice" role="alert">

@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen, Repeat, Save, TriangleAlert } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   QUALITY_OPTIONS,
   TARGET_FORMATS,
@@ -121,11 +120,6 @@ export function ConverterPage() {
 
   return (
     <div className="converter-page">
-      <PageHeading
-        eyebrow="KONVERTER"
-        title="Konverter"
-        description="Ubah format gambar (PNG/JPG/WebP), audio (WAV/MP3/M4A/AAC/OGG/FLAC/OPUS/WMA/AIFF), dan video (MP4/MOV/WebM/MKV/AVI). Dari video juga bisa ambil audionya saja jadi MP3."
-      />
 
       {error && (
         <p className="storage-notice" role="alert">

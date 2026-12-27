@@ -11,7 +11,6 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import { pickFile, pickSavePath } from '../lib/filePicker'
 import {
   PHOTO_ANIMATION_OPTIONS,
@@ -203,11 +202,6 @@ export function ProductAnimationPage() {
 
   return (
     <div className="product-animation-page">
-      <PageHeading
-        eyebrow="Animasi 2D dari foto produk"
-        title="Animasi Produk"
-        description="Susun foto produk jadi video vertikal 1080×1920: foto beranimasi, transisi antar foto, dan teks animasi yang langsung terbakar ke video. Cocok untuk video afiliasi tanpa rekaman."
-      />
 
       {error && (
         <p className="storage-notice" role="alert">

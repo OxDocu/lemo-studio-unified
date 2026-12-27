@@ -17,7 +17,6 @@ import {
   TriangleAlert,
   Volume2,
 } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 import {
   analyzeAudio,
   listAudioPresets,
@@ -670,11 +669,6 @@ export function AudioPage() {
 
   return (
     <div className="audio-page">
-      <PageHeading
-        eyebrow="BERSIHKAN SUARA, BUANG HENING, LANGSUNG JADI VOICE OVER"
-        title="Bersihkan Audio"
-        description="Otomatis: hapus blok merah dulu biar waveform rapat, lalu bersihkan. Manual: seret di waveform buat milih bagian, lalu hapus, potong, fade, atau atur volumenya."
-      />
       <audio
         ref={audioRef}
         onEnded={() => {

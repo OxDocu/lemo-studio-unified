@@ -1,14 +1,8 @@
 import { Layers3, Palette, Sparkles } from 'lucide-react'
-import { PageHeading } from '../components/PageHeading'
 
 export function LibraryPage() {
   return (
     <div className="library-page">
-      <PageHeading
-        eyebrow="YOUR VISUAL PLAYGROUND"
-        title="Style library"
-        description="Collect a visual direction for the stories you want to tell."
-      />
       <section className="development-panel">
         <span className="development-panel-icon"><Palette size={22} /></span>
         <span className="development-tag large"><span /> IN DEVELOPMENT</span>

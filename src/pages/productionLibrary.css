@@ -1,7 +1,5 @@
 .production-library { display: flex; flex-direction: column; gap: 16px; padding: 20px 24px 32px; }
-.production-library-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
-.production-library-heading h1 { margin: 0 0 4px; font-size: 24px; }
-.production-library-heading p { margin: 0; opacity: .75; max-width: 640px; }
+.production-library-actions { display: flex; justify-content: flex-end; }
 .production-folder-card { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 14px 16px; border: 1px solid rgba(127,127,127,.35); border-radius: 14px; }
 .production-folder-copy { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .production-folder-copy code { word-break: break-all; }

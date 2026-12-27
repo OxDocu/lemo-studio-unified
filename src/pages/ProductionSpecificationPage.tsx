@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event'
 import { Check, Clapperboard, FileText, ImagePlus, Save, ShieldCheck, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { PageHeading } from '../components/PageHeading'
+import { PageActions } from '../components/PageActions'
 import { CalloutPreviewPlayer } from '../components/CalloutPreviewPlayer'
 import { CreativeTreatmentEditor } from '../components/CreativeTreatmentEditor'
 import { useProjects } from '../context/useProjects'
@@ -1153,12 +1153,7 @@ export function ProductionSpecificationPage() {
 
   return (
     <div className="production-spec-page">
-      <PageHeading
-        eyebrow="LOCAL PRODUCTION PLANNING · PHASE 6C"
-        title="Production specification"
-        description="Turn supplied product facts and local image composition into a validated, editable production document."
-        action={<Link className="button button-secondary" to="/production/motion-graphics">Open Motion Graphics</Link>}
-      />
+      <PageActions action={<Link className="button button-secondary" to="/production/motion-graphics">Open Motion Graphics</Link>} />
 
       {!desktop && (
         <div className="motion-graphics-error" role="status">

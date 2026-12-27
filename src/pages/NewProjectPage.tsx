@@ -1,7 +1,6 @@
 import { ArrowLeft, Check, ChevronDown, FolderPlus } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { PageHeading } from '../components/PageHeading'
 import { StatusNotice } from '../components/StatusNotice'
 import { useProjects } from '../context/useProjects'
 import type { ProductionType } from '../types/project'
@@ -49,11 +48,6 @@ export function NewProjectPage() {
       <Link className="back-link" to="/">
         <ArrowLeft size={15} /> Back to dashboard
       </Link>
-      <PageHeading
-        eyebrow="A NEW BEGINNING"
-        title="Create a project"
-        description="Give your idea a name and a few details. You can shape the story as it grows."
-      />
 
       <form className="project-form" onSubmit={(event) => void handleSubmit(event)}>
         {storageError && <StatusNotice message={storageError} onRetry={() => void refresh()} />}

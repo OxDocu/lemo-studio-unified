@@ -2,7 +2,7 @@ import { convertFileSrc } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ArrowDown, ArrowUp, Clapperboard, ImagePlus, Plus, RotateCcw, WandSparkles } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PageHeading } from '../components/PageHeading'
+import { PageActions } from '../components/PageActions'
 import { getCinematicRenderSettings } from '../lib/cinematicRenderer'
 import {
   analyzeComposition,
@@ -368,11 +368,7 @@ export function MotionGraphicsPage() {
 
   return (
     <div className="motion-graphics-page">
-      <PageHeading
-        eyebrow="LOCAL 2D ENGINE · PHASE 6B"
-        title="Product Feature Showcase"
-        description="Local composition analysis and frame-accurate timeline planning, alongside the existing deterministic renderer."
-        action={(
+      <PageActions action={(
           <button
             className="button button-secondary"
             disabled={loadingScene || rendering}
@@ -381,8 +377,7 @@ export function MotionGraphicsPage() {
           >
             <RotateCcw size={14} /> Reset demo data
           </button>
-        )}
-      />
+        )} />
 
       <div className="motion-graphics-grid">
         <section className="motion-graphics-card">
