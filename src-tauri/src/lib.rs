@@ -5783,6 +5783,8 @@ struct OneSheetRenderRequest {
     #[serde(default = "default_caption_scale")]
     scale_percent: f64,
     #[serde(default)]
+    cover: Option<video_editor::CoverSettings>,
+    #[serde(default)]
     description: String,
 }
 
@@ -6038,6 +6040,7 @@ fn one_sheet_render_inner(
             &request.native_audio,
             &output_path,
             caption_dir.as_ref().map(|dir| dir.path()),
+            request.cover.as_ref(),
             &mut emit_render,
         )?;
 

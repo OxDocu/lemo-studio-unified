@@ -206,3 +206,24 @@ test('penyesuaian video per klip mengubah signature dan dinormalisasi', async ()
   })
   assert.notEqual(oneSheetSignature(p), sig)
 })
+
+test('cover frame/gambar + teks mengubah signature hasil', () => {
+  let p = loadVideo(createOneSheetProject(), 'C:/v/kemei.mp4', 'kemei.mp4', 30)
+  assert.equal(p.cover, null)
+  const sig = oneSheetSignature(p)
+  p = applyProjectEdit(p, {
+    cover: {
+      source: 'frame', sourcePath: 'C:/v/kemei.mp4', sourceName: 'kemei.mp4',
+      frameSeconds: 12.5, text: 'Cukur gampang',
+    },
+  })
+  assert.equal(p.cover.frameSeconds, 12.5)
+  assert.notEqual(oneSheetSignature(p), sig)
+  const image = applyProjectEdit(p, {
+    cover: {
+      source: 'image', sourcePath: 'C:/v/cover.jpg', sourceName: 'cover.jpg',
+      frameSeconds: 0, text: 'Cukur gampang',
+    },
+  })
+  assert.notEqual(oneSheetSignature(image), oneSheetSignature(p))
+})
