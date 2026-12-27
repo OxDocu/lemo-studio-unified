@@ -74,3 +74,8 @@ transkrip mengikuti hasil edit, render final satu encode.
 ## Pola CapCut (mockup 126, disetujui pengguna)
 - Bahan kiri (tab Bahan/Audio/Teks/Caption/Efek, Impor/Voice Over/Musik, kartu bahan Terpasang), preview tengah + transport simbol, pengaturan kanan tab Video/Audio/Caption/Transkrip, timeline lebar bawah toolbar simbol + zoom + filmstrip + waveform + blok caption, playhead merah.
 - Semua fungsi existing dipertahankan; kontrol suara bawaan pindah tab Video, slider Ukuran teks caption ditambah.
+
+## Tab Video standar CapCut (27 Des 2026 malam)
+- Penyesuaian per klip terpilih: skala seragam/bebas X-Y, posisi X/Y + rata, rotasi + 90°, cermin/balik, potong gambar kiri/kanan/atas/bawah, kecepatan 0,25–4×, kecerahan/kontras/saturasi/ketajaman, reset per bagian dan reset semua.
+- Preview langsung memakai transform/clip-path/filter CSS; render final FFmpeg memakai nilai yang sama (crop/hflip/vflip/rotate/eq/unsharp + skala/posisi canvas hitam 1080x1920) dalam satu encode existing.
+- Tes: unit signature/normalisasi, build hijau, lint 0 error (2 warning lama), screenshot mock Kemei `128-tab-video-capcut-asli.png`, render FFmpeg Kemei 1080x1920 30fps 4,0 dtk dengan crop/cermin/rotasi/warna/tajam/skala/posisi/kecepatan 1,5×. Cargo tidak ada di mesin Muse; compile Tauri + bukti Windows menunggu pengguna.

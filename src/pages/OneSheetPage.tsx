@@ -6,6 +6,8 @@ import {
   Clapperboard,
   FileAudio,
   Film,
+  FlipHorizontal2,
+  FlipVertical2,
   Maximize2,
   Minus,
   Music,
@@ -13,6 +15,7 @@ import {
   Play,
   Plus,
   Redo2,
+  RotateCcw,
   Scissors,
   SkipBack,
   SkipForward,
@@ -57,14 +60,17 @@ import {
 } from '../lib/videoEditor'
 import {
   clampExtraClip,
+  DEFAULT_VIDEO_ADJUST,
   formatClock,
   formatScrubTime,
   nativeAudioGain,
   newSegmentId,
+  normalizeVideoAdjust,
   segmentAtTime,
   segmentOffsets,
   sourceTimeAt,
   splitSegmentAt,
+  type VideoAdjust,
 } from '../lib/videoEditorTimeline'
 import './oneSheet.css'
 
@@ -140,6 +146,42 @@ const CLEAN_PRESETS: {
     },
   },
 ]
+
+
+function AdjustSlider({
+  label, value, min, max, step = 1, unit = '', testId, onChange, onStart,
+}: {
+  label: string
+  value: number
+  min: number
+  max: number
+  step?: number
+  unit?: string
+  testId: string
+  onChange: (value: number) => void
+  onStart: () => void
+}) {
+  return (
+    <label className="one-sheet-adjust-row">
+      <span>{label}</span>
+      <input
+        type="range" min={min} max={max} step={step} value={value}
+        data-testid={testId}
+        onPointerDown={onStart}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <span className="one-sheet-adjust-number">
+        <input
+          type="number" min={min} max={max} step={step} value={Math.round(value * 100) / 100}
+          aria-label={`${label} angka`}
+          onFocus={onStart}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+        {unit && <small>{unit}</small>}
+      </span>
+    </label>
+  )
+}
 
 export function OneSheetPage() {
   const [project, setProject] = useState<OneSheetProject>(() => createOneSheetProject())
@@ -586,6 +628,37 @@ export function OneSheetPage() {
     })
   }
 
+  const selectedSegment = selectedIndex >= 0 ? project.videoSegments[selectedIndex] : null
+  const videoAdjust = normalizeVideoAdjust(selectedSegment?.adjust)
+  const previewAdjust = normalizeVideoAdjust(previewSegment?.adjust)
+
+  function editSelectedSegment(patch: Partial<NonNullable<typeof selectedSegment>>) {
+    if (selectedIndex < 0) return
+    edit({
+      videoSegments: project.videoSegments.map((segment, index) =>
+        index === selectedIndex ? { ...segment, ...patch } : segment),
+    })
+  }
+
+  function editVideoAdjust(patch: Partial<VideoAdjust>) {
+    if (!selectedSegment) return
+    let next = { ...videoAdjust, ...patch }
+    if (patch.uniformScale && next.uniformScale) next.scaleYPercent = next.scaleXPercent
+    if (next.uniformScale && patch.scaleXPercent !== undefined) {
+      next.scaleYPercent = patch.scaleXPercent
+    }
+    if (next.uniformScale && patch.scaleYPercent !== undefined && patch.scaleXPercent === undefined) {
+      next.scaleXPercent = patch.scaleYPercent
+    }
+    next = normalizeVideoAdjust(next)
+    editSelectedSegment({ adjust: next })
+  }
+
+  function resetVideoAdjust(patch?: Partial<VideoAdjust>) {
+    pushHistory()
+    editVideoAdjust(patch ?? { ...DEFAULT_VIDEO_ADJUST })
+  }
+
   const offsets = segmentOffsets(project.videoSegments)
   const silences = useMemo(() => {
     if (!vo || vo.mode !== 'otomatis') return []
@@ -834,7 +907,15 @@ export function OneSheetPage() {
         <section className="one-sheet-preview">
           <div className="one-sheet-frame">
             {videoSrc ? (
-              <video ref={videoRef} src={videoSrc} playsInline preload="auto" />
+              <video
+                ref={videoRef} src={videoSrc} playsInline preload="auto"
+                data-testid="preview-video"
+                style={{
+                  transform: `translate(${previewAdjust.positionXPercent}%, ${previewAdjust.positionYPercent}%) rotate(${previewAdjust.rotationDegrees}deg) scale(${(previewAdjust.flipHorizontal ? -1 : 1) * previewAdjust.scaleXPercent / 100}, ${(previewAdjust.flipVertical ? -1 : 1) * previewAdjust.scaleYPercent / 100})`,
+                  clipPath: `inset(${previewAdjust.cropTopPercent}% ${previewAdjust.cropRightPercent}% ${previewAdjust.cropBottomPercent}% ${previewAdjust.cropLeftPercent}%)`,
+                  filter: `brightness(${1 + previewAdjust.brightness / 200}) contrast(${Math.max(0, 1 + previewAdjust.contrast / 100 + previewAdjust.sharpness / 500)}) saturate(${Math.max(0, 1 + previewAdjust.saturation / 100)})`,
+                }}
+              />
             ) : (
               <div className="one-sheet-empty">
                 Muat video atau voice over dulu, urutan bebas.
@@ -901,12 +982,104 @@ export function OneSheetPage() {
           </div>
 
           {settingsTab === 'video' && (
-          <section className="one-sheet-panel">
+          <section className="one-sheet-panel" data-testid="video-settings">
             <div className="one-sheet-panel-body">
-              {previewSegment ? (
-                <p className="one-sheet-hint" data-testid="video-segment-info">
-                  {previewSegment.sourceName} · {formatClock(previewSegment.startSeconds)}–{formatClock(previewSegment.endSeconds)}
-                </p>
+              {selectedSegment ? (
+                <>
+                  <div className="one-sheet-adjust-head">
+                    <div>
+                      <strong>Dasar</strong>
+                      <p className="one-sheet-hint" data-testid="video-segment-info">
+                        Klip terpilih: {selectedSegment.sourceName} · {formatClock(selectedSegment.startSeconds)}–{formatClock(selectedSegment.endSeconds)}
+                      </p>
+                    </div>
+                    <button type="button" className="one-sheet-icon-button" title="Reset semua penyesuaian video" data-testid="video-reset" onClick={() => { pushHistory(); editSelectedSegment({ speed: 1, adjust: { ...DEFAULT_VIDEO_ADJUST } }) }}>
+                      <RotateCcw size={16} />
+                    </button>
+                  </div>
+
+                  <div className="one-sheet-adjust-section">
+                    <div className="one-sheet-adjust-title">
+                      <span>Transform</span>
+                      <button type="button" title="Reset transform" onClick={() => resetVideoAdjust({ scaleXPercent: 100, scaleYPercent: 100, uniformScale: true, positionXPercent: 0, positionYPercent: 0, rotationDegrees: 0, flipHorizontal: false, flipVertical: false })}>
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                    <AdjustSlider label="Skala" unit="%" min={10} max={300} value={videoAdjust.scaleXPercent} testId="video-scale-x" onStart={pushHistory} onChange={(v) => editVideoAdjust({ scaleXPercent: v })} />
+                    {!videoAdjust.uniformScale && (
+                      <AdjustSlider label="Skala Y" unit="%" min={10} max={300} value={videoAdjust.scaleYPercent} testId="video-scale-y" onStart={pushHistory} onChange={(v) => editVideoAdjust({ scaleYPercent: v })} />
+                    )}
+                    <label className="one-sheet-check">
+                      <input type="checkbox" data-testid="video-uniform-scale" checked={videoAdjust.uniformScale} onChange={(e) => { pushHistory(); editVideoAdjust({ uniformScale: e.target.checked }) }} />
+                      Skala seragam
+                    </label>
+                    <AdjustSlider label="Posisi X" unit="%" min={-50} max={50} value={videoAdjust.positionXPercent} testId="video-position-x" onStart={pushHistory} onChange={(v) => editVideoAdjust({ positionXPercent: v })} />
+                    <AdjustSlider label="Posisi Y" unit="%" min={-50} max={50} value={videoAdjust.positionYPercent} testId="video-position-y" onStart={pushHistory} onChange={(v) => editVideoAdjust({ positionYPercent: v })} />
+                    <AdjustSlider label="Rotasi" unit="°" min={-180} max={180} value={videoAdjust.rotationDegrees} testId="video-rotation" onStart={pushHistory} onChange={(v) => editVideoAdjust({ rotationDegrees: v })} />
+                    <div className="one-sheet-row">
+                      <button type="button" className={videoAdjust.flipHorizontal ? 'one-sheet-chip active' : 'one-sheet-chip'} data-testid="video-flip-horizontal" title="Cermin kiri-kanan" onClick={() => { pushHistory(); editVideoAdjust({ flipHorizontal: !videoAdjust.flipHorizontal }) }}>
+                        <FlipHorizontal2 size={15} /> Cermin
+                      </button>
+                      <button type="button" className={videoAdjust.flipVertical ? 'one-sheet-chip active' : 'one-sheet-chip'} data-testid="video-flip-vertical" title="Balik atas-bawah" onClick={() => { pushHistory(); editVideoAdjust({ flipVertical: !videoAdjust.flipVertical }) }}>
+                        <FlipVertical2 size={15} /> Balik
+                      </button>
+                      <button type="button" className="one-sheet-chip" title="Putar 90 derajat" onClick={() => { pushHistory(); editVideoAdjust({ rotationDegrees: videoAdjust.rotationDegrees >= 180 ? -90 : videoAdjust.rotationDegrees + 90 }) }}>
+                        90°
+                      </button>
+                    </div>
+                    <div className="one-sheet-align-row" aria-label="Rata posisi">
+                      <button type="button" title="Rata kiri" onClick={() => { pushHistory(); editVideoAdjust({ positionXPercent: -25 }) }}>⇤</button>
+                      <button type="button" title="Tengah mendatar" onClick={() => { pushHistory(); editVideoAdjust({ positionXPercent: 0 }) }}>↔</button>
+                      <button type="button" title="Rata kanan" onClick={() => { pushHistory(); editVideoAdjust({ positionXPercent: 25 }) }}>⇥</button>
+                      <button type="button" title="Rata atas" onClick={() => { pushHistory(); editVideoAdjust({ positionYPercent: -25 }) }}>⤒</button>
+                      <button type="button" title="Tengah tegak" onClick={() => { pushHistory(); editVideoAdjust({ positionYPercent: 0 }) }}>↕</button>
+                      <button type="button" title="Rata bawah" onClick={() => { pushHistory(); editVideoAdjust({ positionYPercent: 25 }) }}>⤓</button>
+                    </div>
+                  </div>
+
+                  <div className="one-sheet-adjust-section">
+                    <div className="one-sheet-adjust-title">
+                      <span>Potong gambar</span>
+                      <button type="button" title="Reset potong gambar" onClick={() => resetVideoAdjust({ cropLeftPercent: 0, cropRightPercent: 0, cropTopPercent: 0, cropBottomPercent: 0 })}>
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                    <AdjustSlider label="Kiri" unit="%" min={0} max={45} value={videoAdjust.cropLeftPercent} testId="video-crop-left" onStart={pushHistory} onChange={(v) => editVideoAdjust({ cropLeftPercent: v })} />
+                    <AdjustSlider label="Kanan" unit="%" min={0} max={45} value={videoAdjust.cropRightPercent} testId="video-crop-right" onStart={pushHistory} onChange={(v) => editVideoAdjust({ cropRightPercent: v })} />
+                    <AdjustSlider label="Atas" unit="%" min={0} max={45} value={videoAdjust.cropTopPercent} testId="video-crop-top" onStart={pushHistory} onChange={(v) => editVideoAdjust({ cropTopPercent: v })} />
+                    <AdjustSlider label="Bawah" unit="%" min={0} max={45} value={videoAdjust.cropBottomPercent} testId="video-crop-bottom" onStart={pushHistory} onChange={(v) => editVideoAdjust({ cropBottomPercent: v })} />
+                  </div>
+
+                  <div className="one-sheet-adjust-section">
+                    <div className="one-sheet-adjust-title">
+                      <span>Kecepatan</span>
+                      <button type="button" title="Reset kecepatan" onClick={() => { pushHistory(); editSelectedSegment({ speed: 1 }) }}>
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                    <AdjustSlider label="Kecepatan" unit="×" min={0.25} max={4} step={0.05} value={selectedSegment.speed} testId="video-speed" onStart={pushHistory} onChange={(v) => editSelectedSegment({ speed: Math.min(4, Math.max(0.25, v || 1)) })} />
+                    <div className="one-sheet-row">
+                      {[0.5, 1, 1.5, 2].map((speed) => (
+                        <button key={speed} type="button" className={selectedSegment.speed === speed ? 'one-sheet-chip active' : 'one-sheet-chip'} onClick={() => { pushHistory(); editSelectedSegment({ speed }) }}>
+                          {String(speed).replace('.', ',')}×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="one-sheet-adjust-section">
+                    <div className="one-sheet-adjust-title">
+                      <span>Sesuaikan</span>
+                      <button type="button" title="Reset sesuaikan" onClick={() => resetVideoAdjust({ brightness: 0, contrast: 0, saturation: 0, sharpness: 0 })}>
+                        <RotateCcw size={14} />
+                      </button>
+                    </div>
+                    <AdjustSlider label="Kecerahan" min={-100} max={100} value={videoAdjust.brightness} testId="video-brightness" onStart={pushHistory} onChange={(v) => editVideoAdjust({ brightness: v })} />
+                    <AdjustSlider label="Kontras" min={-100} max={100} value={videoAdjust.contrast} testId="video-contrast" onStart={pushHistory} onChange={(v) => editVideoAdjust({ contrast: v })} />
+                    <AdjustSlider label="Saturasi" min={-100} max={100} value={videoAdjust.saturation} testId="video-saturation" onStart={pushHistory} onChange={(v) => editVideoAdjust({ saturation: v })} />
+                    <AdjustSlider label="Ketajaman" min={-100} max={100} value={videoAdjust.sharpness} testId="video-sharpness" onStart={pushHistory} onChange={(v) => editVideoAdjust({ sharpness: v })} />
+                  </div>
+                </>
               ) : (
                 <p className="one-sheet-hint">Belum ada video. Impor dari panel Bahan di kiri.</p>
               )}

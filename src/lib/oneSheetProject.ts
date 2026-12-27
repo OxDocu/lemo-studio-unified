@@ -49,6 +49,7 @@ import {
   timelineDuration,
   type EditorSegment,
   type ExtraClip,
+  normalizeVideoAdjust,
   type NativeAudioSettings,
 } from './videoEditorTimeline.ts'
 
@@ -293,6 +294,7 @@ export function oneSheetSignature(project: OneSheetProject): string {
       volume: s.volume,
       transitionAfter: s.transitionAfter,
       transitionSeconds: s.transitionSeconds,
+      adjust: normalizeVideoAdjust(s.adjust),
     })),
     nativeAudio: project.nativeAudio,
     voiceOver: project.voiceOver

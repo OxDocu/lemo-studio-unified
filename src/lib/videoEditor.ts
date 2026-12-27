@@ -18,6 +18,7 @@ function backendSegments(segments: EditorSegment[]) {
     volume: segment.volume,
     transitionAfter: segment.transitionAfter,
     transitionSeconds: segment.transitionSeconds,
+    adjust: segment.adjust,
   }))
 }
 

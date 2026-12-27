@@ -189,3 +189,20 @@ test('ganti VO menandai transkrip lama basi, musik ikut durasi', () => {
   })
   near(oneSheetDuration(p), 40)
 })
+
+test('penyesuaian video per klip mengubah signature dan dinormalisasi', async () => {
+  const { normalizeVideoAdjust } = await import('../src/lib/videoEditorTimeline.ts')
+  const adjust = normalizeVideoAdjust({
+    scaleXPercent: 80, scaleYPercent: 200, uniformScale: true,
+    cropLeftPercent: 45, cropRightPercent: 45, brightness: 500,
+  })
+  assert.equal(adjust.scaleYPercent, 80)
+  assert.equal(adjust.cropLeftPercent + adjust.cropRightPercent, 90)
+  assert.equal(adjust.brightness, 100)
+  let p = loadVideo(createOneSheetProject(), 'C:/v/a.mp4', 'a.mp4', 12)
+  const sig = oneSheetSignature(p)
+  p = applyProjectEdit(p, {
+    videoSegments: p.videoSegments.map((segment) => ({ ...segment, adjust })),
+  })
+  assert.notEqual(oneSheetSignature(p), sig)
+})
