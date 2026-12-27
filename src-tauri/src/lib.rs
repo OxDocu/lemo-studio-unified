@@ -5693,6 +5693,408 @@ fn potong_render_video_inner(
     work
 }
 
+
+// --- Kerja Satu Lembar: render final satu encode ---------------------
+//
+// State proyek (src/lib/oneSheetProject.ts) dikirim utuh: segmen
+// video + suara bawaan + voice over (state edit, bukan file hasil) +
+// musik + caption. Backend: WAV voice over hasil bersih/mastering
+// dibuat sekali dan di-cache berdasarkan signature, ASS sementara,
+// lalu SATU FFmpeg membangun timeline + mix + bakar caption.
+// Hasil masuk Hasil Produksi seperti render Edit Video.
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OneSheetVoiceOver {
+    source_path: String,
+    #[serde(default)]
+    source_name: String,
+    /// Segmen file asli yang disimpan (buang hening/manual), urutan persis.
+    keep_segments: Vec<audio::KeepSegment>,
+    /// Durasi hasil edit menurut frontend (detik, sebelum speed).
+    edited_seconds: f64,
+    #[serde(default)]
+    start_at_seconds: f64,
+    #[serde(default = "default_volume_one")]
+    volume: f64,
+    #[serde(default = "default_volume_one")]
+    speed: f64,
+    /// Signature state VO dari frontend; kunci cache WAV mastering.
+    signature: String,
+    #[serde(default = "default_true")]
+    hum_removal: bool,
+    #[serde(default)]
+    noise_reduction: bool,
+    #[serde(default)]
+    breath_reduction: bool,
+    #[serde(default)]
+    eq_preset: Option<String>,
+    #[serde(default)]
+    compressor_preset: Option<String>,
+    #[serde(default)]
+    mastering: bool,
+    #[serde(default = "default_target_lufs_one_sheet")]
+    target_lufs: f64,
+    #[serde(default = "default_max_true_peak_one_sheet")]
+    max_true_peak_dbtp: f64,
+}
+
+fn default_volume_one() -> f64 {
+    1.0
+}
+fn default_target_lufs_one_sheet() -> f64 {
+    -14.0
+}
+fn default_max_true_peak_one_sheet() -> f64 {
+    -1.0
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OneSheetRenderRequest {
+    title: String,
+    segments: Vec<video_editor::EditorSegment>,
+    #[serde(default)]
+    extra_clips: Vec<video_editor::ExtraClip>,
+    #[serde(default)]
+    native_audio: video_editor::NativeAudioSettings,
+    #[serde(default)]
+    voice_over: Option<OneSheetVoiceOver>,
+    #[serde(default)]
+    use_caption: bool,
+    #[serde(default)]
+    words_json: String,
+    #[serde(default)]
+    preset_id: String,
+    #[serde(default = "default_true")]
+    use_model: bool,
+    #[serde(default)]
+    use_animation: bool,
+    #[serde(default)]
+    animation_id: String,
+    #[serde(default)]
+    box_animation_id: String,
+    #[serde(default = "default_caption_x")]
+    x_percent: f64,
+    #[serde(default = "default_caption_y")]
+    y_percent: f64,
+    #[serde(default = "default_caption_align")]
+    align: String,
+    #[serde(default = "default_caption_scale")]
+    scale_percent: f64,
+    #[serde(default)]
+    description: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OneSheetTranscriptRequest {
+    segments: Vec<video_editor::EditorSegment>,
+    #[serde(default)]
+    native_audio: video_editor::NativeAudioSettings,
+    #[serde(default)]
+    voice_over: Option<OneSheetVoiceOver>,
+}
+
+/// Hash FNV-1a sederhana untuk nama file cache (bukan keamanan).
+fn one_sheet_cache_key(signature: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in signature.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{hash:016x}")
+}
+
+/// WAV voice over hasil bersih/mastering, di-cache per signature:
+/// signature sama = file lama dipakai, sidecar tidak jalan lagi.
+/// Ditulis ke nama sementara lalu di-rename supaya cache tidak pernah
+/// berisi file setengah jadi.
+fn one_sheet_voice_over_wav(
+    app: &AppHandle,
+    voice_over: &OneSheetVoiceOver,
+) -> Result<PathBuf, String> {
+    if voice_over.keep_segments.is_empty() || voice_over.edited_seconds <= 0.05 {
+        return Err(
+            "Voice over hasil edit kosong. Periksa buang hening/edit manualnya.".to_string(),
+        );
+    }
+    if !Path::new(&voice_over.source_path).is_file() {
+        return Err(format!(
+            "File voice over tidak ditemukan: {}",
+            voice_over.source_path
+        ));
+    }
+    let directory = std::env::temp_dir().join("lemo-satu-lembar");
+    fs::create_dir_all(&directory)
+        .map_err(|error| format!("Folder cache satu lembar gagal dibuat: {error}"))?;
+    let cached = directory.join(format!(
+        "vo-{}.wav",
+        one_sheet_cache_key(&voice_over.signature)
+    ));
+    if fs::metadata(&cached).map(|meta| meta.len() > 0).unwrap_or(false) {
+        return Ok(cached);
+    }
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let temporary = directory.join(format!("vo-sementara-{stamp}.wav"));
+    let request = audio::ProcessAudioRequest {
+        input_path: voice_over.source_path.clone(),
+        output_path: temporary.to_string_lossy().into_owned(),
+        keep_segments: Some(voice_over.keep_segments.clone()),
+        hum_removal: voice_over.hum_removal,
+        noise_reduction: voice_over.noise_reduction,
+        breath_reduction: voice_over.breath_reduction,
+        eq_preset: voice_over.eq_preset.clone(),
+        compressor_preset: voice_over.compressor_preset.clone(),
+        mastering: voice_over.mastering,
+        target_lufs: voice_over.target_lufs,
+        max_true_peak_dbtp: voice_over.max_true_peak_dbtp,
+    };
+    let result = audio::process_audio_blocking(app, &request);
+    if let Err(error) = result {
+        let _ = fs::remove_file(&temporary);
+        return Err(format!("Bersihkan voice over gagal: {error}"));
+    }
+    // Rename bisa gagal bila cache keburu dibuat proses lain; pakai
+    // yang sudah ada dan buang sementara.
+    if fs::rename(&temporary, &cached).is_err() {
+        let _ = fs::remove_file(&temporary);
+        if !cached.is_file() {
+            return Err("WAV voice over hasil bersih gagal disimpan ke cache.".to_string());
+        }
+    }
+    Ok(cached)
+}
+
+/// Klip jalur Voice Over yang menunjuk WAV cache hasil edit.
+fn one_sheet_voice_over_clip(
+    voice_over: &OneSheetVoiceOver,
+    wav_path: &Path,
+) -> video_editor::ExtraClip {
+    video_editor::ExtraClip {
+        id: "voiceover-satu-lembar".to_string(),
+        kind: "voiceover".to_string(),
+        source_path: wav_path.to_string_lossy().into_owned(),
+        source_name: if voice_over.source_name.trim().is_empty() {
+            "voice-over.wav".to_string()
+        } else {
+            voice_over.source_name.clone()
+        },
+        start_at_seconds: voice_over.start_at_seconds.max(0.0),
+        start_seconds: 0.0,
+        end_seconds: voice_over.edited_seconds,
+        speed: voice_over.speed,
+        volume: voice_over.volume,
+        text: String::new(),
+    }
+}
+
+/// Audio transkrip satu lembar: voice over hasil edit pada posisinya
+/// di garis waktu (WAV cache yang sama dengan render), atau suara
+/// bawaan hasil potongan bila tidak ada voice over.
+#[tauri::command]
+async fn one_sheet_prepare_transcript_audio(
+    app: AppHandle,
+    request: OneSheetTranscriptRequest,
+) -> Result<PotongTranscriptAudio, String> {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let directory = std::env::temp_dir().join("lemo-satu-lembar");
+    let audio_path = directory.join(format!("transkrip-{stamp}.wav"));
+    let render_app = app.clone();
+    let render_path = audio_path.clone();
+    let duration = tauri::async_runtime::spawn_blocking(move || {
+        let mut extras: Vec<video_editor::ExtraClip> = Vec::new();
+        if let Some(voice_over) = &request.voice_over {
+            emit_potong_progress(&render_app, "audio", 5.0);
+            let wav = one_sheet_voice_over_wav(&render_app, voice_over)?;
+            extras.push(one_sheet_voice_over_clip(voice_over, &wav));
+        }
+        let mut emit = |percent: f64| {
+            emit_potong_progress(&render_app, "audio", 20.0 + percent * 0.8)
+        };
+        video_editor::render_timeline_audio(
+            &request.segments,
+            &extras,
+            &request.native_audio,
+            &render_path,
+            &mut emit,
+        )
+    })
+    .await
+    .map_err(|error| format!("Siapkan audio transkrip berhenti tidak wajar: {error}"))??;
+    allow_preview_file(&app, &audio_path);
+    Ok(PotongTranscriptAudio {
+        audio_path: audio_path.to_string_lossy().into_owned(),
+        duration_seconds: duration,
+    })
+}
+
+/// Render final satu lembar: satu klik, video di-encode sekali,
+/// langsung masuk Hasil Produksi.
+#[tauri::command]
+async fn one_sheet_render(
+    app: AppHandle,
+    request: OneSheetRenderRequest,
+) -> Result<AffiliateRenderResult, String> {
+    let app_data = production_app_data(&app)?;
+    if request.use_caption {
+        let words: serde_json::Value = serde_json::from_str(&request.words_json)
+            .map_err(|_| "Data kata caption tidak valid. Transkrip ulang dulu.".to_string())?;
+        if words.as_array().map(|list| list.is_empty()).unwrap_or(true) {
+            return Err(
+                "Caption belum ada isinya. Jalankan Transkrip otomatis dulu, \
+                 atau matikan caption."
+                    .to_string(),
+            );
+        }
+    }
+    let render_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        one_sheet_render_inner(&render_app, &app_data, &request)
+    })
+    .await
+    .map_err(|error| format!("Render satu lembar berhenti tidak wajar: {error}"))?
+}
+
+fn one_sheet_render_inner(
+    app: &AppHandle,
+    app_data: &Path,
+    request: &OneSheetRenderRequest,
+) -> Result<AffiliateRenderResult, String> {
+    video_editor::validate_segments(&request.segments)?;
+    let title = {
+        let trimmed = request.title.trim();
+        if trimmed.is_empty() {
+            "Kerja Satu Lembar".to_string()
+        } else {
+            trimmed.chars().take(120).collect::<String>()
+        }
+    };
+    let created_at: u64 = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| format!("Waktu render tidak terbaca: {error}"))?
+        .as_millis()
+        .try_into()
+        .map_err(|_| "Waktu render di luar jangkauan.".to_string())?;
+    let project_id = -((created_at / 1000) as i64).max(1);
+    let root = resolved_production_root(app_data);
+    let render_directory = root
+        .join(project_id.to_string())
+        .join(format!("render-{created_at}-satu-lembar"));
+    fs::create_dir_all(&render_directory).map_err(|error| {
+        format!(
+            "Folder hasil produksi {} tidak bisa dibuat: {error}",
+            render_directory.display()
+        )
+    })?;
+
+    let work = (|| -> Result<AffiliateRenderResult, String> {
+        // 1) Voice over: WAV bersih/mastering dari cache signature.
+        let mut extras = request.extra_clips.clone();
+        if let Some(voice_over) = &request.voice_over {
+            emit_potong_progress(app, "audio", 5.0);
+            let wav = one_sheet_voice_over_wav(app, voice_over)?;
+            extras.push(one_sheet_voice_over_clip(voice_over, &wav));
+        }
+        // 2) ASS caption sementara (path relatif di folder kerjanya).
+        let caption_dir = if request.use_caption {
+            Some(captions::prepare_caption_ass_dir(
+                &request.words_json,
+                &request.preset_id,
+                video_editor::OUTPUT_WIDTH,
+                video_editor::OUTPUT_HEIGHT,
+                request.x_percent,
+                request.y_percent,
+                &request.align,
+                request.scale_percent,
+                request.use_model,
+                request.use_animation,
+                &request.animation_id,
+                &request.box_animation_id,
+            )?)
+        } else {
+            None
+        };
+        let timeline_seconds = extras
+            .iter()
+            .map(|c| c.end_at_seconds())
+            .fold(video_editor::timeline_duration(&request.segments), f64::max);
+        let file_name =
+            production_file_name(&title, "satu-lembar", timeline_seconds, created_at);
+        let output_path = render_directory.join(&file_name);
+        // 3) Satu FFmpeg: timeline + mix + caption, satu encode video.
+        let mut emit_render = |percent: f64| {
+            emit_potong_progress(app, "render", 10.0 + percent * 0.9);
+        };
+        let duration_seconds = video_editor::render_timeline_mp4_captioned(
+            &request.segments,
+            &extras,
+            &request.native_audio,
+            &output_path,
+            caption_dir.as_ref().map(|dir| dir.path()),
+            &mut emit_render,
+        )?;
+
+        let thumbnail_path =
+            extract_production_thumbnail(&output_path, &render_directory, None);
+        let description = request.description.trim().chars().take(2000).collect::<String>();
+        let mut hashtags: Vec<String> = Vec::new();
+        for word in title.split_whitespace() {
+            let slug = slugify_production_name(word).replace('-', "");
+            if slug.chars().count() >= 3 && hashtags.len() < 6 {
+                let tag = format!("#{slug}");
+                if !hashtags.contains(&tag) {
+                    hashtags.push(tag);
+                }
+            }
+        }
+        let result = AffiliateRenderResult {
+            profile_id: "satu-lembar".to_string(),
+            profile_label: if request.use_caption {
+                "Kerja Satu Lembar + Caption".to_string()
+            } else {
+                "Kerja Satu Lembar".to_string()
+            },
+            variants: Vec::new(),
+            output_path: output_path.to_string_lossy().into_owned(),
+            output_directory: render_directory.to_string_lossy().into_owned(),
+            width: video_editor::OUTPUT_WIDTH as u16,
+            height: video_editor::OUTPUT_HEIGHT as u16,
+            fps: video_editor::OUTPUT_FPS as u16,
+            duration_seconds,
+            has_audio: true,
+            created_at,
+            project_id,
+            product_name: title.clone(),
+            file_name,
+            description,
+            hashtags,
+            description_source: if request.use_caption {
+                "transkrip-satu-lembar".to_string()
+            } else {
+                "satu-lembar".to_string()
+            },
+            posted: false,
+            size_bytes: fs::metadata(&output_path).map(|meta| meta.len()).unwrap_or(0),
+            thumbnail_path,
+        };
+        write_render_manifest(&render_directory, &result)?;
+        emit_potong_progress(app, "selesai", 100.0);
+        Ok(result)
+    })();
+
+    if work.is_err() {
+        let _ = fs::remove_dir_all(&render_directory);
+    }
+    work
+}
+
 fn resolve_generation_reference_image(
     connection: &Connection,
     storage_root: &Path,
@@ -6020,6 +6422,8 @@ pub fn run() {
             potong_prepare_transcript_audio,
             potong_save_voice_recording,
             potong_render_video,
+            one_sheet_prepare_transcript_audio,
+            one_sheet_render,
             product_animation::render_product_animation,
             downloader::downloader_probe,
             downloader::download_file,

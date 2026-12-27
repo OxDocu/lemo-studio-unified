@@ -28,3 +28,33 @@ segmen video+transisi, tanpa kata, keamanan).
 
 Tahap berikutnya: state proyek satu lembar memakai pemetaan ini,
 transkrip mengikuti hasil edit, render final satu encode.
+
+## Tahap 2-4: satu lembar utuh (27 Desember 2026 malam)
+
+- `src/lib/oneSheetProject.ts`: state proyek gabungan (segmen video,
+  suara bawaan, voice over source/manualClips/committed/hening/bersih/
+  penempatan, musik, transkrip, gaya caption, playhead, seleksi,
+  zoom), signature + signature VO untuk cache WAV, durasi =
+  max(video, VO hasil edit, musik), muat VO/video urutan bebas tanpa
+  kehilangan state lain, transkrip dipetakan ulang lewat
+  captionTiming sesudah edit atau ditandai basi.
+- Halaman `Kerja Satu Lembar` (route `kerja-satu-lembar`, menu baru,
+  halaman lama tetap): muat video/VO/musik urutan bebas, preview,
+  satu playhead + transport simbol untuk preview/waveform/caption,
+  lanes Video/Suara bawaan/Voice Over/Musik/Caption, panel Audio +
+  Caption + Transkrip bisa dilipat tanpa menghilangkan state, edit
+  di memori tanpa render per operasi.
+- Transkrip dari garis waktu gabungan (`one_sheet_prepare_transcript_audio`):
+  VO hasil edit pada posisinya, atau suara bawaan hasil potongan.
+- Render final satu encode (`one_sheet_render`): WAV VO bersih/
+  mastering di-cache per signature, ASS sementara, satu FFmpeg
+  timeline + mix + bakar caption (`render_timeline_mp4_captioned`),
+  hasil masuk Hasil Produksi dengan manifest existing.
+- Tes: unit model 8 kasus, build + lint (0 error), video_editor.rs
+  compile + 10 tes standalone, mock screenshot
+  `124-satu-lembar-asli.png`, e2e Kemei proxy + kemei.aac:
+  VO 44,536 -> 38,92 dtk (hening terbuang 5,616 dtk), MP4
+  1080x1920 38,93 dtk, loudness terukur -15,19 LUFS (target
+  mastering -14), caption contoh terbakar terbukti di frame.
+  Transkrip e2e memakai baris contoh, bukan Whisper (tidak ada di
+  komputer Muse); compile Tauri penuh + bukti Windows belum ada.

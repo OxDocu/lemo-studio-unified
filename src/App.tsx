@@ -21,6 +21,7 @@ import { DownloaderPage } from './pages/DownloaderPage'
 import { ConverterPage } from './pages/ConverterPage'
 import { ProductionLibraryPage } from './pages/ProductionLibraryPage'
 import { VideoEditorPage } from './pages/VideoEditorPage'
+import { OneSheetPage } from './pages/OneSheetPage'
 import './App.css'
 
 function App() {
@@ -62,6 +63,7 @@ function App() {
             <Route path="konverter" element={<ConverterPage />} />
             <Route path="hasil-produksi" element={<ProductionLibraryPage />} />
             <Route path="potong-video" element={<VideoEditorPage />} />
+            <Route path="kerja-satu-lembar" element={<OneSheetPage />} />
             <Route path="styles" element={<LibraryPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<DashboardPage />} />

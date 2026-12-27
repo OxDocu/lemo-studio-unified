@@ -797,8 +797,24 @@ fn run_ffmpeg(
     total_seconds: f64,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<(), String> {
-    let mut child = Command::new(ffmpeg)
-        .args(args)
+    run_ffmpeg_in_dir(ffmpeg, args, None, total_seconds, on_progress)
+}
+
+/// Seperti run_ffmpeg, tetapi FFmpeg jalan di folder kerja tertentu
+/// (filter ass memakai path relatif sub.ass + fontsdir=fonts).
+fn run_ffmpeg_in_dir(
+    ffmpeg: &str,
+    args: &[String],
+    work_dir: Option<&Path>,
+    total_seconds: f64,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<(), String> {
+    let mut command = Command::new(ffmpeg);
+    command.args(args);
+    if let Some(dir) = work_dir {
+        command.current_dir(dir);
+    }
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -908,6 +924,33 @@ pub fn render_timeline_mp4_extras(
     output_path: &Path,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
+    render_timeline_mp4_captioned(segments, extras, native_audio, output_path, None, on_progress)
+}
+
+/// Tempel filter caption ASS sesudah keluaran video timeline:
+/// [vout] timeline menjadi [vpre], lalu ass membakar sub.ass
+/// (path relatif terhadap folder kerja) menjadi [vout] final.
+/// [vout] hanya muncul sekali sebagai label keluaran timeline.
+pub fn append_caption_filter(graph: &str) -> String {
+    format!(
+        "{};[vpre]ass=sub.ass:fontsdir=fonts[vout]",
+        graph.replace("[vout]", "[vpre]")
+    )
+}
+
+/// Render satu lembar: timeline + mix audio + caption terbakar dalam
+/// SATU proses FFmpeg (video di-encode sekali, tanpa MP4 sementara).
+/// `caption_dir` folder berisi sub.ass + fonts/ (lihat
+/// captions::prepare_caption_ass_dir); filter ass ditempel sesudah
+/// [vout] timeline. None = tanpa caption.
+pub fn render_timeline_mp4_captioned(
+    segments: &[EditorSegment],
+    extras: &[ExtraClip],
+    native_audio: &NativeAudioSettings,
+    output_path: &Path,
+    caption_dir: Option<&Path>,
+    on_progress: &mut dyn FnMut(f64),
+) -> Result<f64, String> {
     validate_segments(segments)?;
     validate_extra_clips(extras)?;
     native_audio.validate()?;
@@ -935,6 +978,11 @@ pub fn render_timeline_mp4_extras(
         build_filtergraph(segments, &sources)
     } else {
         build_multitrack_filtergraph(segments, &sources, extras, &extra_sources)
+    };
+    let graph = if caption_dir.is_some() {
+        append_caption_filter(&graph)
+    } else {
+        graph
     };
     let total = extras.iter().map(|c| c.end_at_seconds())
         .fold(timeline_duration(segments), f64::max);
@@ -972,7 +1020,9 @@ pub fn render_timeline_mp4_extras(
         "+faststart".into(),
         output_path.to_string_lossy().into_owned(),
     ]);
-    if let Err(error) = run_ffmpeg(&ffmpeg, &args, total, on_progress) {
+    if let Err(error) =
+        run_ffmpeg_in_dir(&ffmpeg, &args, caption_dir, total, on_progress)
+    {
         let _ = std::fs::remove_file(output_path);
         return Err(error);
     }
@@ -1223,6 +1273,16 @@ mod tests {
         assert!(graph.contains("[vo0]"), "{graph}");
         assert!(graph.contains("adelay=1000|1000"), "{graph}");
         assert!(graph.contains("amix=inputs=2"), "{graph}");
+    }
+
+    #[test]
+    fn caption_filter_appended_once_for_one_encode() {
+        let segments = [segment(0.0, 6.0, 1.0, "none", 0.5)];
+        let graph = build_filtergraph(&segments, &[source(true)]);
+        let captioned = append_caption_filter(&graph);
+        assert_eq!(captioned.matches("[vout]").count(), 1, "{captioned}");
+        assert!(captioned.contains("[vpre]ass=sub.ass:fontsdir=fonts[vout]"));
+        assert!(captioned.contains("[aout]"));
     }
 
     #[test]
