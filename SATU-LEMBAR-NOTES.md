@@ -79,3 +79,22 @@ transkrip mengikuti hasil edit, render final satu encode.
 - Penyesuaian per klip terpilih: skala seragam/bebas X-Y, posisi X/Y + rata, rotasi + 90°, cermin/balik, potong gambar kiri/kanan/atas/bawah, kecepatan 0,25–4×, kecerahan/kontras/saturasi/ketajaman, reset per bagian dan reset semua.
 - Preview langsung memakai transform/clip-path/filter CSS; render final FFmpeg memakai nilai yang sama (crop/hflip/vflip/rotate/eq/unsharp + skala/posisi canvas hitam 1080x1920) dalam satu encode existing.
 - Tes: unit signature/normalisasi, build hijau, lint 0 error (2 warning lama), screenshot mock Kemei `128-tab-video-capcut-asli.png`, render FFmpeg Kemei 1080x1920 30fps 4,0 dtk dengan crop/cermin/rotasi/warna/tajam/skala/posisi/kecepatan 1,5×. Cargo tidak ada di mesin Muse; compile Tauri + bukti Windows menunggu pengguna.
+
+## Semua suara di tab Audio (27 Des 2026 malam)
+- Permintaan pengguna: suara dimasukkan/diatur di tab Audio saja; tab Video
+  hanya gambar/transform/kecepatan/sesuaikan.
+- Tab Audio kanan kini satu-satunya tempat kontrol suara: Muat Voice Over,
+  Muat Musik, bisu + volume suara bawaan, mode Otomatis/Manual voice over,
+  waveform edit (blok merah hening di Otomatis; seret pilih bagian + Hapus
+  bagian terpilih di Manual), buang hening + kepekaan, preset bersih,
+  volume voice over, dan volume musik per klip.
+- Panel Bahan kiri tinggal Impor Video; kartu bahan audio hanya tampil di
+  tab bahan Audio dan kliknya membuka tab Audio kanan.
+- Lane timeline tetap tampil semua (Video, Suara bawaan, Voice Over,
+  Caption, Musik) sebagai tampilan; kontrol volume terpusat di tab Audio.
+- Tes: build hijau, oxlint 0 error (2 warning lama), unit oneSheet+audioEdit
+  30/30, screenshot mock metadata Kemei asli + musik contoh
+  `129-satu-lembar-tab-audio.png`, `130-satu-lembar-waveform-manual.png`
+  (seret 20–45% waveform -> pilihan tampil, Hapus -> hasil 00:45 jadi 00:33),
+  `131-satu-lembar-tab-video-tanpa-audio.png` (tab Video tanpa kontrol
+  suara). Nol page error. Compile Tauri + bukti Windows menunggu pengguna.

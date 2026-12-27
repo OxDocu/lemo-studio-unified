@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import { analyzeAudio } from '../lib/audio'
 import {
+  clipsDuration,
   compactLevels,
   deleteClipsRange,
   detectSilences,
@@ -95,6 +96,7 @@ interface OneSheetMock {
     frameSeconds: number
   }
   transcript: { id: string; start: number; end: number; text: string }[]
+  music?: { path: string; name: string; duration: number; volume?: number }
 }
 
 declare global {
@@ -203,6 +205,7 @@ export function OneSheetPage() {
   const [future, setFuture] = useState<OneSheetProject[]>([])
   const [viewportWidth, setViewportWidth] = useState(900)
   const timelineRef = useRef<HTMLDivElement | null>(null)
+  const waveAnchorRef = useRef<number | null>(null)
   const [mockUrls, setMockUrls] = useState<{ video: string; voiceOver: string } | null>(null)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const voiceRef = useRef<HTMLAudioElement | null>(null)
@@ -232,6 +235,15 @@ export function OneSheetPage() {
       frameSeconds: mock.voiceOver.frameSeconds,
     })
     next = loadVideo(next, mock.video.path, mock.video.name, mock.video.duration)
+    if (mock.music) {
+      next = loadMusic(next, clampExtraClip({
+        id: 'musik-mock', trackId: 'jalur-musik', kind: 'musik',
+        sourcePath: mock.music.path, sourceName: mock.music.name,
+        sourceDuration: mock.music.duration, startAtSeconds: 0,
+        startSeconds: 0, endSeconds: mock.music.duration, speed: 1,
+        volume: mock.music.volume ?? 0.18, text: '',
+      }))
+    }
     next = setTranscript(
       next,
       mock.transcript.map((line) => ({
@@ -829,13 +841,7 @@ export function OneSheetPage() {
           </div>
           <div className="one-sheet-material-actions">
             <button type="button" className="button" onClick={() => void pickVideo()} disabled={busy !== ''}>
-              <Plus size={15} /> Impor
-            </button>
-            <button type="button" className="button" onClick={() => void pickVoiceOver()} disabled={busy !== ''}>
-              <FileAudio size={15} /> Voice Over
-            </button>
-            <button type="button" className="button" onClick={() => void pickMusic()} disabled={busy !== ''}>
-              <Music size={15} /> Musik
+              <Plus size={15} /> Impor Video
             </button>
           </div>
           <div className="one-sheet-material-list">
@@ -861,7 +867,7 @@ export function OneSheetPage() {
                 </button>
               )
             })}
-            {vo && (
+            {materialTab === 'audio' && vo && (
               <button
                 type="button" className="one-sheet-material-card"
                 onClick={() => { setSettingsTab('audio'); seek(vo.placement.startAtSeconds) }}
@@ -880,10 +886,10 @@ export function OneSheetPage() {
                 </span>
               </button>
             )}
-            {project.musicClips.map((clip) => (
+            {materialTab === 'audio' && project.musicClips.map((clip) => (
               <button
                 key={clip.id} type="button" className="one-sheet-material-card"
-                onClick={() => seek(clip.startAtSeconds)}
+                onClick={() => { setSettingsTab('audio'); seek(clip.startAtSeconds) }}
               >
                 <span className="one-sheet-material-thumb music"><Music size={22} /></span>
                 <span className="one-sheet-material-meta">
@@ -895,12 +901,12 @@ export function OneSheetPage() {
             ))}
             {project.videoSegments.length === 0 && !vo && project.musicClips.length === 0 && (
               <p className="one-sheet-hint">
-                Belum ada bahan. Impor video atau voice over dulu, urutan bebas.
+                Belum ada bahan. Impor video di sini; suara dimuat dari tab Audio di kanan.
               </p>
             )}
           </div>
           <p className="one-sheet-hint">
-            Bahan terpasang di timeline, urutan bebas: voice over atau video dulu sama bisa.
+            Video terpasang di timeline. Semua suara (voice over, suara bawaan, musik) diatur di tab Audio.
           </p>
         </aside>
 
@@ -1083,59 +1089,225 @@ export function OneSheetPage() {
               ) : (
                 <p className="one-sheet-hint">Belum ada video. Impor dari panel Bahan di kiri.</p>
               )}
-              <label className="one-sheet-check">
-                <input
-                  type="checkbox" checked={project.nativeAudio.muted}
-                  onChange={(e) => edit({
-                    nativeAudio: { ...project.nativeAudio, muted: e.target.checked },
-                  })}
-                />
-                Bisukan suara bawaan video
-              </label>
-              <label className="one-sheet-field">
-                Volume suara bawaan {Math.round(project.nativeAudio.volume * 100)}%
-                <input
-                  type="range" min={0} max={1} step={0.05} value={project.nativeAudio.volume}
-                  onChange={(e) => edit({
-                    nativeAudio: { ...project.nativeAudio, volume: Number(e.target.value) },
-                  })}
-                />
-              </label>
             </div>
           </section>
           )}
 
           {settingsTab === 'audio' && (
-          <section className="one-sheet-panel">
+          <section className="one-sheet-panel" data-testid="audio-settings">
               <div className="one-sheet-panel-body">
+                <div className="one-sheet-adjust-section">
+                  <div className="one-sheet-adjust-title"><span>Muat suara</span></div>
+                  <div className="one-sheet-row">
+                    <button
+                      type="button" className="button" data-testid="load-voiceover"
+                      onClick={() => void pickVoiceOver()} disabled={busy !== ''}
+                    >
+                      <FileAudio size={15} /> {busy === 'voiceover' ? 'Memuat…' : 'Muat Voice Over'}
+                    </button>
+                    <button
+                      type="button" className="button" data-testid="load-music"
+                      onClick={() => void pickMusic()} disabled={busy !== ''}
+                    >
+                      <Music size={15} /> {busy === 'musik' ? 'Memuat…' : 'Muat Musik'}
+                    </button>
+                  </div>
+                  <p className="one-sheet-hint">
+                    Semua yang berhubungan sama suara ada di tab ini: voice over,
+                    suara bawaan video, musik, buang hening, preset, dan edit waveform.
+                  </p>
+                </div>
+
+                <div className="one-sheet-adjust-section" data-testid="native-audio-settings">
+                  <div className="one-sheet-adjust-title"><span>Suara bawaan video</span></div>
+                  <label className="one-sheet-check">
+                    <input
+                      type="checkbox" data-testid="native-muted"
+                      checked={project.nativeAudio.muted}
+                      onChange={(e) => edit({
+                        nativeAudio: { ...project.nativeAudio, muted: e.target.checked },
+                      })}
+                    />
+                    Bisukan suara bawaan video
+                  </label>
+                  <label className="one-sheet-field">
+                    Volume suara bawaan {Math.round(project.nativeAudio.volume * 100)}%
+                    <input
+                      type="range" min={0} max={1} step={0.05}
+                      data-testid="native-volume"
+                      value={project.nativeAudio.volume}
+                      disabled={project.nativeAudio.muted}
+                      onChange={(e) => edit({
+                        nativeAudio: { ...project.nativeAudio, volume: Number(e.target.value) },
+                      })}
+                    />
+                  </label>
+                  <p className="one-sheet-hint">
+                    Lane-nya tetap tampil di timeline; bisu dan volumenya diatur dari tab Audio ini.
+                  </p>
+                </div>
+
+                <div className="one-sheet-adjust-section" data-testid="voiceover-settings">
+                  <div className="one-sheet-adjust-title"><span>Voice Over</span></div>
                 {vo && voPlan ? (
                   <>
-                    <label className="one-sheet-check">
-                      <input
-                        type="checkbox"
-                        data-testid="remove-silence"
-                        checked={vo.silence.removeSilence}
-                        onChange={(e) => editVoiceOver({
-                          silence: { ...vo.silence, removeSilence: e.target.checked },
-                        })}
-                      />
-                      Buang hening otomatis
-                    </label>
-                    <label className="one-sheet-field">
-                      Kepekaan hening {vo.silence.sensitivity}
-                      <input
-                        type="range" min={0} max={100} step={1}
-                        data-testid="silence-sensitivity"
-                        value={vo.silence.sensitivity}
-                        onChange={(e) => editVoiceOver({
-                          silence: { ...vo.silence, sensitivity: Number(e.target.value) },
-                        })}
-                      />
-                    </label>
+                    <p className="one-sheet-hint" title={vo.sourceName}>
+                      {vo.sourceName} · {formatClock(vo.sourceDuration)}
+                    </p>
+                    <div className="one-sheet-row" role="tablist" aria-label="Mode edit voice over">
+                      {(['otomatis', 'manual'] as const).map((mode) => (
+                        <button
+                          key={mode} type="button" role="tab"
+                          aria-selected={vo.mode === mode}
+                          data-testid={`vo-mode-${mode}`}
+                          className={vo.mode === mode ? 'one-sheet-chip active' : 'one-sheet-chip'}
+                          onClick={() => editVoiceOver({ mode })}
+                        >
+                          {mode === 'otomatis' ? 'Otomatis' : 'Manual'}
+                        </button>
+                      ))}
+                    </div>
+
+                    {(() => {
+                      const waveDuration = vo.mode === 'manual'
+                        ? Math.max(0.01, clipsDuration(vo.manualClips))
+                        : Math.max(0.01, voiceOverWorkingSeconds(vo))
+                      const bars = 160
+                      const peakAt = (sourceSeconds: number) => {
+                        if (vo.peaks.length === 0 || vo.sourceDuration <= 0) return 0
+                        const index = Math.min(
+                          vo.peaks.length - 1,
+                          Math.max(0, Math.floor((sourceSeconds / vo.sourceDuration) * vo.peaks.length)),
+                        )
+                        return vo.peaks[index] ?? 0
+                      }
+                      const waveBars = Array.from({ length: bars }, (_, i) => {
+                        const at = ((i + 0.5) / bars) * waveDuration
+                        if (vo.mode !== 'manual') return peakAt(at)
+                        let cursor = 0
+                        for (const clip of vo.manualClips) {
+                          const length = Math.max(0, clip.sourceEnd - clip.sourceStart)
+                          if (at >= cursor && at < cursor + length) {
+                            return clip.silence ? 0 : peakAt(clip.sourceStart + (at - cursor))
+                          }
+                          cursor += length
+                        }
+                        return 0
+                      })
+                      const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
+                      const range = project.selection.kind === 'voiceover'
+                        ? project.selection.range : null
+                      const selStart = range
+                        ? (range.start - vo.placement.startAtSeconds) * speed : null
+                      const selEnd = range
+                        ? (range.end - vo.placement.startAtSeconds) * speed : null
+                      const secondsAt = (event: React.PointerEvent<HTMLDivElement>) => {
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        const ratio = rect.width > 0
+                          ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+                          : 0
+                        return ratio * waveDuration
+                      }
+                      const setRange = (a: number, b: number) => {
+                        const start = Math.min(a, b)
+                        const end = Math.max(a, b)
+                        edit({
+                          selection: {
+                            kind: 'voiceover', id: null,
+                            range: end - start > 0.03
+                              ? {
+                                  start: vo.placement.startAtSeconds + start / speed,
+                                  end: vo.placement.startAtSeconds + end / speed,
+                                }
+                              : null,
+                          },
+                        })
+                      }
+                      return (
+                        <>
+                          <div
+                            className="one-sheet-audio-wave"
+                            data-testid="vo-waveform"
+                            role="slider"
+                            aria-label="Waveform voice over, seret untuk memilih bagian"
+                            onPointerDown={(event) => {
+                              const at = secondsAt(event)
+                              waveAnchorRef.current = at
+                              event.currentTarget.setPointerCapture(event.pointerId)
+                              if (vo.mode === 'manual') setRange(at, at)
+                              else seek(vo.placement.startAtSeconds + at / speed)
+                            }}
+                            onPointerMove={(event) => {
+                              if (vo.mode !== 'manual' || waveAnchorRef.current === null) return
+                              if (event.buttons === 0) return
+                              setRange(waveAnchorRef.current, secondsAt(event))
+                            }}
+                            onPointerUp={() => { waveAnchorRef.current = null }}
+                          >
+                            {waveBars.map((peak, i) => (
+                              <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
+                            ))}
+                            {vo.mode === 'otomatis' && vo.silence.removeSilence
+                              && silences.map((silence, i) => (
+                                <span
+                                  key={i} className="one-sheet-silence"
+                                  style={{
+                                    left: `${(silence.start / waveDuration) * 100}%`,
+                                    width: `${((silence.end - silence.start) / waveDuration) * 100}%`,
+                                  }}
+                                />
+                              ))}
+                            {selStart !== null && selEnd !== null && selEnd > selStart && (
+                              <span
+                                className="one-sheet-wave-selection"
+                                data-testid="vo-wave-selection"
+                                style={{
+                                  left: `${(selStart / waveDuration) * 100}%`,
+                                  width: `${((selEnd - selStart) / waveDuration) * 100}%`,
+                                }}
+                              />
+                            )}
+                          </div>
+                          <p className="one-sheet-hint">
+                            {vo.mode === 'manual'
+                              ? 'Seret di waveform untuk memilih bagian, lalu hapus bagian terpilih.'
+                              : 'Blok merah = hening yang akan dibuang. Klik waveform untuk lompat.'}
+                          </p>
+                        </>
+                      )
+                    })()}
+
+                    {vo.mode === 'otomatis' && (
+                      <>
+                        <label className="one-sheet-check">
+                          <input
+                            type="checkbox"
+                            data-testid="remove-silence"
+                            checked={vo.silence.removeSilence}
+                            onChange={(e) => editVoiceOver({
+                              silence: { ...vo.silence, removeSilence: e.target.checked },
+                            })}
+                          />
+                          Buang hening otomatis
+                        </label>
+                        <label className="one-sheet-field">
+                          Kepekaan hening {vo.silence.sensitivity}
+                          <input
+                            type="range" min={0} max={100} step={1}
+                            data-testid="silence-sensitivity"
+                            value={vo.silence.sensitivity}
+                            onChange={(e) => editVoiceOver({
+                              silence: { ...vo.silence, sensitivity: Number(e.target.value) },
+                            })}
+                          />
+                        </label>
+                      </>
+                    )}
                     <div className="one-sheet-row">
                       {CLEAN_PRESETS.map((preset) => (
                         <button
                           key={preset.id} type="button"
+                          data-testid={`clean-preset-${preset.id}`}
                           className={vo.clean.presetId === preset.id ? 'one-sheet-chip active' : 'one-sheet-chip'}
                           onClick={() => editVoiceOver({
                             clean: { ...vo.clean, ...preset.apply, presetId: preset.id },
@@ -1156,22 +1328,30 @@ export function OneSheetPage() {
                     <label className="one-sheet-field">
                       Volume voice over {Math.round(vo.placement.volume * 100)}%
                       <input
-                        type="range" min={0} max={1.5} step={0.05} value={vo.placement.volume}
+                        type="range" min={0} max={1.5} step={0.05}
+                        data-testid="vo-volume"
+                        value={vo.placement.volume}
                         onChange={(e) => editVoiceOver({
                           placement: { ...vo.placement, volume: Number(e.target.value) },
                         })}
                       />
                     </label>
-                    {vo.mode === 'manual' && project.selection.range && (
+                    {vo.mode === 'manual' && (
                       <button
-                        type="button" className="button"
+                        type="button" className="button" data-testid="vo-delete-selection"
+                        disabled={!project.selection.range}
                         onClick={() => {
                           const range = project.selection.range
                           if (!range) return
+                          pushHistory()
                           const start = (range.start - vo.placement.startAtSeconds) * vo.placement.speed
                           const end = (range.end - vo.placement.startAtSeconds) * vo.placement.speed
-                          editVoiceOver({
-                            manualClips: deleteClipsRange(vo.manualClips, start, end),
+                          edit({
+                            voiceOver: {
+                              ...vo,
+                              manualClips: deleteClipsRange(vo.manualClips, start, end),
+                            },
+                            selection: { kind: 'voiceover', id: null, range: null },
                           })
                         }}
                       >
@@ -1181,14 +1361,41 @@ export function OneSheetPage() {
                   </>
                 ) : (
                   <p className="one-sheet-hint">
-                    Belum ada voice over. Muat file audio, buang hening dan
-                    preset bersih dikerjakan di sini tanpa pindah halaman.
+                    Belum ada voice over. Muat dari tombol Muat Voice Over di atas;
+                    buang hening, preset bersih, dan edit waveform dikerjakan di sini.
                   </p>
                 )}
+                </div>
+
+                <div className="one-sheet-adjust-section" data-testid="music-settings">
+                  <div className="one-sheet-adjust-title"><span>Musik</span></div>
+                  {project.musicClips.length > 0 ? (
+                    project.musicClips.map((clip) => (
+                      <label key={clip.id} className="one-sheet-field">
+                        {clip.sourceName} · volume {Math.round(clip.volume * 100)}%
+                        <input
+                          type="range" min={0} max={1} step={0.01}
+                          data-testid={`music-volume-${clip.id}`}
+                          value={clip.volume}
+                          onChange={(e) => edit({
+                            musicClips: project.musicClips.map((item) =>
+                              item.id === clip.id
+                                ? { ...item, volume: Number(e.target.value) }
+                                : item),
+                          })}
+                        />
+                      </label>
+                    ))
+                  ) : (
+                    <p className="one-sheet-hint">
+                      Belum ada musik. Muat dari tombol Muat Musik di atas,
+                      volumenya diatur di sini.
+                    </p>
+                  )}
+                </div>
               </div>
           </section>
           )}
-
           {settingsTab === 'caption' && (
           <section className="one-sheet-panel">
               <div className="one-sheet-panel-body">
@@ -1508,7 +1715,7 @@ export function OneSheetPage() {
               </div>
 
               <div className="one-sheet-track music" data-testid="lane-music" onPointerDown={laneSeek}>
-                {project.musicClips.map((clip) => (
+                {materialTab === 'audio' && project.musicClips.map((clip) => (
                   <span
                     key={clip.id} className="one-sheet-block music"
                     style={{
