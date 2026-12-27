@@ -1,7 +1,16 @@
 /* Kerja Satu Lembar — rapat, ukuran normal terbaca, satu playhead. */
 
+/* Halaman editor memakai seluruh lebar area kerja, bukan lebar baca 1120px. */
+.page-content:has(> .one-sheet) {
+  width: 100%;
+  max-width: none;
+  padding: 20px clamp(16px, 2vw, 36px) 36px;
+}
+
 .one-sheet {
   display: grid;
+  width: 100%;
+  min-width: 0;
   gap: 12px;
   font-size: 14px;
 }
@@ -44,21 +53,34 @@
 
 .one-sheet-main {
   display: grid;
-  grid-template-columns: minmax(280px, 420px) 1fr;
-  gap: 14px;
+  grid-template-columns: minmax(300px, calc(72vh * 9 / 16)) minmax(0, 1fr);
+  gap: clamp(14px, 1.6vw, 28px);
   align-items: start;
+  width: 100%;
+  min-width: 0;
+}
+
+.one-sheet-preview,
+.one-sheet-panels,
+.one-sheet-lanes {
+  min-width: 0;
 }
 
 @media (max-width: 900px) {
+  .page-content:has(> .one-sheet) {
+    padding-inline: 14px;
+  }
+
   .one-sheet-main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 .one-sheet-frame {
   position: relative;
+  width: min(100%, calc(72vh * 9 / 16));
   aspect-ratio: 9 / 16;
-  max-height: 62vh;
+  max-height: 72vh;
   margin: 0 auto;
   border-radius: 12px;
   overflow: hidden;
@@ -132,6 +154,17 @@
 .one-sheet-panels {
   display: grid;
   gap: 10px;
+  align-content: start;
+}
+
+@media (min-width: 1500px) {
+  .one-sheet-panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .one-sheet-panels > .one-sheet-panel:last-child {
+    grid-column: 1 / -1;
+  }
 }
 
 .one-sheet-panel {
