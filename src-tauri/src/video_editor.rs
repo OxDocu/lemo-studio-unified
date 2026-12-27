@@ -219,7 +219,7 @@ impl VideoAdjust {
         // Pad cukup besar untuk offset positif/negatif, lalu crop
         // jendela keluaran dari tengah pad yang digeser berlawanan.
         format!(
-            "scale={}:{},pad=w=max(iw\,{})+{}:h=max(ih\,{})+{}:x=(ow-iw)/2:y=(oh-ih)/2:color=black,crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:x=(iw-{OUTPUT_WIDTH})/2-{}:y=(ih-{OUTPUT_HEIGHT})/2-{},",
+            "scale={}:{},pad=w=max(iw\\,{})+{}:h=max(ih\\,{})+{}:x=(ow-iw)/2:y=(oh-ih)/2:color=black,crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:x=(iw-{OUTPUT_WIDTH})/2-{}:y=(ih-{OUTPUT_HEIGHT})/2-{},",
             width as u32,
             height as u32,
             OUTPUT_WIDTH,
