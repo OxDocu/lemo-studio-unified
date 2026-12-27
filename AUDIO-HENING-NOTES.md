@@ -339,3 +339,10 @@ page error). Sidecar nyata: semua preset x kemei/triliun jalan,
 edit manual hapus 2 dtk kemei 44,536 -> 36,920 dtk -15,20 LUFS.
 Unit frontend 82/82, build hijau, oxlint 0 error. Tidak ada
 perubahan Rust; compile Tauri + rasa di Windows menunggu git pull.
+
+## Pratinjau tanpa proses per operasi
+- Penyebab lama: Play hasil/bagian memanggil sidecar setiap signature edit berubah, jadi banner memproses muncul berulang.
+- File sumber kini di-decode sekali ke AudioBuffer dan di-cache; hapus/potong/tempel/duplikat/volume/fade hanya mengubah segmen di memori.
+- Transport Play, Dengar hasil edit, dan Dengar bagian menjadwalkan potongan buffer lewat WebAudio (gain/fade ikut), tanpa render file.
+- Sidecar hanya untuk Dengar hasil final, Proses audio, Kirim ke Edit Video, dan ekspor; signature final sama memakai cache hasil.
+- Tes UI kemei.aac: hapus -> Play, potong -> Play, tempel -> Play; process_audio 0 kali, teks Memproses 0, playhead bergerak.

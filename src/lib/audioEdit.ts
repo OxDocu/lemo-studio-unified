@@ -471,6 +471,54 @@ export function workingTimeToResult(
   return cursor
 }
 
+export interface PreviewPiece {
+  /** Posisi mulai di file sumber yang sudah ter-decode di memori. */
+  sourceStart: number
+  /** Jeda dari titik Play, di garis waktu hasil edit. */
+  delay: number
+  duration: number
+  gain: number
+  /** Offset di dalam segmen asalnya, untuk envelope fade yang benar. */
+  segmentOffset: number
+  segmentDuration: number
+  fadeInSeconds: number
+  fadeOutSeconds: number
+}
+
+/**
+ * Jadwal putar pratinjau dari segmen sumber, tanpa render/proses file.
+ * Edit hanya mengubah daftar segmen di memori; WebAudio menjadwalkan
+ * potongan buffer sumber yang sama berurutan (termasuk duplikat/tempel).
+ */
+export function previewSchedule(
+  segments: ManualSegment[],
+  startResultSeconds: number,
+  stopResultSeconds?: number | null,
+): PreviewPiece[] {
+  const pieces: PreviewPiece[] = []
+  let cursor = 0
+  for (const segment of segments) {
+    const length = Math.max(0, segment.end - segment.start)
+    const overlapStart = Math.max(startResultSeconds, cursor)
+    const overlapEnd = Math.min(stopResultSeconds ?? cursor + length, cursor + length)
+    if (overlapEnd > overlapStart + EPS) {
+      const segmentOffset = overlapStart - cursor
+      pieces.push({
+        sourceStart: segment.start + segmentOffset,
+        delay: overlapStart - startResultSeconds,
+        duration: overlapEnd - overlapStart,
+        gain: segment.gain ?? 1,
+        segmentOffset,
+        segmentDuration: length,
+        fadeInSeconds: segment.fadeInSeconds ?? 0,
+        fadeOutSeconds: segment.fadeOutSeconds ?? 0,
+      })
+    }
+    cursor += length
+  }
+  return pieces
+}
+
 /** Waktu file hasil proses -> waktu garis waktu kerja (playhead). */
 export function resultTimeToWorking(
   time: number,

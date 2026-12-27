@@ -20,6 +20,7 @@ import {
   mapSegmentsThrough,
   normalizeGainForRange,
   planKeepSegments,
+  previewSchedule,
   remapClipsThroughKeep,
   resultTimeToWorking,
   sourceTimeToWorking,
@@ -436,4 +437,18 @@ test('klip: remap sesudah blok merah, peak hasil, normalkan, penanda', () => {
   )
   assert.deepEqual(shiftMarkersForDelete([2, 9, 15], 8, 11), [2, 12])
   assert.deepEqual(shiftMarkersForInsert([2, 15], 11, 3), [2, 18])
+})
+
+
+test('pratinjau buffer: hapus/potong/tempel berurutan tanpa render', () => {
+  let clips = [{ sourceStart: 0, sourceEnd: 10 }]
+  clips = deleteClipsRange(clips, 2, 4) // hapus -> 8 dtk
+  const salinan = extractClips(clips, 1, 3)
+  clips = deleteClipsRange(clips, 1, 3) // potong -> 6 dtk
+  clips = insertClipsAt(clips, 3, salinan) // tempel -> 8 dtk
+  const pieces = previewSchedule(clipsToProcessSegments(clips, [{start:0,end:10}], 10), 0)
+  assert.equal(pieces.reduce((sum,p)=>sum+p.duration,0), 8)
+  assert.deepEqual(pieces.map(p=>[p.sourceStart,p.delay,p.duration]), [[0,0,1],[5,1,2],[1,3,1],[4,4,1],[7,5,3]])
+  // Play dari tengah hanya menjadwalkan sisa buffer yang sama.
+  assert.deepEqual(previewSchedule(clipsToProcessSegments(clips,[{start:0,end:10}],10),4,6).map(p=>[p.sourceStart,p.delay,p.duration]), [[4,0,1],[7,1,1]])
 })

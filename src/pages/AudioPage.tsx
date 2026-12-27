@@ -63,16 +63,15 @@ import {
   mapSegmentsThrough,
   normalizeGainForRange,
   planKeepSegments,
+  previewSchedule,
   remapClipsThroughKeep,
   resultTimeToWorking,
   shiftMarkersForDelete,
   shiftMarkersForInsert,
   silenceClipsRange,
-  sourceTimeToWorking,
   splitClipsAt,
   touchClipsRange,
   workingTimeToResult,
-  workingTimeToSource,
   type ManualClip,
   type ManualSegment,
   type SplitKeep,
@@ -99,6 +98,18 @@ function fileName(path: string): string {
 
 type PresetId = 'bersih' | 'keras' | 'lembut'
 type PlaybackSource = 'asli' | 'hasil' | 'bagian'
+
+interface PlaybackState {
+  which: PlaybackSource
+  buffer: AudioBuffer
+  segments: ManualSegment[]
+  mapping: ManualSegment[] | null
+  startResult: number
+  stopResult: number | null
+  startedAt: number
+  final: boolean
+  signature: string
+}
 
 /** Keadaan edit sebelum satu perubahan, untuk Urungkan. */
 interface EditSnapshot {
@@ -174,15 +185,14 @@ export function AudioPage() {
   const [zoom, setZoom] = useState(1)
   const [viewStart, setViewStart] = useState(0)
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null)
-  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const audioContextRef = useRef<AudioContext | null>(null)
+  const bufferCacheRef = useRef(new Map<string, Promise<AudioBuffer>>())
+  const playbackSourcesRef = useRef<AudioBufferSourceNode[]>([])
+  const playbackRef = useRef<PlaybackState | null>(null)
   const waveRef = useRef<HTMLDivElement | null>(null)
   const dragRef = useRef<'awal' | 'akhir' | 'seek' | 'pilih' | 'pilih-awal' | 'pilih-akhir' | null>(null)
   const selectAnchorRef = useRef(0)
   const selectMovedRef = useRef(false)
-  const stopAtRef = useRef<number | null>(null)
-  const loadedPlaybackKeyRef = useRef('')
-  const loadedPlaybackPathRef = useRef('')
-  const loadedSignatureRef = useRef('')
   const playbackStartRef = useRef(0)
   const analyzedPathRef = useRef('')
 
@@ -382,23 +392,41 @@ export function AudioPage() {
     }
   }
 
+  function audioContext(): AudioContext {
+    if (!audioContextRef.current) audioContextRef.current = new AudioContext()
+    return audioContextRef.current
+  }
+
   /**
-   * Lepas file hasil dari elemen audio sebelum ditimpa proses.
-   * Di Windows file yang masih dimuat WebView terkunci, jadi sesudah
-   * edit (mis. hapus bagian) klik Play gagal memproses ulang hasil
-   * dan suara tidak jalan. Unload dulu, baru sidecar menulis ulang.
+   * Decode file sumber sekali lalu cache di memori. Operasi edit
+   * sesudahnya hanya mengubah daftar segmen; Play menjadwalkan
+   * potongan buffer ini, jadi tidak ada render/sidecar per operasi
+   * seperti Audacity. Sidecar hanya untuk hasil final/kirim/ekspor.
    */
-  function unloadPlayback() {
-    const audio = audioRef.current
-    if (audio) {
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
+  function loadBuffer(path: string, cacheKey: string): Promise<AudioBuffer> {
+    const cached = bufferCacheRef.current.get(cacheKey)
+    if (cached) return cached
+    const loading = (async () => {
+      const response = await fetch(convertFileSrc(path))
+      if (!response.ok) throw new Error('File suara gagal dibaca untuk diputar.')
+      return audioContext().decodeAudioData(await response.arrayBuffer())
+    })()
+    bufferCacheRef.current.set(cacheKey, loading)
+    loading.catch(() => bufferCacheRef.current.delete(cacheKey))
+    return loading
+  }
+
+  function stopSources() {
+    for (const source of playbackSourcesRef.current) {
+      try { source.stop() } catch { /* sudah berhenti */ }
+      source.disconnect()
     }
-    loadedPlaybackKeyRef.current = ''
-    loadedPlaybackPathRef.current = ''
-    loadedSignatureRef.current = ''
-    stopAtRef.current = null
+    playbackSourcesRef.current = []
+  }
+
+  function stopAudio() {
+    stopSources()
+    playbackRef.current = null
     setPlaying(null)
     setPaused(false)
   }
@@ -408,14 +436,16 @@ export function AudioPage() {
       setError('Tidak ada bagian suara yang disimpan. Periksa trim dan buang hening.')
       return null
     }
-    setBusy(true)
-    setError('')
     const output = outputPath.trim() || suggestedOutputPath(inputPath)
     if (output.toLowerCase() === inputPath.trim().toLowerCase()) {
       setError('File hasil tidak boleh sama dengan file asli. Pilih nama hasil lain.')
       return null
     }
-    if (loadedPlaybackPathRef.current === output) unloadPlayback()
+    // Putaran final lama berhenti sebelum file hasil ditimpa; buffer
+    // pratinjau sumber di memori tidak terkunci file dan tetap aman.
+    if (playbackRef.current?.final) stopAudio()
+    setBusy(true)
+    setError('')
     try {
       const processed = await processAudio({
         inputPath: inputPath.trim(),
@@ -441,205 +471,200 @@ export function AudioPage() {
     }
   }
 
-  function stopAudio() {
-    audioRef.current?.pause()
-    setPlaying(null)
+  async function startPlayback(state: Omit<PlaybackState, 'startedAt'>, startResult: number) {
+    const ctx = audioContext()
+    stopSources()
+    const startedAt = ctx.currentTime + 0.03
+    const pieces = previewSchedule(state.segments, startResult, state.stopResult)
+    if (pieces.length === 0) return false
+    for (const piece of pieces) {
+      const source = ctx.createBufferSource()
+      source.buffer = state.buffer
+      const gain = ctx.createGain()
+      const at = startedAt + piece.delay
+      const end = at + piece.duration
+      let level = piece.gain
+      if (piece.fadeInSeconds > 0 && piece.segmentOffset < piece.fadeInSeconds) {
+        level *= piece.segmentOffset / piece.fadeInSeconds
+        gain.gain.setValueAtTime(level, at)
+        gain.gain.linearRampToValueAtTime(
+          piece.gain,
+          Math.min(end, at + piece.fadeInSeconds - piece.segmentOffset),
+        )
+      } else {
+        gain.gain.setValueAtTime(level, at)
+      }
+      const fadeOutStart = piece.segmentDuration - piece.fadeOutSeconds
+      const pieceEndOffset = piece.segmentOffset + piece.duration
+      if (piece.fadeOutSeconds > 0 && pieceEndOffset > fadeOutStart) {
+        const rampAt = at + Math.max(0, fadeOutStart - piece.segmentOffset)
+        const startLevel = piece.gain * Math.min(1, Math.max(0,
+          (piece.segmentDuration - Math.max(fadeOutStart, piece.segmentOffset)) / piece.fadeOutSeconds))
+        gain.gain.setValueAtTime(startLevel, rampAt)
+        gain.gain.linearRampToValueAtTime(
+          piece.gain * Math.max(0, (piece.segmentDuration - pieceEndOffset) / piece.fadeOutSeconds),
+          end,
+        )
+      }
+      source.connect(gain).connect(ctx.destination)
+      source.start(at, Math.min(piece.sourceStart, Math.max(0, state.buffer.duration - 0.01)), piece.duration)
+      playbackSourcesRef.current.push(source)
+    }
+    playbackRef.current = { ...state, startResult, startedAt }
+    playbackStartRef.current = state.mapping
+      ? resultTimeToWorking(startResult, state.mapping)
+      : startResult
+    setPlayhead(playbackStartRef.current)
+    setPlaying(state.which)
     setPaused(false)
-    stopAtRef.current = null
+    await ctx.resume()
+    return true
   }
 
   function pauseAudio() {
     if (!playing || paused) return
-    audioRef.current?.pause()
+    void audioContext().suspend()
     setPaused(true)
   }
 
   async function resumeAudio() {
-    const audio = audioRef.current
-    if (!audio || !playing || !paused) return
-    await audio.play().catch(() => setError('Suara gagal diputar di aplikasi ini.'))
+    if (!playing || !paused) return
+    await audioContext().resume()
     setPaused(false)
-  }
-
-  /** Posisikan elemen audio mengikuti playhead garis waktu kerja. */
-  function seekAudioToWorking(time: number) {
-    const audio = audioRef.current
-    if (!audio || !playing) return
-    audio.currentTime =
-      playing === 'asli'
-        ? workingTimeToSource(time, baseSegments)
-        : workingTimeToResult(time, plan?.segments ?? [])
   }
 
   function seekTo(time: number) {
     const clamped = Math.min(activeDuration, Math.max(0, time))
     setPlayhead(clamped)
-    seekAudioToWorking(clamped)
-    // Lompat keluar pilihan mengakhiri Dengar bagian; transport
-    // sesudahnya memutar garis waktu kerja biasa.
-    if (playing === 'bagian' && selection && clamped >= selection.end) {
+    const state = playbackRef.current
+    if (!state) return
+    if (state.which === 'bagian' && selection && clamped >= selection.end) {
       stopAudio()
+      return
     }
+    const resultTime = state.mapping
+      ? workingTimeToResult(clamped, state.mapping)
+      : clamped
+    const wasPaused = paused
+    void startPlayback(state, resultTime).then(async () => {
+      if (wasPaused) {
+        await audioContext().suspend()
+        setPaused(true)
+      }
+    })
   }
 
   function stopTransport() {
     if (!playing) return
+    const start = playbackStartRef.current
     stopAudio()
-    // Seperti Audacity: Berhenti mengembalikan garis ke titik mulai
-    // putar, Ke awal/Ke akhir yang memindah ke ujung.
-    setPlayhead(playbackStartRef.current)
+    setPlayhead(start)
   }
 
-  async function playWhich(which: PlaybackSource) {
+  async function playWhich(which: PlaybackSource, final = false) {
     setError('')
-    if (playing === which && !paused) {
+    if (playing === which && !paused && playbackRef.current?.final === final) {
       pauseAudio()
       return
     }
-    if (
-      playing === which &&
-      paused &&
-      (which === 'asli' || loadedSignatureRef.current === signature)
-    ) {
+    if (playing === which && paused && playbackRef.current?.final === final) {
       await resumeAudio()
       return
     }
+    if (!plan || !isTauri()) return
     if (which === 'asli' && mode === 'manual') which = 'hasil'
-    let path = inputPath.trim()
     let startWorking = playhead >= activeDuration ? 0 : playhead
-    let stopAt: number | null = null
+    let stopWorking: number | null = null
     if (which === 'bagian') {
-      if (!selection || !plan) return
+      if (!selection) return
       startWorking = selection.start
-      stopAt = workingTimeToResult(selection.end, plan.segments)
-      if (stopAt <= workingTimeToResult(selection.start, plan.segments) + 0.01) {
+      stopWorking = selection.end
+    }
+    try {
+      if (final && which === 'hasil') {
+        // Satu-satunya jalur Play yang boleh memproses: dengar hasil
+        // final (mastering). Signature sama = cache, tanpa proses ulang.
+        const ready = resultFresh ? result : await handleProcess()
+        if (!ready) return
+        const durationResult = ready.durationAfterSeconds ?? plan.resultSeconds
+        const startResult = startWorking >= activeDuration ? 0
+          : workingTimeToResult(startWorking, plan.segments)
+        const buffer = await loadBuffer(ready.outputPath, `final:${signature}`)
+        await startPlayback({
+          which, buffer,
+          segments: [{ start: 0, end: Math.min(durationResult, buffer.duration) }],
+          mapping: plan.segments, startResult, stopResult: null,
+          final: true, signature,
+        }, startResult)
+        return
+      }
+      // Pratinjau edit: buffer sumber + segmen di memori, nol sidecar.
+      const segments = which === 'asli' ? baseSegments : processSegments
+      const mapping = which === 'asli' ? null : plan.segments
+      const startResult = mapping ? workingTimeToResult(startWorking, mapping) : startWorking
+      const stopResult = stopWorking === null ? null
+        : mapping ? workingTimeToResult(stopWorking, mapping) : stopWorking
+      if (stopResult !== null && stopResult <= startResult + 0.01) {
         setError('Bagian terpilih sudah terhapus dari hasil, jadi tidak ada yang diputar.')
         return
       }
+      const buffer = await loadBuffer(inputPath.trim(), `sumber:${inputPath.trim()}`)
+      await startPlayback({
+        which, buffer, segments, mapping, startResult, stopResult,
+        final: false, signature,
+      }, startResult)
+    } catch (playError) {
+      setError(playError instanceof Error ? playError.message : 'Suara gagal diputar di aplikasi ini.')
+      stopAudio()
     }
-    // Hasil dan bagian diputar dari file hasil proses supaya yang
-    // terdengar persis sambungan rapat + volume/fade manualnya.
-    if (which === 'hasil' || which === 'bagian') {
-      const ready = resultFresh ? result : await handleProcess()
-      if (!ready || !plan) return
-      path = ready.outputPath
-      if (which === 'hasil' && startWorking >= plan.segments[plan.segments.length - 1]?.end) {
-        startWorking = 0
-      }
-    }
-    if (!isTauri() || !path) return
-    const audio = audioRef.current
-    if (!audio) return
-    const key = `${which}:${path}:${which === 'asli' ? '' : signature}`
-    if (loadedPlaybackKeyRef.current !== key) {
-      // URL hasil diberi penanda signature: file yang sama ditimpa
-      // sesudah edit tidak boleh diputar dari cache lama WebView.
-      const base = convertFileSrc(path)
-      audio.src =
-        which === 'asli'
-          ? base
-          : `${base}${base.includes('?') ? '&' : '?'}lemo=${encodeURIComponent(signature)}`
-      audio.load()
-      loadedPlaybackKeyRef.current = key
-      loadedPlaybackPathRef.current = path
-      // Tunggu metadata sebelum seek+play; seek sebelum siap bisa
-      // membuat play() menolak dan garis tidak bergerak.
-      if (audio.readyState < 1) {
-        await new Promise<void>((resolve) => {
-          const done = () => resolve()
-          audio.addEventListener('loadedmetadata', done, { once: true })
-          audio.addEventListener('error', done, { once: true })
-          window.setTimeout(done, 5000)
-        })
-      }
-    }
-    loadedSignatureRef.current = signature
-    playbackStartRef.current = startWorking
-    stopAtRef.current = stopAt
-    setPlayhead(startWorking)
-    setPlaying(which)
-    setPaused(false)
-    audio.currentTime =
-      which === 'asli'
-        ? workingTimeToSource(startWorking, baseSegments)
-        : workingTimeToResult(startWorking, plan?.segments ?? [])
-    await audio.play().catch(() => {
-      setError('Suara gagal diputar di aplikasi ini.')
-      setPlaying(null)
-      setPaused(false)
-    })
   }
 
-  // Playhead bergerak halus mengikuti elemen audio. Posisi file
-  // asli/hasil selalu dipetakan balik ke garis waktu kerja rapat,
-  // jadi garis merahnya konsisten di waveform yang sama.
+  // Playhead dari jam WebAudio; tidak ada file hasil yang dibaca ulang.
   useEffect(() => {
     if (!playing || paused) return
     let frame = 0
     const tick = () => {
-      const audio = audioRef.current
-      if (audio) {
-        const now = audio.currentTime
-        if (playing === 'asli') {
-          const inside = baseSegments.some(
-            (segment) => now >= segment.start && now < segment.end,
-          )
-          const next = baseSegments.find((segment) => now < segment.start)
-          if (!inside && next) {
-            audio.currentTime = next.start
+      const state = playbackRef.current
+      const ctx = audioContextRef.current
+      if (state && ctx) {
+        const resultTime = state.startResult + Math.max(0, ctx.currentTime - state.startedAt)
+        const total = state.segments.reduce((sum, s) => sum + Math.max(0, s.end - s.start), 0)
+        const stopAt = state.stopResult ?? total
+        if (resultTime >= stopAt) {
+          if (state.which === 'bagian' && loopSelection && selection) {
+            void startPlayback(state, workingTimeToResult(selection.start, plan?.segments ?? []))
           } else {
-            const working = sourceTimeToWorking(now, baseSegments)
-            setPlayhead(working)
-            followPlayhead(working)
+            stopAudio()
+            setPlayhead(state.which === 'bagian' && selection ? selection.end : activeDuration)
           }
-        } else {
-          const working = resultTimeToWorking(now, plan?.segments ?? [])
-          setPlayhead(working)
-          followPlayhead(working)
-          if (stopAtRef.current !== null && now >= stopAtRef.current) {
-            if (loopSelection && selection) {
-              audio.currentTime = workingTimeToResult(selection.start, plan?.segments ?? [])
-              setPlayhead(selection.start)
-            } else {
-              audio.pause()
-              setPlaying(null)
-              setPaused(false)
-              stopAtRef.current = null
-              if (selection) setPlayhead(selection.end)
-              return
-            }
-          }
+          return
         }
+        const working = state.mapping ? resultTimeToWorking(resultTime, state.mapping) : resultTime
+        setPlayhead(working)
+        followPlayhead(working)
       }
       frame = window.requestAnimationFrame(tick)
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [playing, paused, baseSegments, plan, selection, loopSelection, zoom, viewDuration, clampedViewStart, activeDuration])
+  }, [playing, paused, plan, selection, loopSelection, zoom, viewDuration, clampedViewStart, activeDuration])
 
-  // Zoom aktif: tampilan mengikuti playhead yang keluar jendela.
   function followPlayhead(working: number) {
     if (zoom <= 1 || viewDuration <= 0) return
     if (working < clampedViewStart || working > clampedViewStart + viewDuration) {
-      setViewStart(
-        Math.min(
-          Math.max(0, working - viewDuration * 0.1),
-          Math.max(0, activeDuration - viewDuration),
-        ),
-      )
+      setViewStart(Math.min(
+        Math.max(0, working - viewDuration * 0.1),
+        Math.max(0, activeDuration - viewDuration),
+      ))
     }
   }
 
-  // Hasil yang sedang diputar/dijeda tidak lagi cocok sesudah edit
-  // atau preset berubah: berhenti daripada garisnya menunjuk salah.
+  // Edit berubah: putaran lama berhenti, tapi tidak memproses apa pun.
+  // Play berikutnya langsung menjadwalkan segmen baru dari buffer.
   useEffect(() => {
-    if (
-      (playing === 'hasil' || playing === 'bagian') &&
-      loadedSignatureRef.current !== signature
-    ) {
-      stopAudio()
-    }
+    const state = playbackRef.current
+    if (state && state.which !== 'asli' && state.signature !== signature) stopAudio()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature])
 
@@ -1073,23 +1098,6 @@ export function AudioPage() {
 
   return (
     <div className="audio-page">
-      <audio
-        ref={audioRef}
-        onEnded={() => {
-          if (playing === 'bagian' && loopSelection && selection) {
-            const audio = audioRef.current
-            if (audio) {
-              audio.currentTime = workingTimeToResult(selection.start, plan?.segments ?? [])
-              void audio.play().catch(() => setError('Suara gagal diputar di aplikasi ini.'))
-            }
-            return
-          }
-          setPlaying(null)
-          setPaused(false)
-          stopAtRef.current = null
-          setPlayhead(playing === 'bagian' && selection ? selection.end : activeDuration)
-        }}
-      />
       {error && (
         <p className="storage-notice" role="alert">
           <TriangleAlert size={15} /> {error}
@@ -1168,7 +1176,7 @@ export function AudioPage() {
                 {toolButton('Hapus penanda terdekat', <FlagOff size={17} />, deleteNearestMarker, markers.length === 0)}
                 {toolButton('Ulang pilihan L', <Repeat size={17} />, () => setLoopSelection((value) => !value), !selection, loopSelection)}
                 <span className="audio-tool-sep" />
-                {toolButton('Dengar hasil', <Ear size={17} />, () => void playWhich('hasil'), busy || manualClips.length === 0)}
+                {toolButton('Dengar hasil edit', <Ear size={17} />, () => void playWhich('hasil'), manualClips.length === 0)}
                 {toolButton('Dengar bagian ini', <SquarePlay size={17} />, () => void playWhich('bagian'), !selection)}
                 <label className="audio-tool-volume" title="Volume bagian terpilih">
                   <Volume2 size={17} />
@@ -1423,7 +1431,7 @@ export function AudioPage() {
 
             <div className="audio-listen-row">
               {toolButton('Dengar asli', <AudioLines size={17} />, () => void playWhich('asli'))}
-              {toolButton(busy ? 'Memproses…' : 'Dengar hasil', <Ear size={17} />, () => void playWhich('hasil'), busy)}
+              {toolButton(busy ? 'Memproses hasil final…' : 'Dengar hasil final', <Ear size={17} />, () => void playWhich('hasil', true), busy)}
               {toolButton('Potong di sini (bagi dua)', <Split size={17} />, () => { pushHistory(); setSplitAt(playhead); setSplitKeep('keduanya') })}
               {toolButton('Urungkan Ctrl+Z', <Undo2 size={17} />, undoEdit, editHistory.length === 0)}
               {toolButton('Ulangi Ctrl+Y', <Redo2 size={17} />, redoEdit, redoHistory.length === 0)}
