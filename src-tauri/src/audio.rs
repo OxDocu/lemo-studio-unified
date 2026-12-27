@@ -17,6 +17,13 @@ use tauri::Manager;
 pub struct KeepSegment {
     pub start: f64,
     pub end: f64,
+    /// Sentuhan manual per bagian (mode Manual Bersihkan Audio).
+    #[serde(default)]
+    pub gain: Option<f64>,
+    #[serde(default)]
+    pub fade_in_seconds: Option<f64>,
+    #[serde(default)]
+    pub fade_out_seconds: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -70,7 +77,17 @@ fn validate_request(request: &ProcessAudioRequest) -> Result<(), String> {
         if segments.is_empty()
             || segments
                 .iter()
-                .any(|segment| !(segment.end > segment.start) || segment.start < 0.0)
+                .any(|segment| {
+                    !(segment.end > segment.start)
+                        || segment.start < 0.0
+                        || segment.gain.is_some_and(|gain| !(0.0..=2.0).contains(&gain))
+                        || segment
+                            .fade_in_seconds
+                            .is_some_and(|fade| !(0.0..=10.0).contains(&fade))
+                        || segment
+                            .fade_out_seconds
+                            .is_some_and(|fade| !(0.0..=10.0).contains(&fade))
+                })
         {
             return Err("Rentang simpan tidak valid; periksa trim/hening.".to_string());
         }
@@ -173,7 +190,13 @@ pub async fn process_audio(
             segments
                 .iter()
                 .map(|segment| {
-                    serde_json::json!({ "start": segment.start, "end": segment.end })
+                    serde_json::json!({
+                        "start": segment.start,
+                        "end": segment.end,
+                        "gain": segment.gain,
+                        "fadeInSeconds": segment.fade_in_seconds,
+                        "fadeOutSeconds": segment.fade_out_seconds,
+                    })
                 })
                 .collect()
         });
@@ -248,6 +271,28 @@ mod tests {
         }))
         .expect("backwards keepSegments deserializes");
         assert!(validate_request(&backwards).is_err());
+    }
+
+    #[test]
+    fn manual_touch_segments_validated() {
+        let ok: ProcessAudioRequest = serde_json::from_value(serde_json::json!({
+            "inputPath": "in.wav",
+            "outputPath": "out.wav",
+            "keepSegments": [
+                { "start": 0.0, "end": 8.2 },
+                { "start": 8.2, "end": 11.4, "gain": 0.7, "fadeInSeconds": 0.5 },
+                { "start": 11.4, "end": 25.0, "fadeOutSeconds": 0.5 },
+            ],
+        }))
+        .expect("manual keepSegments deserializes");
+        assert!(validate_request(&ok).is_ok());
+        let bad_gain: ProcessAudioRequest = serde_json::from_value(serde_json::json!({
+            "inputPath": "in.wav",
+            "outputPath": "out.wav",
+            "keepSegments": [{ "start": 0.0, "end": 2.0, "gain": 9.0 }],
+        }))
+        .expect("bad gain deserializes");
+        assert!(validate_request(&bad_gain).is_err());
     }
 
     #[test]

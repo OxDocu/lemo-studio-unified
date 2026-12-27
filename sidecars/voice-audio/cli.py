@@ -17,7 +17,9 @@ Commands:
                the app decides which ranges to keep.
   process   -> reads a request object from stdin:
                {"inputPath": "...", "outputPath": "...",
-                "keepSegments": [{"start": 0.0, "end": 9.4}, ...] | null,
+                "keepSegments": [{"start": 0.0, "end": 9.4,
+                                  "gain": 0.7, "fadeInSeconds": 0.5,
+                                  "fadeOutSeconds": 0.5}, ...] | null,
                 "humRemoval": true, "noiseReduction": false,
                 "breathReduction": false,
                 "eqPreset": "affiliate_shorts" | null,
@@ -214,7 +216,21 @@ def apply_keep_segments(samples, sample_rate, keep_segments):
         start = min(max(0, start), total)
         end = min(max(start, end), total)
         if end - start > 0:
-            pieces.append(samples[start:end].copy())
+            piece = samples[start:end].copy()
+            # Sentuhan manual per bagian: volume + fade masuk/keluar.
+            gain = float(segment.get("gain") or 1.0)
+            if gain != 1.0:
+                piece *= max(0.0, min(2.0, gain))
+            for key, at_start in (("fadeInSeconds", True), ("fadeOutSeconds", False)):
+                fade_seconds = float(segment.get(key) or 0.0)
+                count = min(int(round(fade_seconds * sample_rate)), piece.shape[0])
+                if count > 1:
+                    ramp = np.linspace(0.0, 1.0, count)[:, np.newaxis]
+                    if at_start:
+                        piece[:count] *= ramp
+                    else:
+                        piece[-count:] *= 1.0 - ramp
+            pieces.append(piece)
     if not pieces:
         raise ValueError("Rentang simpan kosong; periksa trim/hening.")
     fade = min(int(round(0.005 * sample_rate)), 512)

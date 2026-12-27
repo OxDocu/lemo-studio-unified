@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  deleteManualRange,
   detectSilences,
+  manualRangeGain,
+  manualResultSeconds,
   planKeepSegments,
   silenceSettings,
+  splitManualAt,
+  touchManualRange,
 } from '../src/lib/audioEdit.ts'
 
 // Level frame 0,1 dtk: suara -20 dB, hening -70 dB.
@@ -151,4 +156,38 @@ test('tanpa buang hening hasil hanya rentang trim', () => {
   })
   assert.equal(plan.resultSeconds, 25)
   assert.equal(plan.removedSilenceSeconds, 0)
+})
+
+test('manual: hapus bagian terpilih membelah potongan', () => {
+  const after = deleteManualRange([{ start: 0, end: 25 }], 8.2, 11.4)
+  assert.deepEqual(after, [
+    { start: 0, end: 8.2 },
+    { start: 11.4, end: 25 },
+  ])
+  assert.ok(Math.abs(manualResultSeconds(after) - 21.8) < 0.001)
+  // Hapus sampai tepi dan hapus semua.
+  assert.deepEqual(deleteManualRange(after, 0, 8.2), [{ start: 11.4, end: 25 }])
+  assert.deepEqual(deleteManualRange(after, 0, 25), [])
+})
+
+test('manual: potong di garis merah lalu volume hanya bagian terpilih', () => {
+  const split = splitManualAt([{ start: 0, end: 25 }], 6)
+  assert.equal(split.length, 2)
+  const touched = touchManualRange(split, 8.2, 11.4, { gain: 0.7 })
+  assert.equal(touched.length, 4)
+  assert.equal(manualRangeGain(touched, 8.2, 11.4), 0.7)
+  assert.equal(manualRangeGain(touched, 0, 6), 1)
+  assert.ok(Math.abs(manualResultSeconds(touched) - 25) < 0.001)
+})
+
+test('manual: fade hanya di bagian terpilih, luar tidak berubah', () => {
+  const faded = touchManualRange([{ start: 0, end: 25 }], 8.2, 11.4, {
+    fadeInSeconds: 0.5,
+    fadeOutSeconds: 0.5,
+  })
+  assert.deepEqual(faded, [
+    { start: 0, end: 8.2 },
+    { start: 8.2, end: 11.4, fadeInSeconds: 0.5, fadeOutSeconds: 0.5 },
+    { start: 11.4, end: 25 },
+  ])
 })

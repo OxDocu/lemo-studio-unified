@@ -88,3 +88,43 @@ di kepekaan bawaan 55 masih 0,74 dtk.
   agresif 100 membuang 1,76 dtk jadi 23,30 dtk. Perbandingan durasi
   minimum diberi epsilon float supaya jeda persis 3 frame 50 ms
   (0,15 dtk) tidak hilang karena 0,149999... .
+
+## Mode Manual (27 Desember 2026)
+
+Pengguna sudah mulai memakai Lemo dan menemukan Bersihkan Audio hanya
+serba otomatis; kadang masih ada sedikit yang perlu sentuhan manual.
+Mockup `110-audio-manual.png` disetujui, diterapkan:
+
+- Tab Otomatis / Manual di atas waveform. Otomatis tidak berubah.
+- Manual: seret di waveform memilih bagian (pegangan oranye di kedua
+  tepi pilihan, klik biasa memindah garis merah), penggaris waktu,
+  label bagian terpilih, Dengar hasil / Dengar bagian ini (berhenti di
+  akhir pilihan) / Urungkan, kartu Hapus bagian ini, Potong di sini
+  (bagi dua di garis merah, titik potong terlihat), Fade masuk/keluar
+  0,5 dtk, slider Volume bagian terpilih 0–150%.
+- Model potongan murni di `src/lib/audioEdit.ts`
+  (`ManualSegment {start,end,gain,fadeInSeconds,fadeOutSeconds}`,
+  delete/split/touch): sentuhan volume/fade membelah potongan di tepi
+  pilihan dulu, bagian di luar pilihan tidak berubah; bagian terhapus
+  tampil bergaris gelap; riwayat Urungkan 50 langkah.
+- `keepSegments` kini membawa gain/fade per bagian: frontend
+  (`src/lib/audio.ts`), Rust `KeepSegment` (field opsional, validasi
+  gain 0–2, fade 0–10, derive tunggal, clone-sebelum-closure tidak
+  disentuh), sidecar `apply_keep_segments` menerapkan gain + fade
+  sebelum fade sambungan 5 ms. Preset bersih/mastering tetap berlaku
+  sesudah edit manual; kirim ke Edit Video tetap jalan.
+
+Tes: unit manual 3 baru (hapus, potong+volume, fade), suite frontend
+73/73, build hijau, oxlint bersih. Audio nyata dummy nada 10 dtk:
+hapus 2 dtk + bagian gain 50% + fade 0,5 dtk menghasilkan 8,0 dtk,
+RMS bagian gain persis separuh (0,1768 vs 0,3536), RMS tepi fade
+~0,02. Screenshot app asli mock Tauri
+(`111-audio-manual-asli.png`): seret memilih persis 00:08,2–00:11,4,
+Hapus → hasil 22 dtk + 1 arsiran terhapus, Urungkan → 25 dtk,
+volume 70% → 3 potongan, balik Otomatis utuh, overflow X 0, nol
+page error.
+
+Batasan: compile crate Tauri penuh tetap menunggu Windows pengguna
+(gdk-3.0 absen di komputer Muse); rasa seret pilihan dan dengar
+bagian di mesinnya belum terbukti. Fade tetap 0,5 dtk (klik lagi
+untuk membatalkan), belum ada atur durasi fade.

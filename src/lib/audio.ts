@@ -38,6 +38,10 @@ export interface AudioAnalysis {
 export interface KeepSegmentInput {
   start: number
   end: number
+  /** Sentuhan manual per bagian (mode Manual). */
+  gain?: number
+  fadeInSeconds?: number
+  fadeOutSeconds?: number
 }
 
 export interface ProcessAudioRequest {

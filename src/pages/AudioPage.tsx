@@ -24,9 +24,15 @@ import {
   type ProcessAudioResult,
 } from '../lib/audio'
 import {
+  deleteManualRange,
   detectSilences,
   formatSecondsClock,
+  manualRangeGain,
+  manualResultSeconds,
   planKeepSegments,
+  splitManualAt,
+  touchManualRange,
+  type ManualSegment,
   type SplitKeep,
 } from '../lib/audioEdit'
 import { pickFile, pickSavePath } from '../lib/filePicker'
@@ -83,10 +89,17 @@ export function AudioPage() {
   const [resultSignature, setResultSignature] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [playing, setPlaying] = useState<'asli' | 'hasil' | null>(null)
+  const [playing, setPlaying] = useState<'asli' | 'hasil' | 'bagian' | null>(null)
+  const [mode, setMode] = useState<'otomatis' | 'manual'>('otomatis')
+  const [manualSegments, setManualSegments] = useState<ManualSegment[]>([])
+  const [manualHistory, setManualHistory] = useState<ManualSegment[][]>([])
+  const [selection, setSelection] = useState<{ start: number; end: number } | null>(null)
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const waveRef = useRef<HTMLDivElement | null>(null)
-  const dragRef = useRef<'awal' | 'akhir' | 'seek' | null>(null)
+  const dragRef = useRef<'awal' | 'akhir' | 'seek' | 'pilih' | 'pilih-awal' | 'pilih-akhir' | null>(null)
+  const selectAnchorRef = useRef(0)
+  const selectMovedRef = useRef(false)
+  const stopAtRef = useRef<number | null>(null)
   const analyzedPathRef = useRef('')
 
   useEffect(() => {
@@ -109,22 +122,28 @@ export function AudioPage() {
   )
   const plan = useMemo(
     () =>
-      analysis
-        ? planKeepSegments({
+      analysis && mode === 'manual'
+        ? {
+            segments: manualSegments,
+            resultSeconds: manualResultSeconds(manualSegments),
+            removedSilenceSeconds: Math.max(0, duration - manualResultSeconds(manualSegments)),
+          }
+        : analysis
+          ? planKeepSegments({
             durationSeconds: duration,
             trimStart,
             trimEnd: trimEnd || duration,
             silences,
             removeSilence,
             sensitivity,
-            splitAt,
-            splitKeep,
-          })
-        : null,
-    [analysis, duration, trimStart, trimEnd, silences, removeSilence, sensitivity, splitAt, splitKeep],
+              splitAt,
+              splitKeep,
+            })
+          : null,
+    [analysis, mode, manualSegments, duration, trimStart, trimEnd, silences, removeSilence, sensitivity, splitAt, splitKeep],
   )
   const signature = JSON.stringify({
-    inputPath, outputPath, plan: plan?.segments, humRemoval, noiseReduction,
+    inputPath, outputPath, mode, plan: plan?.segments, humRemoval, noiseReduction,
     breathReduction, eqPreset, compressorPreset, mastering, targetLufs,
   })
   const resultFresh = result !== null && resultSignature === signature
@@ -142,6 +161,9 @@ export function AudioPage() {
       setPlayhead(0)
       setSplitAt(null)
       setSplitKeep('keduanya')
+      setManualSegments([{ start: 0, end: loaded.durationSeconds }])
+      setManualHistory([])
+      setSelection(null)
       setResult(null)
       if (!outputPath.trim()) setOutputPath(suggestedOutputPath(path))
     } catch (analyzeError) {
@@ -234,7 +256,7 @@ export function AudioPage() {
     setPlaying(null)
   }
 
-  async function playWhich(which: 'asli' | 'hasil') {
+  async function playWhich(which: 'asli' | 'hasil' | 'bagian') {
     if (playing === which) {
       stopAudio()
       return
@@ -249,7 +271,8 @@ export function AudioPage() {
     const audio = audioRef.current
     if (!audio) return
     audio.src = convertFileSrc(path)
-    audio.currentTime = which === 'asli' ? playhead : 0
+    audio.currentTime = which === 'bagian' && selection ? selection.start : which === 'asli' ? playhead : 0
+    stopAtRef.current = which === 'bagian' && selection ? selection.end : null
     await audio.play().catch(() => setError('Suara gagal diputar di aplikasi ini.'))
     setPlaying(which)
   }
@@ -267,10 +290,46 @@ export function AudioPage() {
     return ratio * duration
   }
 
+  function pushManualHistory() {
+    setManualHistory((history) => [...history.slice(-49), manualSegments])
+  }
+
+  function changeManual(next: ManualSegment[]) {
+    pushManualHistory()
+    setManualSegments(next)
+  }
+
+  function undoManual() {
+    const previous = manualHistory[manualHistory.length - 1]
+    if (!previous) return
+    setManualHistory((history) => history.slice(0, -1))
+    setManualSegments(previous)
+  }
+
+  function fadeSelection(which: 'fadeInSeconds' | 'fadeOutSeconds') {
+    if (!selection) return
+    const hit = manualSegments.find(
+      (segment) => segment.start < selection.end && segment.end > selection.start,
+    )
+    const already = (hit?.[which] ?? 0) >= 0.5
+    changeManual(
+      touchManualRange(manualSegments, selection.start, selection.end, {
+        [which]: already ? 0 : Math.min(0.5, selection.end - selection.start),
+      }),
+    )
+  }
+
   function onWavePointerDown(event: React.PointerEvent) {
     if (!analysis) return
     const target = (event.target as HTMLElement).closest<HTMLElement>('[data-drag]')
-    dragRef.current = (target?.dataset.drag as 'awal' | 'akhir') || 'seek'
+    if (mode === 'manual') {
+      const kind = target?.dataset.drag
+      dragRef.current = kind === 'pilih-awal' || kind === 'pilih-akhir' ? kind : 'pilih'
+      selectAnchorRef.current = waveTime(event)
+      selectMovedRef.current = false
+    } else {
+      dragRef.current = (target?.dataset.drag as 'awal' | 'akhir') || 'seek'
+    }
     ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
     onWavePointerMove(event)
   }
@@ -282,10 +341,32 @@ export function AudioPage() {
       setTrimStart(Math.min(time, (trimEnd || duration) - 0.2))
     } else if (dragRef.current === 'akhir') {
       setTrimEnd(Math.max(time, trimStart + 0.2))
+    } else if (dragRef.current === 'pilih') {
+      if (Math.abs(time - selectAnchorRef.current) > 0.05) {
+        selectMovedRef.current = true
+        setSelection({
+          start: Math.min(selectAnchorRef.current, time),
+          end: Math.max(selectAnchorRef.current, time),
+        })
+      }
+    } else if (dragRef.current === 'pilih-awal' && selection) {
+      setSelection({ start: Math.min(time, selection.end - 0.05), end: selection.end })
+    } else if (dragRef.current === 'pilih-akhir' && selection) {
+      setSelection({ start: selection.start, end: Math.max(time, selection.start + 0.05) })
     } else {
       setPlayhead(time)
       if (playing === 'asli' && audioRef.current) audioRef.current.currentTime = time
     }
+  }
+
+  function onWavePointerUp() {
+    if (mode === 'manual' && dragRef.current === 'pilih' && !selectMovedRef.current) {
+      setPlayhead(selectAnchorRef.current)
+      if (playing === 'asli' && audioRef.current) {
+        audioRef.current.currentTime = selectAnchorRef.current
+      }
+    }
+    dragRef.current = null
   }
 
   const percent = (seconds: number) => (duration > 0 ? (seconds / duration) * 100 : 0)
@@ -295,13 +376,19 @@ export function AudioPage() {
       <PageHeading
         eyebrow="BERSIHKAN SUARA, BUANG HENING, LANGSUNG JADI VOICE OVER"
         title="Bersihkan Audio"
-        description="Masukkan rekaman suaramu, buang bagian diam termasuk yang pendek di tengah, bersihkan, lalu kirim ke Edit Video."
+        description="Otomatis: buang hening dan bersihkan. Manual: seret di waveform buat milih bagian, lalu hapus, potong, fade, atau atur volumenya."
       />
       <audio
         ref={audioRef}
         onEnded={() => setPlaying(null)}
         onTimeUpdate={(event) => {
-          if (playing === 'asli') setPlayhead(event.currentTarget.currentTime)
+          const now = event.currentTarget.currentTime
+          if (playing === 'asli' || playing === 'bagian') setPlayhead(now)
+          if (playing === 'bagian' && stopAtRef.current !== null && now >= stopAtRef.current) {
+            event.currentTarget.pause()
+            setPlaying(null)
+            stopAtRef.current = null
+          }
         }}
       />
       {error && (
@@ -333,6 +420,32 @@ export function AudioPage() {
           {analyzing && <span>Membaca file…</span>}
         </div>
 
+        <div className="audio-mode-tabs" role="tablist" aria-label="Cara edit audio">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'otomatis'}
+            className={mode === 'otomatis' ? 'active' : ''}
+            onClick={() => setMode('otomatis')}
+          >
+            Otomatis
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'manual'}
+            className={mode === 'manual' ? 'active' : ''}
+            onClick={() => setMode('manual')}
+          >
+            Manual
+          </button>
+          {analysis && (
+            <span className="audio-mode-file">
+              {fileName(inputPath)} · {formatSecondsClock(duration)}
+            </span>
+          )}
+        </div>
+
         {analysis ? (
           <>
             <div
@@ -340,12 +453,12 @@ export function AudioPage() {
               ref={waveRef}
               onPointerDown={onWavePointerDown}
               onPointerMove={onWavePointerMove}
-              onPointerUp={() => { dragRef.current = null }}
+              onPointerUp={onWavePointerUp}
               role="slider"
-              aria-label="Waveform: klik untuk lompat, seret pegangan oranye untuk trim"
+              aria-label={mode === 'manual' ? 'Waveform: seret untuk memilih bagian, klik untuk lompat' : 'Waveform: klik untuk lompat, seret pegangan oranye untuk trim'}
               aria-valuetext={`${formatSecondsClock(playhead)} dari ${formatSecondsClock(duration)}`}
             >
-              {silences.map((silence, index) => (
+              {mode === 'otomatis' && silences.map((silence, index) => (
                 <div
                   key={index}
                   className={`audio-silence${removeSilence ? '' : ' kept'}${silence.end - silence.start < 0.8 ? ' short' : ''}`}
@@ -362,30 +475,166 @@ export function AudioPage() {
               <div className="audio-bars">
                 {analysis.peaks.map((peak, index) => {
                   const tallest = Math.max(...analysis.peaks, 0.001)
+                  const barTime = (index / Math.max(1, analysis.peaks.length)) * duration
+                  const inSelection =
+                    mode === 'manual' && selection !== null &&
+                    barTime >= selection.start && barTime <= selection.end
                   return (
                     <span
                       key={index}
+                      className={inSelection ? 'selected' : ''}
                       style={{ height: `${Math.max(4, (peak / tallest) * 100)}%` }}
                     />
                   )
                 })}
               </div>
-              <div className="audio-trim-shade" style={{ left: 0, width: `${percent(trimStart)}%` }} />
-              <div className="audio-trim-shade" style={{ right: 0, width: `${percent(duration - (trimEnd || duration))}%` }} />
-              <div className="audio-handle awal" data-drag="awal" style={{ left: `${percent(trimStart)}%` }} title="Trim awal">
-                <span>awal</span>
-              </div>
-              <div className="audio-handle akhir" data-drag="akhir" style={{ left: `${percent(trimEnd || duration)}%` }} title="Trim akhir">
-                <span>akhir</span>
-              </div>
-              {splitAt !== null && (
-                <div className="audio-split-line" style={{ left: `${percent(splitAt)}%` }} />
+              {mode === 'otomatis' && (
+                <>
+                  <div className="audio-trim-shade" style={{ left: 0, width: `${percent(trimStart)}%` }} />
+                  <div className="audio-trim-shade" style={{ right: 0, width: `${percent(duration - (trimEnd || duration))}%` }} />
+                  <div className="audio-handle awal" data-drag="awal" style={{ left: `${percent(trimStart)}%` }} title="Trim awal">
+                    <span>awal</span>
+                  </div>
+                  <div className="audio-handle akhir" data-drag="akhir" style={{ left: `${percent(trimEnd || duration)}%` }} title="Trim akhir">
+                    <span>akhir</span>
+                  </div>
+                  {splitAt !== null && (
+                    <div className="audio-split-line" style={{ left: `${percent(splitAt)}%` }} />
+                  )}
+                </>
+              )}
+              {mode === 'manual' && (
+                <>
+                  {Array.from(
+                    { length: Math.floor(duration / (duration <= 15 ? 2 : duration <= 40 ? 5 : 10)) + 1 },
+                    (_, i) => i * (duration <= 15 ? 2 : duration <= 40 ? 5 : 10),
+                  ).map((tick) => (
+                    <span key={tick} className="audio-ruler-tick" style={{ left: `${percent(tick)}%`, transform: tick === 0 ? 'none' : tick >= duration ? 'translateX(-100%)' : undefined }}>
+                      {formatSecondsClock(tick)}
+                    </span>
+                  ))}
+                  {manualSegments.map((segment, index) => {
+                    const gapStart = index === 0 ? 0 : manualSegments[index - 1].end
+                    return segment.start - gapStart > 0.01 ? (
+                      <div
+                        key={`gap-${index}`}
+                        className="audio-deleted"
+                        style={{ left: `${percent(gapStart)}%`, width: `${percent(segment.start - gapStart)}%` }}
+                        title="Bagian ini dihapus"
+                      />
+                    ) : null
+                  })}
+                  {manualSegments.length > 0 &&
+                    duration - manualSegments[manualSegments.length - 1].end > 0.01 && (
+                      <div
+                        className="audio-deleted"
+                        style={{
+                          left: `${percent(manualSegments[manualSegments.length - 1].end)}%`,
+                          width: `${percent(duration - manualSegments[manualSegments.length - 1].end)}%`,
+                        }}
+                        title="Bagian ini dihapus"
+                      />
+                    )}
+                  {manualSegments.slice(1).map((segment, index) => (
+                    <div
+                      key={`cut-${index}`}
+                      className="audio-cut-line"
+                      style={{ left: `${percent(segment.start)}%` }}
+                      title="Titik potong"
+                    />
+                  ))}
+                  {selection && (
+                    <>
+                      <div
+                        className="audio-selection"
+                        style={{ left: `${percent(selection.start)}%`, width: `${percent(selection.end - selection.start)}%` }}
+                      />
+                      <div className="audio-sel-handle" data-drag="pilih-awal" style={{ left: `${percent(selection.start)}%` }} title="Geser awal pilihan" />
+                      <div className="audio-sel-handle" data-drag="pilih-akhir" style={{ left: `${percent(selection.end)}%` }} title="Geser akhir pilihan" />
+                    </>
+                  )}
+                </>
               )}
               <div className="audio-playhead" style={{ left: `${percent(playhead)}%` }} />
               <span className="audio-wave-time left">{formatSecondsClock(playhead)}</span>
               <span className="audio-wave-time right">{formatSecondsClock(duration)}</span>
             </div>
 
+            {mode === 'manual' ? (
+              <>
+                <p className="audio-selection-label">
+                  {selection
+                    ? `Bagian terpilih ${formatSecondsClock(selection.start)},${Math.floor((selection.start % 1) * 10)} – ${formatSecondsClock(selection.end)},${Math.floor((selection.end % 1) * 10)} (${(selection.end - selection.start).toFixed(1).replace('.', ',')} dtk)`
+                    : 'Seret di waveform buat milih bagian yang mau disentuh. Klik buat mindahin garis merah.'}
+                </p>
+                <div className="audio-manual-listen">
+                  <button type="button" className="audio-manual-result" onClick={() => void playWhich('hasil')} disabled={busy || manualSegments.length === 0}>
+                    {playing === 'hasil' ? <Pause size={15} /> : <Play size={15} />}
+                    {busy ? 'Memproses…' : 'Dengar hasil'}
+                  </button>
+                  <button type="button" className="button button-secondary" onClick={() => void playWhich('bagian')} disabled={!selection}>
+                    {playing === 'bagian' ? <Pause size={15} /> : <Play size={15} />} Dengar bagian ini
+                  </button>
+                  <button type="button" className="button button-secondary" onClick={undoManual} disabled={manualHistory.length === 0}>
+                    Urungkan
+                  </button>
+                  <span className="audio-manual-time">
+                    {formatSecondsClock(playhead)} / {formatSecondsClock(duration)} · Hasil {plan ? Math.round(plan.resultSeconds) : Math.round(duration)} dtk · {manualSegments.length} potongan
+                  </span>
+                </div>
+                <div className="audio-manual-actions">
+                  <button
+                    type="button"
+                    disabled={!selection}
+                    onClick={() => selection && changeManual(deleteManualRange(manualSegments, selection.start, selection.end))}
+                  >
+                    <strong>Hapus bagian ini</strong>
+                    <small>{selection ? `Buang ${(selection.end - selection.start).toFixed(1).replace('.', ',')} dtk terpilih` : 'Pilih bagian dulu'}</small>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeManual(splitManualAt(manualSegments, playhead))}
+                  >
+                    <strong>Potong di sini</strong>
+                    <small>Bagi dua di garis merah ({formatSecondsClock(playhead)})</small>
+                  </button>
+                  <button type="button" disabled={!selection} onClick={() => fadeSelection('fadeInSeconds')}>
+                    <strong>Fade masuk</strong>
+                    <small>Haluskan awal bagian (0,5 dtk)</small>
+                  </button>
+                  <button type="button" disabled={!selection} onClick={() => fadeSelection('fadeOutSeconds')}>
+                    <strong>Fade keluar</strong>
+                    <small>Haluskan akhir bagian (0,5 dtk)</small>
+                  </button>
+                </div>
+                <label className="audio-manual-volume">
+                  <span>
+                    Volume bagian terpilih
+                    <strong>{selection ? Math.round(manualRangeGain(manualSegments, selection.start, selection.end) * 100) : 100}%</strong>
+                  </span>
+                  <input
+                    type="range" min={0} max={150} step={5}
+                    disabled={!selection}
+                    value={selection ? Math.round(manualRangeGain(manualSegments, selection.start, selection.end) * 100) : 100}
+                    onPointerDown={pushManualHistory}
+                    onChange={(event) => {
+                      if (!selection) return
+                      setManualSegments(
+                        touchManualRange(manualSegments, selection.start, selection.end, {
+                          gain: Number(event.target.value) / 100,
+                        }),
+                      )
+                    }}
+                    aria-label="Volume bagian terpilih"
+                  />
+                </label>
+                <p className="audio-order-note">
+                  Mode Otomatis tetap ada: buang hening, bersihkan suara, dan keras standar posting.
+                  Preset di bawah tetap berlaku sesudah edit manual.
+                </p>
+              </>
+            ) : (
+              <>
             <div className="audio-silence-row">
               <button
                 type="button"
@@ -449,6 +698,8 @@ export function AudioPage() {
                   Batalkan potongan
                 </button>
               </div>
+            )}
+              </>
             )}
           </>
         ) : (
@@ -569,8 +820,8 @@ export function AudioPage() {
         </button>
       </section>
       <p className="audio-footnote">
-        Bagian merah muda = hening yang akan dibuang, termasuk hening pendek di tengah kalimat. Pegangan oranye di
-        ujung waveform = trim awal/akhir. Klik waveform untuk lompat.
+        Otomatis: bagian merah muda = hening yang dibuang, pegangan oranye = trim awal/akhir.
+        Manual: seret buat milih bagian, pegangan oranye di tepi pilihan buat geser, bagian gelap bergaris = sudah dihapus.
       </p>
     </div>
   )

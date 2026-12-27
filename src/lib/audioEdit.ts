@@ -181,3 +181,120 @@ export function formatSecondsClock(seconds: number): string {
   const rest = total % 60
   return `${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`
 }
+
+/** Potongan hasil edit manual: rentang simpan + sentuhan per bagian. */
+export interface ManualSegment extends KeepSegment {
+  /** Pengali volume bagian ini, 1 = asli. */
+  gain?: number
+  /** Fade masuk di awal bagian (detik). */
+  fadeInSeconds?: number
+  /** Fade keluar di akhir bagian (detik). */
+  fadeOutSeconds?: number
+}
+
+const EPS = 0.01
+
+function cleanManual(segments: ManualSegment[]): ManualSegment[] {
+  for (const segment of segments) {
+    if (segment.gain === undefined) delete segment.gain
+    if (segment.fadeInSeconds === undefined) delete segment.fadeInSeconds
+    if (segment.fadeOutSeconds === undefined) delete segment.fadeOutSeconds
+  }
+  const sorted = segments
+    .filter((segment) => segment.end - segment.start > EPS)
+    .sort((a, b) => a.start - b.start)
+  const merged: ManualSegment[] = []
+  for (const segment of sorted) {
+    const last = merged[merged.length - 1]
+    const sameTouch =
+      last &&
+      Math.abs((last.gain ?? 1) - (segment.gain ?? 1)) < 0.001 &&
+      !(last.fadeOutSeconds ?? 0) &&
+      !(segment.fadeInSeconds ?? 0)
+    // Hanya gabung tumpang tindih; potongan bersebelahan hasil
+    // Potong di sini harus tetap terlihat sebagai titik potong.
+    if (last && sameTouch && segment.start < last.end - EPS) {
+      last.end = Math.max(last.end, segment.end)
+      if (segment.fadeOutSeconds) last.fadeOutSeconds = segment.fadeOutSeconds
+    } else {
+      merged.push({ ...segment })
+    }
+  }
+  return merged
+}
+
+/** Bagi potongan di titik waktu (garis merah), sentuhan ikut terbagi. */
+export function splitManualAt(segments: ManualSegment[], at: number): ManualSegment[] {
+  const out: ManualSegment[] = []
+  for (const segment of segments) {
+    if (at > segment.start + EPS && at < segment.end - EPS) {
+      out.push({ ...segment, end: at, fadeOutSeconds: undefined })
+      out.push({ ...segment, start: at, fadeInSeconds: undefined })
+    } else {
+      out.push({ ...segment })
+    }
+  }
+  for (const segment of out) {
+    if (segment.fadeInSeconds === undefined) delete segment.fadeInSeconds
+    if (segment.fadeOutSeconds === undefined) delete segment.fadeOutSeconds
+  }
+  return out
+}
+
+/** Hapus rentang terpilih dari potongan yang disimpan. */
+export function deleteManualRange(
+  segments: ManualSegment[],
+  start: number,
+  end: number,
+): ManualSegment[] {
+  const out: ManualSegment[] = []
+  for (const segment of segments) {
+    if (end <= segment.start || start >= segment.end) {
+      out.push({ ...segment })
+      continue
+    }
+    if (start > segment.start + EPS) {
+      out.push({ ...segment, end: start, fadeOutSeconds: undefined })
+    }
+    if (end < segment.end - EPS) {
+      out.push({ ...segment, start: end, fadeInSeconds: undefined })
+    }
+  }
+  return cleanManual(out)
+}
+
+/**
+ * Terapkan sentuhan (volume/fade) hanya ke bagian terpilih: potongan
+ * dibelah dulu di kedua tepi pilihan supaya bagian di luar pilihan
+ * tidak ikut berubah.
+ */
+export function touchManualRange(
+  segments: ManualSegment[],
+  start: number,
+  end: number,
+  touch: Partial<Pick<ManualSegment, 'gain' | 'fadeInSeconds' | 'fadeOutSeconds'>>,
+): ManualSegment[] {
+  const split = splitManualAt(splitManualAt(segments, start), end)
+  return cleanManual(
+    split.map((segment) => {
+      const inside = segment.start >= start - EPS && segment.end <= end + EPS
+      return inside ? { ...segment, ...touch } : segment
+    }),
+  )
+}
+
+export function manualResultSeconds(segments: ManualSegment[]): number {
+  return segments.reduce((sum, segment) => sum + segment.end - segment.start, 0)
+}
+
+/** Volume bagian terpilih saat ini (1 bila pilihan belum jadi potongan). */
+export function manualRangeGain(
+  segments: ManualSegment[],
+  start: number,
+  end: number,
+): number {
+  const hit = segments.find(
+    (segment) => segment.start < end - EPS && segment.end > start + EPS,
+  )
+  return hit?.gain ?? 1
+}
