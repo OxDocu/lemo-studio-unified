@@ -32,6 +32,7 @@ import {
   detectSilences,
 } from '../lib/audioEdit'
 import { listCaptionPresets, listTextAnimationPresets } from '../lib/captions'
+import { captionPresetStyle } from '../lib/captionPresetStyles'
 import { clipperTranscribe } from '../lib/clipper'
 import { pickFile } from '../lib/filePicker'
 import { oneSheetPrepareTranscriptAudio, oneSheetRender } from '../lib/oneSheet'
@@ -195,7 +196,24 @@ export function OneSheetPage() {
   const [materialTab, setMaterialTab] = useState<'bahan' | 'audio' | 'teks' | 'caption' | 'efek'>('bahan')
   const [settingsTab, setSettingsTab] = useState<'video' | 'audio' | 'caption' | 'transkrip'>('caption')
   const [captionPresets, setCaptionPresets] = useState<{ id: string; name: string }[]>([
+    { id: 'kata-tebal-putih', name: 'Kata Tebal Putih' },
+    { id: 'kata-anton-kuning', name: 'Kata Anton Kuning' },
+    { id: 'kata-bangers', name: 'Kata Bangers' },
+    { id: 'kata-kotak-merah', name: 'Kata Kotak Merah' },
+    { id: 'baris-isi-kuning', name: 'Baris Isi Kuning' },
+    { id: 'baris-kotak-hitam', name: 'Baris Kotak Hitam' },
+    { id: 'baris-kotak-kuning', name: 'Baris Kotak Kuning' },
+    { id: 'baris-neon-mint', name: 'Baris Neon Mint' },
+    { id: 'stiker-putih', name: 'Stiker Putih' },
+    { id: 'kotak-kaca', name: 'Kotak Kaca' },
     { id: 'stabilo-lime', name: 'Stabilo Lime' },
+    { id: 'neon-pink', name: 'Neon Pink' },
+    { id: 'bayangan-pop', name: 'Bayangan Pop' },
+    { id: 'outline-komik', name: 'Outline Komik' },
+    { id: 'tekan-warna-kuning', name: 'Tekan Warna Kuning' },
+    { id: 'tekan-besar', name: 'Tekan Besar' },
+    { id: 'tekan-garis-bawah', name: 'Tekan Garis Bawah' },
+    { id: 'tekan-ungu-kotak-gelap', name: 'Tekan Ungu Kotak Gelap' },
   ])
   const [animations, setAnimations] = useState<{ id: string; name: string }[]>([
     { id: 'pop', name: 'Pop' },
@@ -1416,19 +1434,74 @@ export function OneSheetPage() {
                   />
                   Bakar caption ke hasil render
                 </label>
-                <label className="one-sheet-field">
-                  Model caption
-                  <select
-                    value={project.captionStyle.presetId}
-                    onChange={(e) => edit({
-                      captionStyle: { ...project.captionStyle, presetId: e.target.value },
+                <div className="one-sheet-field">
+                  <span>Model caption</span>
+                  <div className="one-sheet-caption-models" data-testid="caption-models">
+                    {captionPresets.map((preset) => {
+                      const style = captionPresetStyle(preset.id)
+                      const selected = project.captionStyle.presetId === preset.id
+                      const shadows: string[] = []
+                      if (style.outlineWidth > 0) {
+                        const w = style.outlineWidth
+                        shadows.push(
+                          `${w}px 0 0 ${style.outlineColor}`,
+                          `-${w}px 0 0 ${style.outlineColor}`,
+                          `0 ${w}px 0 ${style.outlineColor}`,
+                          `0 -${w}px 0 ${style.outlineColor}`,
+                        )
+                      }
+                      if (style.shadowOffset > 0) {
+                        shadows.push(
+                          `${style.shadowOffset}px ${style.shadowOffset}px 0 ${style.shadowColor ?? 'rgba(0,0,0,0.55)'}`,
+                        )
+                      }
+                      if (style.glowColor) shadows.push(`0 0 10px ${style.glowColor}`)
+                      const highlightStyle: React.CSSProperties = {
+                        color: style.emphasis === 'none' ? undefined : style.highlightColor,
+                        textDecoration: style.emphasis === 'underline_active'
+                          ? `underline ${style.highlightColor} 3px` : undefined,
+                        display: 'inline-block',
+                        transform: style.emphasis === 'scale_active'
+                          ? `scale(${style.emphasisScale})` : undefined,
+                      }
+                      return (
+                        <button
+                          key={preset.id} type="button"
+                          data-testid={`caption-model-${preset.id}`}
+                          aria-pressed={selected}
+                          title={preset.name}
+                          className={selected
+                            ? 'one-sheet-caption-model selected'
+                            : 'one-sheet-caption-model'}
+                          onClick={() => edit({
+                            captionStyle: { ...project.captionStyle, presetId: preset.id },
+                          })}
+                        >
+                          <span className="one-sheet-caption-model-preview">
+                            <span
+                              className="one-sheet-caption-model-sample"
+                              style={{
+                                fontFamily: style.fontFamily,
+                                fontWeight: style.fontWeight,
+                                fontSize: `${Math.round(14 * style.sizeScale)}px`,
+                                letterSpacing: `${style.letterSpacing}px`,
+                                textTransform: style.uppercase ? 'uppercase' : 'none',
+                                color: style.textColor,
+                                background: style.boxColor ?? 'transparent',
+                                textShadow: shadows.join(', ') || undefined,
+                              }}
+                            >
+                              Cukur <span style={highlightStyle}>gampang</span>
+                            </span>
+                          </span>
+                          <span className="one-sheet-caption-model-name">
+                            {selected ? '✓ ' : ''}{preset.name}
+                          </span>
+                        </button>
+                      )
                     })}
-                  >
-                    {captionPresets.map((preset) => (
-                      <option key={preset.id} value={preset.id}>{preset.name}</option>
-                    ))}
-                  </select>
-                </label>
+                  </div>
+                </div>
                 <div className="one-sheet-row">
                   <label className="one-sheet-check">
                     <input

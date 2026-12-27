@@ -512,3 +512,46 @@
   border-right: 2px solid #fb923c;
   pointer-events: none;
 }
+
+/* Tab Caption: kartu gambar contoh tiap model caption. */
+.one-sheet-caption-models {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.one-sheet-caption-model {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid #34363c;
+  border-radius: 10px;
+  background: #1b1c20;
+  color: inherit;
+  cursor: pointer;
+  text-align: center;
+}
+.one-sheet-caption-model:hover { border-color: #4b4e57; }
+.one-sheet-caption-model.selected {
+  border-color: #14b8a6;
+  box-shadow: 0 0 0 1px #14b8a6 inset;
+}
+.one-sheet-caption-model-preview {
+  display: grid;
+  place-items: center;
+  min-height: 58px;
+  padding: 8px 4px;
+  border-radius: 7px;
+  background: linear-gradient(160deg, #4a3a2c, #23272e 55%, #14161a);
+  overflow: hidden;
+}
+.one-sheet-caption-model-sample {
+  line-height: 1.15;
+  padding: 2px 7px;
+  border-radius: 5px;
+  text-align: center;
+}
+.one-sheet-caption-model-name { font-size: 12px; color: #c9ccd2; }
+.one-sheet-caption-model.selected .one-sheet-caption-model-name { color: #2dd4bf; }

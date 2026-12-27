@@ -98,3 +98,13 @@ transkrip mengikuti hasil edit, render final satu encode.
   (seret 20–45% waveform -> pilihan tampil, Hapus -> hasil 00:45 jadi 00:33),
   `131-satu-lembar-tab-video-tanpa-audio.png` (tab Video tanpa kontrol
   suara). Nol page error. Compile Tauri + bukti Windows menunggu pengguna.
+
+## Model caption bergambar (27 Des 2026 malam)
+- Tab Caption: dropdown nama model diganti grid kartu contoh visual
+  18 model (gaya dari `captionPresetStyles`, cermin preset caption-core):
+  contoh teks "Cukur gampang" dengan font/warna/kotak/outline/glow/
+  penekanan kata tiap model di atas latar mirip frame video, nama di bawah,
+  terpilih berbingkai teal + centang. Daftar cadangan 18 model lengkap
+  dipakai sebelum daftar Tauri termuat.
+- Tes: screenshot `132-satu-lembar-model-caption.png` (18 kartu, 0 dropdown,
+  klik Neon Pink terpilih), build hijau, oxlint 0 error, unit 30/30.
