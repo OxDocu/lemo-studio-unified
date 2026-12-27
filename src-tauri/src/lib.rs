@@ -5917,6 +5917,42 @@ async fn one_sheet_prepare_transcript_audio(
             let wav = one_sheet_voice_over_wav(&render_app, voice_over)?;
             extras.push(one_sheet_voice_over_clip(voice_over, &wav));
         }
+        // Voice over dulu, video belum ada: transkrip dari WAV VO hasil
+        // edit saja (dengan jeda awal sesuai posisinya), tanpa memaksa
+        // timeline video terisi.
+        if request.segments.is_empty() {
+            if let Some(voice_over) = &request.voice_over {
+                let wav = one_sheet_voice_over_wav(&render_app, voice_over)?;
+                if let Some(parent) = render_path.parent() {
+                    fs::create_dir_all(parent).map_err(|error| {
+                        format!("Folder audio sementara gagal dibuat: {error}")
+                    })?;
+                }
+                let delay_ms = (voice_over.start_at_seconds.max(0.0) * 1000.0).round() as i64;
+                let total = voice_over.start_at_seconds.max(0.0) + voice_over.edited_seconds;
+                let status = Command::new("ffmpeg")
+                    .args(["-y", "-i"])
+                    .arg(&wav)
+                    .args([
+                        "-af",
+                        &format!("adelay={delay_ms}:all=1,apad,atrim=0:{total:.3}"),
+                        "-ar",
+                        "16000",
+                        "-ac",
+                        "1",
+                    ])
+                    .arg(&render_path)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .map_err(|error| format!("FFmpeg gagal jalan: {error}"))?;
+                if !status.success() {
+                    return Err("Siapkan audio transkrip dari voice over gagal.".to_string());
+                }
+                return Ok(total);
+            }
+            return Err("Muat voice over atau video dulu sebelum transkrip.".to_string());
+        }
         let mut emit = |percent: f64| {
             emit_potong_progress(&render_app, "audio", 20.0 + percent * 0.8)
         };

@@ -577,8 +577,8 @@ export function OneSheetPage() {
   }
 
   async function handleTranscribe() {
-    if (project.videoSegments.length === 0) {
-      setError('Muat video dulu, transkrip mengikuti garis waktu gabungan.')
+    if (project.videoSegments.length === 0 && !vo) {
+      setError('Muat voice over atau video dulu, transkrip mengikuti garis waktu gabungan.')
       return
     }
     setBusy('transkrip')
@@ -980,12 +980,18 @@ export function OneSheetPage() {
             ))}
           </div>
           <div className="one-sheet-material-actions">
-            <button type="button" className="button" onClick={() => void pickVideo()} disabled={busy !== ''}>
+            <button type="button" className="button" data-testid="import-video" onClick={() => void pickVideo()} disabled={busy !== ''}>
               <Plus size={15} /> Impor Video
+            </button>
+            <button type="button" className="button" data-testid="import-voiceover" onClick={() => void pickVoiceOver()} disabled={busy !== ''}>
+              <FileAudio size={15} /> {busy === 'voiceover' ? 'Memuat…' : 'Impor Audio / Voice Over'}
+            </button>
+            <button type="button" className="button" data-testid="import-music" onClick={() => void pickMusic()} disabled={busy !== ''}>
+              <Music size={15} /> {busy === 'musik' ? 'Memuat…' : 'Impor Musik'}
             </button>
           </div>
           <div className="one-sheet-material-list">
-            {materialTab !== 'audio' && [...new Map(project.videoSegments.map((seg) => [seg.sourcePath, seg])).values()].map((seg) => {
+            {materialTab === 'bahan' && [...new Map(project.videoSegments.map((seg) => [seg.sourcePath, seg])).values()].map((seg) => {
               const frame = assets[seg.sourcePath]?.framePaths?.[0]
               const frameSrc = frame
                 ? (frame.startsWith('http') || frame.startsWith('blob:') || frame.startsWith('/')
@@ -1007,7 +1013,7 @@ export function OneSheetPage() {
                 </button>
               )
             })}
-            {materialTab === 'audio' && vo && (
+            {(materialTab === 'bahan' || materialTab === 'audio') && vo && (
               <button
                 type="button" className="one-sheet-material-card"
                 onClick={() => { setSettingsTab('audio'); seek(vo.placement.startAtSeconds) }}
@@ -1026,7 +1032,7 @@ export function OneSheetPage() {
                 </span>
               </button>
             )}
-            {materialTab === 'audio' && project.musicClips.map((clip) => (
+            {(materialTab === 'bahan' || materialTab === 'audio') && project.musicClips.map((clip) => (
               <button
                 key={clip.id} type="button" className="one-sheet-material-card"
                 onClick={() => { setSettingsTab('audio'); seek(clip.startAtSeconds) }}
@@ -1039,14 +1045,23 @@ export function OneSheetPage() {
                 </span>
               </button>
             ))}
+            {(materialTab === 'teks' || materialTab === 'caption' || materialTab === 'efek') && (
+              <p className="one-sheet-hint">
+                {materialTab === 'teks'
+                  ? 'Teks transkrip diedit di tab Transkrip kanan.'
+                  : materialTab === 'caption'
+                    ? 'Model caption dipilih dari gambar contoh di tab Caption kanan.'
+                    : 'Efek video (transform, kecepatan, sesuaikan) di tab Video kanan.'}
+              </p>
+            )}
             {project.videoSegments.length === 0 && !vo && project.musicClips.length === 0 && (
               <p className="one-sheet-hint">
-                Belum ada bahan. Impor video di sini; suara dimuat dari tab Audio di kanan.
+                Belum ada bahan. Impor video, audio/voice over, atau musik dari tombol di atas.
               </p>
             )}
           </div>
           <p className="one-sheet-hint">
-            Video terpasang di timeline. Semua suara (voice over, suara bawaan, musik) diatur di tab Audio.
+            Semua bahan terpasang di timeline. Volume suara (voice over, suara bawaan, musik) tetap diatur di tab Audio.
           </p>
         </aside>
 
@@ -1607,7 +1622,7 @@ export function OneSheetPage() {
                 <button
                   type="button" className="button" data-testid="transcribe"
                   onClick={() => void handleTranscribe()}
-                  disabled={busy !== '' || project.videoSegments.length === 0}
+                  disabled={busy !== '' || (project.videoSegments.length === 0 && !vo)}
                 >
                   <WandSparkles size={15} />
                   {busy === 'transkrip' ? 'Transkrip…' : 'Transkrip Otomatis'}
@@ -2004,7 +2019,7 @@ export function OneSheetPage() {
               </div>
 
               <div className="one-sheet-track music" data-testid="lane-music" onPointerDown={laneSeek}>
-                {materialTab === 'audio' && project.musicClips.map((clip) => (
+                {project.musicClips.map((clip) => (
                   <span
                     key={clip.id} className="one-sheet-block music"
                     style={{
