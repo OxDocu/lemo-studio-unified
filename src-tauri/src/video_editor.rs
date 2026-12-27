@@ -354,6 +354,82 @@ impl ExtraClip {
 
 const MAX_EXTRA_CLIPS: usize = 30;
 
+/// Cover klip pertama: frame video pilihan atau gambar unggahan,
+/// ditempel hanya pada frame pertama hasil render + teks cover.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoverSettings {
+    /// "frame" | "image"
+    pub source: String,
+    pub source_path: String,
+    #[serde(default)]
+    pub source_name: String,
+    #[serde(default)]
+    pub frame_seconds: f64,
+    #[serde(default)]
+    pub text: String,
+}
+
+impl CoverSettings {
+    pub fn validate(&self) -> Result<(), String> {
+        if !["frame", "image"].contains(&self.source.as_str()) {
+            return Err("Jenis cover tidak dikenal. Pilih frame saat ini atau gambar.".to_string());
+        }
+        if !Path::new(&self.source_path).is_file() {
+            return Err(format!("File cover tidak ditemukan: {}", self.source_path));
+        }
+        if !self.frame_seconds.is_finite() || self.frame_seconds < 0.0 {
+            return Err("Waktu frame cover tidak valid.".to_string());
+        }
+        if self.text.chars().count() > 80 {
+            return Err("Teks cover maksimal 80 karakter.".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// Tempel cover sesudah keluaran timeline/caption: input cover adalah
+/// input FFmpeg terakhir (`input_index`), overlay + teks hanya frame 0.
+pub fn append_cover_filter(graph: &str, cover: &CoverSettings, input_index: usize) -> String {
+    let base = graph.replace("[vout]", "[vprecover]");
+    let stream = if cover.source == "frame" {
+        format!(
+            "[{input_index}:v]trim=start={}:end={},setpts=PTS-STARTPTS,\
+             scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:force_original_aspect_ratio=increase,\
+             crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},setsar=1,fps={OUTPUT_FPS},format=yuv420p[coverimg]",
+            fmt_graph(cover.frame_seconds),
+            fmt_graph(cover.frame_seconds + 0.1),
+        )
+    } else {
+        format!(
+            "[{input_index}:v]scale={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:\
+             force_original_aspect_ratio=increase,crop={OUTPUT_WIDTH}:{OUTPUT_HEIGHT},\
+             setsar=1,fps={OUTPUT_FPS},format=yuv420p[coverimg]"
+        )
+    };
+    let overlay = "[vprecover][coverimg]overlay=0:0:enable='eq(n,0)':eof_action=pass[coverbase]"
+        .to_string();
+    let text = cover.text.trim();
+    let finish = if text.is_empty() {
+        "[coverbase]null[vout]".to_string()
+    } else {
+        let fontsize = if text.chars().count() > 42 {
+            48
+        } else if text.chars().count() > 24 {
+            60
+        } else {
+            76
+        };
+        format!(
+            "[coverbase]drawtext=text='{}':fontsize={fontsize}:fontcolor=white:\
+             box=1:boxcolor=black@0.55:boxborderw=22:x=(w-text_w)/2:y=h*0.12:\
+             enable='eq(n,0)'[vout]",
+            escape_drawtext(text)
+        )
+    };
+    format!("{base};{stream};{overlay};{finish}")
+}
+
 pub fn validate_extra_clips(extras: &[ExtraClip]) -> Result<(), String> {
     if extras.len() > MAX_EXTRA_CLIPS {
         return Err(format!("Maksimal {MAX_EXTRA_CLIPS} klip jalur tambahan sekali render."));
@@ -1091,7 +1167,7 @@ pub fn render_timeline_mp4_extras(
     output_path: &Path,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
-    render_timeline_mp4_captioned(segments, extras, native_audio, output_path, None, on_progress)
+    render_timeline_mp4_captioned(segments, extras, native_audio, output_path, None, None, on_progress)
 }
 
 /// Tempel filter caption ASS sesudah keluaran video timeline:
@@ -1116,11 +1192,15 @@ pub fn render_timeline_mp4_captioned(
     native_audio: &NativeAudioSettings,
     output_path: &Path,
     caption_dir: Option<&Path>,
+    cover: Option<&CoverSettings>,
     on_progress: &mut dyn FnMut(f64),
 ) -> Result<f64, String> {
     validate_segments(segments)?;
     validate_extra_clips(extras)?;
     native_audio.validate()?;
+    if let Some(cover) = cover {
+        cover.validate()?;
+    }
     let segments = &native_audio.apply(segments);
     if let Some(parent) = output_path.parent() {
         if !parent.as_os_str().is_empty() && !parent.is_dir() {
@@ -1151,12 +1231,29 @@ pub fn render_timeline_mp4_captioned(
     } else {
         graph
     };
+    let graph = if let Some(cover) = cover {
+        let cover_input = segments.len()
+            + extras.iter().filter(|c| c.kind != "teks").count();
+        append_cover_filter(&graph, cover, cover_input)
+    } else {
+        graph
+    };
     let total = extras.iter().map(|c| c.end_at_seconds())
         .fold(timeline_duration(segments), f64::max);
     let mut args = input_args(segments);
     for clip in extras.iter().filter(|c| c.kind != "teks") {
         args.push("-i".into());
         args.push(clip.source_path.clone());
+    }
+    if let Some(cover) = cover {
+        if cover.source == "image" {
+            args.push("-loop".into());
+            args.push("1".into());
+            args.push("-t".into());
+            args.push("0.1".into());
+        }
+        args.push("-i".into());
+        args.push(cover.source_path.clone());
     }
     args.extend([
         "-filter_complex".into(),
@@ -1479,6 +1576,28 @@ mod tests {
         assert_eq!(captioned.matches("[vout]").count(), 1, "{captioned}");
         assert!(captioned.contains("[vpre]ass=sub.ass:fontsdir=fonts[vout]"));
         assert!(captioned.contains("[aout]"));
+    }
+
+    #[test]
+    fn cover_filter_first_frame_only() {
+        let segments = [segment(0.0, 6.0, 1.0, "none", 0.5)];
+        let graph = build_filtergraph(&segments, &[source(true)]);
+        let cover = CoverSettings {
+            source: "frame".into(),
+            source_path: "kemei.mp4".into(),
+            source_name: "kemei.mp4".into(),
+            frame_seconds: 12.5,
+            text: "Cukur gampang: 3 kepala".into(),
+        };
+        let covered = append_cover_filter(&graph, &cover, 1);
+        assert_eq!(covered.matches("[vout]").count(), 1, "{covered}");
+        assert!(covered.contains("[1:v]trim=start=12.500:end=12.600"), "{covered}");
+        assert!(covered.contains("overlay=0:0:enable='eq(n,0)'"), "{covered}");
+        assert!(covered.contains("drawtext=text='Cukur gampang\\: 3 kepala'"), "{covered}");
+        let image = CoverSettings { source: "image".into(), text: String::new(), ..cover };
+        let covered = append_cover_filter(&graph, &image, 2);
+        assert!(covered.contains("[2:v]scale=1080:1920"), "{covered}");
+        assert!(covered.contains("[coverbase]null[vout]"), "{covered}");
     }
 
     #[test]

@@ -99,6 +99,16 @@ export interface VoiceOverState {
   placement: VoiceOverPlacement
 }
 
+export interface OneSheetCover {
+  /** frame = frame video saat dipilih; image = gambar unggahan. */
+  source: 'frame' | 'image'
+  sourcePath: string
+  sourceName: string
+  /** Detik di file sumber untuk source frame; 0 untuk gambar. */
+  frameSeconds: number
+  text: string
+}
+
 export interface CaptionStyleState {
   useCaption: boolean
   presetId: string
@@ -131,6 +141,7 @@ export interface OneSheetProject {
   transcriptPieces: TimePiece[]
   transcriptStale: boolean
   captionStyle: CaptionStyleState
+  cover: OneSheetCover | null
   playheadSeconds: number
   selection: OneSheetSelection
   zoom: number
@@ -175,6 +186,7 @@ export function createOneSheetProject(title = ''): OneSheetProject {
     transcriptPieces: [],
     transcriptStale: false,
     captionStyle: { ...DEFAULT_CAPTION_STYLE },
+    cover: null,
     playheadSeconds: 0,
     selection: { kind: null, id: null, range: null },
     zoom: 1,
@@ -309,6 +321,9 @@ export function oneSheetSignature(project: OneSheetProject): string {
       volume: c.volume,
     })),
     captionStyle: project.captionStyle,
+    cover: project.cover
+      ? { ...project.cover, frameSeconds: round(project.cover.frameSeconds) }
+      : null,
   })
 }
 

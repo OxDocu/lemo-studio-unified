@@ -108,3 +108,21 @@ transkrip mengikuti hasil edit, render final satu encode.
   dipakai sebelum daftar Tauri termuat.
 - Tes: screenshot `132-satu-lembar-model-caption.png` (18 kartu, 0 dropdown,
   klik Neon Pink terpilih), build hijau, oxlint 0 error, unit 30/30.
+
+## Cover klip pertama (27 Des 2026 malam)
+- Tombol Cover di klip video pertama timeline (pola CapCut) membuka
+  panel Cover di tab Video: Pakai frame saat ini (playhead, menunggu
+  seek selesai sebelum tangkap pratinjau), Unggah gambar, teks cover
+  maks 80 karakter, pratinjau panel + overlay preview tengah, hapus cover.
+- State cover di model proyek + signature hasil; dikirim ke
+  `one_sheet_render` sebagai `cover`.
+- Backend `CoverSettings` + `append_cover_filter`: input cover terakhir,
+  overlay frame/gambar crop-fill 1080x1920 + drawtext hanya frame 0
+  (`enable='eq(n,0)'`), sesudah caption, tetap satu encode.
+- Tes: unit model 10/10 (cover signature), gabungan oneSheet+audioEdit
+  31/31, build hijau, oxlint 0 error (1 warning lama), screenshot mock
+  Kemei `133-satu-lembar-cover.png` (tombol Cover, frame 01:17,1, teks
+  tampil di pratinjau + overlay, overflow 0, nol page error), render
+  FFmpeg Kemei frame cover + teks 1080x1920 30fps 4,03 dtk (frame 0
+  terbukti cover+teks), render gambar cover 2,03 dtk. Cargo tidak ada
+  di mesin Muse; compile Tauri + bukti Windows menunggu pengguna.
