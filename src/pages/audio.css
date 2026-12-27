@@ -765,16 +765,24 @@
 }
 .audio-marker {
   position: absolute;
-  top: 2px;
-  transform: translateX(-1px);
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  margin-left: -7px;
+  padding: 2px 0 0 6px;
+  border: 0;
+  background: transparent;
+  transform: none;
   color: #ffd166;
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
   z-index: 4;
 }
+.audio-marker:hover { background: rgba(255, 209, 102, 0.14); }
 .audio-marker::after {
   content: '';
   position: absolute;
-  left: 1px;
+  left: 7px;
   top: 13px;
   width: 1px;
   height: 104px;

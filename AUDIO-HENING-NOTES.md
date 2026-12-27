@@ -262,3 +262,27 @@ putar berulang, dan dengar hasil urutan edit di Windows pengguna
 menunggu `git pull`. Clipboard potong/salin internal app, bukan
 clipboard sistem. Fade tetap 0,5 dtk. Peak waveform zoom dibatasi
 resolusi peak analisa (maks 360 batang sumber).
+
+## Perbaikan play sesudah hapus + penanda kuning (27 Des 2026)
+
+- Penyebab play tidak jalan sesudah hapus bagian: file hasil masih
+  dimuat elemen audio WebView; di Windows file itu terkunci sehingga
+  proses ulang (yang dipicu klik Play) gagal menimpa hasil, ditambah
+  URL asset yang sama bisa diputar dari cache lama. Sekarang
+  `unloadPlayback()` melepas file hasil sebelum proses menimpanya,
+  URL putar hasil diberi penanda signature edit, dan seek+play
+  menunggu metadata siap.
+- Garis kuning = penanda (bendera kuning + garis vertikal), beda
+  dari pilihan oranye (area terpilih + pegangan oranye). Penanda
+  dulu `pointer-events:none` dan hanya bisa dihapus dengan M persis
+  di playhead, jadi terasa tidak bisa hilang. Sekarang klik garis/
+  bendera kuning menghapus penanda itu, tombol FlagOff menghapus
+  penanda terdekat dari playhead, M tetap toggle di playhead.
+  Klik di tempat lain / transport / Play tidak menghapus penanda
+  maupun pilihan oranye; pilihan hanya berubah saat seret memilih
+  bagian baru atau aksi edit (hapus/potong/trim).
+- Tes mock Tauri: penanda tetap sesudah klik di tempat lain, hilang
+  sesudah klik garisnya; pilihan tetap sesudah klik Play; hapus
+  pilihan lalu Play dengan simulasi lock Windows: sebelum perbaikan
+  proses gagal dan audio paused, sesudah perbaikan proses jalan,
+  durasi hasil 8,0 dtk, audio playing dan playhead bergerak.

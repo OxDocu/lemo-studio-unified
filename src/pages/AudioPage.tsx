@@ -9,6 +9,7 @@ import {
   Crop,
   Ear,
   Flag,
+  FlagOff,
   FolderOpen,
   Gauge,
   Maximize,
@@ -172,6 +173,7 @@ export function AudioPage() {
   const selectMovedRef = useRef(false)
   const stopAtRef = useRef<number | null>(null)
   const loadedPlaybackKeyRef = useRef('')
+  const loadedPlaybackPathRef = useRef('')
   const loadedSignatureRef = useRef('')
   const playbackStartRef = useRef(0)
   const analyzedPathRef = useRef('')
@@ -371,6 +373,27 @@ export function AudioPage() {
     }
   }
 
+  /**
+   * Lepas file hasil dari elemen audio sebelum ditimpa proses.
+   * Di Windows file yang masih dimuat WebView terkunci, jadi sesudah
+   * edit (mis. hapus bagian) klik Play gagal memproses ulang hasil
+   * dan suara tidak jalan. Unload dulu, baru sidecar menulis ulang.
+   */
+  function unloadPlayback() {
+    const audio = audioRef.current
+    if (audio) {
+      audio.pause()
+      audio.removeAttribute('src')
+      audio.load()
+    }
+    loadedPlaybackKeyRef.current = ''
+    loadedPlaybackPathRef.current = ''
+    loadedSignatureRef.current = ''
+    stopAtRef.current = null
+    setPlaying(null)
+    setPaused(false)
+  }
+
   async function handleProcess(): Promise<ProcessAudioResult | null> {
     if (!plan || plan.segments.length === 0) {
       setError('Tidak ada bagian suara yang disimpan. Periksa trim dan buang hening.')
@@ -378,10 +401,12 @@ export function AudioPage() {
     }
     setBusy(true)
     setError('')
+    const output = outputPath.trim() || suggestedOutputPath(inputPath)
+    if (loadedPlaybackPathRef.current === output) unloadPlayback()
     try {
       const processed = await processAudio({
         inputPath: inputPath.trim(),
-        outputPath: outputPath.trim() || suggestedOutputPath(inputPath),
+        outputPath: output,
         keepSegments: processSegments,
         humRemoval,
         noiseReduction,
@@ -493,9 +518,26 @@ export function AudioPage() {
     if (!audio) return
     const key = `${which}:${path}:${which === 'asli' ? '' : signature}`
     if (loadedPlaybackKeyRef.current !== key) {
-      audio.src = convertFileSrc(path)
+      // URL hasil diberi penanda signature: file yang sama ditimpa
+      // sesudah edit tidak boleh diputar dari cache lama WebView.
+      const base = convertFileSrc(path)
+      audio.src =
+        which === 'asli'
+          ? base
+          : `${base}${base.includes('?') ? '&' : '?'}lemo=${encodeURIComponent(signature)}`
       audio.load()
       loadedPlaybackKeyRef.current = key
+      loadedPlaybackPathRef.current = path
+      // Tunggu metadata sebelum seek+play; seek sebelum siap bisa
+      // membuat play() menolak dan garis tidak bergerak.
+      if (audio.readyState < 1) {
+        await new Promise<void>((resolve) => {
+          const done = () => resolve()
+          audio.addEventListener('loadedmetadata', done, { once: true })
+          audio.addEventListener('error', done, { once: true })
+          window.setTimeout(done, 5000)
+        })
+      }
     }
     loadedSignatureRef.current = signature
     playbackStartRef.current = startWorking
@@ -510,6 +552,7 @@ export function AudioPage() {
     await audio.play().catch(() => {
       setError('Suara gagal diputar di aplikasi ini.')
       setPlaying(null)
+      setPaused(false)
     })
   }
 
@@ -877,11 +920,27 @@ export function AudioPage() {
   }
 
   function addMarker() {
+    pushHistory()
     setMarkers((current) =>
       current.some((marker) => Math.abs(marker - playhead) < 0.01)
         ? current.filter((marker) => Math.abs(marker - playhead) >= 0.01)
         : [...current, playhead].sort((a, b) => a - b),
     )
+  }
+
+  /** Hapus satu penanda kuning; klik garis/benderanya atau tombol FlagOff. */
+  function deleteMarker(index: number) {
+    pushHistory()
+    setMarkers((current) => current.filter((_, i) => i !== index))
+  }
+
+  function deleteNearestMarker() {
+    if (markers.length === 0) return
+    let nearest = 0
+    markers.forEach((marker, index) => {
+      if (Math.abs(marker - playhead) < Math.abs(markers[nearest] - playhead)) nearest = index
+    })
+    deleteMarker(nearest)
   }
 
   function onWavePointerDown(event: React.PointerEvent) {
@@ -1041,7 +1100,8 @@ export function AudioPage() {
                 <span className="audio-tool-sep" />
                 {toolButton('Urungkan Ctrl+Z', <Undo2 size={17} />, undoEdit, editHistory.length === 0)}
                 {toolButton('Ulangi Ctrl+Y', <Redo2 size={17} />, redoEdit, redoHistory.length === 0)}
-                {toolButton('Penanda M', <Flag size={17} />, addMarker)}
+                {toolButton('Penanda kuning M — klik garisnya untuk hapus', <Flag size={17} />, addMarker)}
+                {toolButton('Hapus penanda terdekat', <FlagOff size={17} />, deleteNearestMarker, markers.length === 0)}
                 {toolButton('Ulang pilihan L', <Repeat size={17} />, () => setLoopSelection((value) => !value), !selection, loopSelection)}
                 <span className="audio-tool-sep" />
                 {toolButton('Dengar hasil', <Ear size={17} />, () => void playWhich('hasil'), busy || manualClips.length === 0)}
@@ -1164,14 +1224,18 @@ export function AudioPage() {
                     />
                   ))}
                   {markers.map((marker, index) => (
-                    <div
+                    <button
                       key={`marker-${index}`}
+                      type="button"
                       className="audio-marker"
                       style={{ left: `${percent(marker)}%` }}
-                      title={`Penanda ${index + 1} · ${formatSecondsTenths(marker)}`}
+                      title={`Penanda kuning ${index + 1} · ${formatSecondsTenths(marker)} — klik untuk hapus`}
+                      aria-label={`Hapus penanda kuning ${index + 1}`}
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onClick={(event) => { event.stopPropagation(); deleteMarker(index) }}
                     >
                       <Flag size={11} />
-                    </div>
+                    </button>
                   ))}
                   {selection && (
                     <>
