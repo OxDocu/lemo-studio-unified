@@ -231,6 +231,7 @@ export function OneSheetPage() {
   const [mockUrls, setMockUrls] = useState<{ video: string; voiceOver: string } | null>(null)
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('')
   const [showCoverPreview, setShowCoverPreview] = useState(false)
+  const [coverTextDraft, setCoverTextDraft] = useState('')
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const voiceRef = useRef<HTMLAudioElement | null>(null)
   const musicRef = useRef<HTMLAudioElement | null>(null)
@@ -544,7 +545,7 @@ export function OneSheetPage() {
         sourcePath: segment.sourcePath,
         sourceName: segment.sourceName,
         frameSeconds,
-        text: project.cover?.text ?? '',
+        text: project.cover?.text ?? coverTextDraft,
       },
     })
     setShowCoverPreview(true)
@@ -562,7 +563,7 @@ export function OneSheetPage() {
         sourcePath: path,
         sourceName: fileName(path),
         frameSeconds: 0,
-        text: project.cover?.text ?? '',
+        text: project.cover?.text ?? coverTextDraft,
       },
     })
     setShowCoverPreview(true)
@@ -607,6 +608,10 @@ export function OneSheetPage() {
       setError('Caption basi sesudah edit. Transkrip ulang dulu, atau matikan caption.')
       return
     }
+    if (!isTauri()) {
+      setError('Render final hanya jalan di aplikasi desktop Lemo, bukan di browser.')
+      return
+    }
     stopPlayback()
     setBusy('render')
     setError('')
@@ -628,7 +633,29 @@ export function OneSheetPage() {
   function laneSeek(event: React.PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    seek(ratio * total)
+    const time = ratio * total
+    // Klik di lane Video/Suara bawaan sekaligus memilih klip di bawah
+    // kursor, jadi klip hasil potong yang sempit tetap bisa dipilih
+    // lalu dihapus walau klik tidak tepat mengenai tombol klipnya.
+    const lane = event.currentTarget.dataset.testid
+    if (lane === 'lane-video' || lane === 'lane-native') {
+      const segs = projectRef.current.videoSegments
+      const videoEnd = segmentOffsets(segs).at(-1) !== undefined
+        ? (segmentOffsets(segs).at(-1) ?? 0)
+          + ((segs.at(-1)!.endSeconds - segs.at(-1)!.startSeconds) / segs.at(-1)!.speed)
+        : 0
+      const at = time <= videoEnd ? segmentAtTime(segs, time) : null
+      const seg = at ? segs[at.index] : null
+      if (seg) {
+        setProject((current) => applyProjectEdit(
+          setPlayhead(current, time),
+          { selection: { kind: 'video', id: seg.id, range: null } },
+        ))
+        syncMedia(time, playingRef.current)
+        return
+      }
+    }
+    seek(time)
   }
 
   function percent(time: number): string {
@@ -703,7 +730,10 @@ export function OneSheetPage() {
     const next = splitSegmentAt(
       project.videoSegments, at.index, project.playheadSeconds,
     )
-    if (!next) return
+    if (!next) {
+      setNotice('Playhead terlalu dekat tepi klip atau di luar video, geser sedikit lalu potong lagi.')
+      return
+    }
     pushHistory()
     edit({ videoSegments: next })
   }
@@ -1140,9 +1170,11 @@ export function OneSheetPage() {
                         data-testid="cover-text"
                         maxLength={80}
                         placeholder="Mis. Cukur gampang di rumah"
-                        value={cover?.text ?? ''}
-                        disabled={!cover}
-                        onChange={(e) => cover && edit({ cover: { ...cover, text: e.target.value } })}
+                        value={cover?.text ?? coverTextDraft}
+                        onChange={(e) => {
+                          setCoverTextDraft(e.target.value)
+                          if (cover) edit({ cover: { ...cover, text: e.target.value } })
+                        }}
                       />
                     </label>
                     {cover && (
@@ -1832,6 +1864,22 @@ export function OneSheetPage() {
                         ),
                       }}
                       title={`${segment.sourceName} ${formatClock(segment.startSeconds)}–${formatClock(segment.endSeconds)}`}
+                      data-testid={`video-clip-${index}`}
+                      aria-pressed={index === selectedIndex}
+                      onPointerDown={(event) => {
+                        event.stopPropagation()
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        const ratio = rect.width > 0
+                          ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
+                          : 0
+                        const clipSeconds = (segment.endSeconds - segment.startSeconds) / segment.speed
+                        const time = offsets[index] + ratio * clipSeconds
+                        setProject((current) => applyProjectEdit(
+                          setPlayhead(current, time),
+                          { selection: { kind: 'video', id: segment.id, range: null } },
+                        ))
+                        syncMedia(time, playingRef.current)
+                      }}
                       onClick={() => edit({
                         selection: { kind: 'video', id: segment.id, range: null },
                       })}
