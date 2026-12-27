@@ -128,3 +128,49 @@ Batasan: compile crate Tauri penuh tetap menunggu Windows pengguna
 (gdk-3.0 absen di komputer Muse); rasa seret pilihan dan dengar
 bagian di mesinnya belum terbukti. Fade tetap 0,5 dtk (klik lagi
 untuk membatalkan), belum ada atur durasi fade.
+
+## Hapus blok merah sekarang (27 Desember 2026)
+
+Keluhan pengguna sesudah mode Manual: blok merah hening masih
+dipertahankan di waveform, padahal memang mau dihapus; minta menu
+menghapusnya dulu. Mockup `112-hapus-blok-merah.png` disetujui.
+
+- Tombol merah **Hapus blok merah sekarang (X dtk)** di bawah
+  waveform, di samping kotak Hasil. Klik menerapkan rencana buang
+  hening (trim/bagi dua/kepekaan saat itu, sisa jeda kecil tetap)
+  permanen ke garis waktu kerja: blok merah hilang, waveform rapat
+  (peak/level hanya dari potongan simpan), durasi berubah, tombol
+  jadi "Blok merah sudah dihapus" nonaktif. Klik tetap menghapus
+  walau saklar buang hening otomatis sedang mati.
+- Model garis waktu rapat di `src/lib/audioEdit.ts`:
+  `committedSegments` = potongan file asli pembentuk garis waktu
+  kerja; semua edit otomatis/manual sesudahnya bekerja di koordinat
+  rapat, proses memetakan segmen rapat kembali ke file asli sekali
+  saja (`mapSegmentsThrough`, gain dikalikan, fade hanya di tepi
+  yang memang tepinya) jadi hening yang sama tidak dibuang dua kali.
+  Sentuhan manual yang sudah ada sebelum klik dipertahankan lewat
+  `intersectManualSegments`. Deteksi hening berikutnya memakai
+  level rapat (`compactLevels`), jadi kepekaan dinaikkan bisa
+  menemukan blok merah baru di hasil rapat dan dihapus lagi.
+- Urungkan kini riwayat keadaan edit utuh (komit blok merah + edit
+  manual, 50 langkah): Urungkan sesudah klik mengembalikan blok
+  merah dan durasi asli; tombol Urungkan juga ada di baris dengar
+  mode Otomatis. Dengar asli melompati celah terhapus mengikuti
+  garis rapat; dengar bagian manual sesudah komit dari file hasil
+  supaya sambungannya rapat; preset/dengar hasil/kirim ke Edit
+  Video bekerja di hasil rapat.
+- Tes: unit 4 baru (rapat + tidak dobel buang, pemetaan melewati
+  sambungan gain/fade, irisan sentuhan manual, level/peak rapat),
+  `tests/audioEdit.test.mjs` 15/15, suite frontend 77/77, build
+  hijau, oxlint bersih. Audio dummy nada+hening 12 dtk lewat
+  `apply_keep_segments` sidecar: segmen rapat 8,16 dtk, manual hapus
+  1 dtk rapat jadi 7,16 dtk, nol frame hening panjang tersisa.
+  Screenshot app asli mock Tauri `113-hapus-blok-merah-asli.png`:
+  file 45 dtk 6 blok merah, tombol "(6,3 dtk)", klik -> 0 blok
+  merah, bar 360 -> 310, durasi 00:39, segmen proses total 38,75
+  dtk persis segmen sumber rapat, manual seret+hapus di hasil rapat
+  39 -> 33 dtk, Urungkan dua kali mengembalikan 6 blok merah 00:45,
+  overflow X 0, nol page error.
+
+Batasan: tidak ada perubahan Rust di batch ini; compile Tauri dan
+rasa klik/dengar di Windows pengguna menunggu `git pull`.

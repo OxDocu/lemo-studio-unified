@@ -298,3 +298,145 @@ export function manualRangeGain(
   )
   return hit?.gain ?? 1
 }
+
+/**
+ * Petakan segmen garis waktu kerja (rapat) ke segmen file asli.
+ * `baseSegments` adalah potongan file asli yang membentuk garis waktu
+ * kerja saat ini, berurutan; durasi kerja = jumlah durasinya. Segmen
+ * kerja yang melewati sambungan dibelah per potongan asli. Sentuhan
+ * volume potongan asli dan segmen kerja dikalikan; fade hanya menempel
+ * di tepi yang memang tepinya (fade kerja di awal/akhir segmen kerja,
+ * fade asli di awal/akhir potongan aslinya), jadi proses sesudah
+ * "Hapus blok merah" tidak membuang hening yang sama dua kali.
+ */
+export function mapSegmentsThrough(
+  segments: ManualSegment[],
+  baseSegments: ManualSegment[],
+): ManualSegment[] {
+  const base: { segment: ManualSegment; workStart: number; workEnd: number }[] = []
+  let cursor = 0
+  for (const segment of baseSegments) {
+    const length = Math.max(0, segment.end - segment.start)
+    base.push({ segment, workStart: cursor, workEnd: cursor + length })
+    cursor += length
+  }
+  const out: ManualSegment[] = []
+  for (const segment of segments) {
+    for (const piece of base) {
+      const overlapStart = Math.max(segment.start, piece.workStart)
+      const overlapEnd = Math.min(segment.end, piece.workEnd)
+      if (overlapEnd - overlapStart <= EPS) continue
+      const mapped: ManualSegment = {
+        start: piece.segment.start + (overlapStart - piece.workStart),
+        end: piece.segment.start + (overlapEnd - piece.workStart),
+      }
+      const gain = (piece.segment.gain ?? 1) * (segment.gain ?? 1)
+      if (Math.abs(gain - 1) > 0.001) mapped.gain = gain
+      const fadeIn = Math.max(
+        overlapStart <= segment.start + EPS ? segment.fadeInSeconds ?? 0 : 0,
+        overlapStart <= piece.workStart + EPS ? piece.segment.fadeInSeconds ?? 0 : 0,
+      )
+      if (fadeIn > 0) mapped.fadeInSeconds = fadeIn
+      const fadeOut = Math.max(
+        overlapEnd >= segment.end - EPS ? segment.fadeOutSeconds ?? 0 : 0,
+        overlapEnd >= piece.workEnd - EPS ? piece.segment.fadeOutSeconds ?? 0 : 0,
+      )
+      if (fadeOut > 0) mapped.fadeOutSeconds = fadeOut
+      out.push(mapped)
+    }
+  }
+  return cleanManual(out)
+}
+
+/**
+ * Iris potongan (dengan sentuhan volume/fade) dengan rentang simpan:
+ * bagian di luar rentang dibuang, sentuhan di dalam dipertahankan.
+ * Dipakai saat blok merah dihapus sesudah ada edit manual, supaya
+ * sentuhan manual tidak ikut hilang.
+ */
+export function intersectManualSegments(
+  segments: ManualSegment[],
+  keepRanges: KeepSegment[],
+): ManualSegment[] {
+  const out: ManualSegment[] = []
+  for (const segment of segments) {
+    for (const keep of keepRanges) {
+      const start = Math.max(segment.start, keep.start)
+      const end = Math.min(segment.end, keep.end)
+      if (end - start <= EPS) continue
+      const piece: ManualSegment = { start, end }
+      if (segment.gain !== undefined) piece.gain = segment.gain
+      if (start <= segment.start + EPS && segment.fadeInSeconds) {
+        piece.fadeInSeconds = segment.fadeInSeconds
+      }
+      if (end >= segment.end - EPS && segment.fadeOutSeconds) {
+        piece.fadeOutSeconds = segment.fadeOutSeconds
+      }
+      out.push(piece)
+    }
+  }
+  return cleanManual(out)
+}
+
+function insideSegments(time: number, segments: KeepSegment[]): boolean {
+  return segments.some((segment) => time >= segment.start && time < segment.end)
+}
+
+/**
+ * Level frame garis waktu rapat: hanya frame yang tengahnya berada di
+ * potongan yang disimpan. Deteksi hening sesudah blok merah dihapus
+ * bekerja di garis waktu ini, bukan file asli lagi.
+ */
+export function compactLevels(
+  levelsDb: number[],
+  frameSeconds: number,
+  baseSegments: KeepSegment[],
+): number[] {
+  if (frameSeconds <= 0) return levelsDb
+  return levelsDb.filter((_, index) =>
+    insideSegments((index + 0.5) * frameSeconds, baseSegments),
+  )
+}
+
+/** Peak waveform garis waktu rapat, sama seperti compactLevels. */
+export function compactPeaks(
+  peaks: number[],
+  sourceDurationSeconds: number,
+  baseSegments: KeepSegment[],
+): number[] {
+  if (peaks.length === 0 || sourceDurationSeconds <= 0) return peaks
+  const kept = peaks.filter((_, index) =>
+    insideSegments(((index + 0.5) / peaks.length) * sourceDurationSeconds, baseSegments),
+  )
+  return kept.length > 0 ? kept : peaks
+}
+
+/** Waktu garis waktu rapat -> waktu file asli (untuk Dengar asli). */
+export function workingTimeToSource(
+  time: number,
+  baseSegments: ManualSegment[],
+): number {
+  let cursor = 0
+  for (const segment of baseSegments) {
+    const length = segment.end - segment.start
+    if (time <= cursor + length) {
+      return segment.start + Math.max(0, time - cursor)
+    }
+    cursor += length
+  }
+  return baseSegments.length > 0 ? baseSegments[baseSegments.length - 1].end : time
+}
+
+/** Waktu file asli -> waktu garis waktu rapat; di celah terhapus lompat ke potongan berikut. */
+export function sourceTimeToWorking(
+  time: number,
+  baseSegments: ManualSegment[],
+): number {
+  let cursor = 0
+  for (const segment of baseSegments) {
+    if (time < segment.start) return cursor
+    if (time <= segment.end) return cursor + (time - segment.start)
+    cursor += segment.end - segment.start
+  }
+  return cursor
+}

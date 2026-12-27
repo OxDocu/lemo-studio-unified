@@ -1,14 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  compactLevels,
+  compactPeaks,
   deleteManualRange,
   detectSilences,
+  intersectManualSegments,
   manualRangeGain,
   manualResultSeconds,
+  mapSegmentsThrough,
   planKeepSegments,
+  sourceTimeToWorking,
   silenceSettings,
   splitManualAt,
   touchManualRange,
+  workingTimeToSource,
 } from '../src/lib/audioEdit.ts'
 
 // Level frame 0,1 dtk: suara -20 dB, hening -70 dB.
@@ -190,4 +196,91 @@ test('manual: fade hanya di bagian terpilih, luar tidak berubah', () => {
     { start: 8.2, end: 11.4, fadeInSeconds: 0.5, fadeOutSeconds: 0.5 },
     { start: 11.4, end: 25 },
   ])
+})
+
+
+test('hapus blok merah: garis waktu rapat, proses tidak dobel buang', () => {
+  // File 45 dtk pola pengguna: hening terdeteksi total dibuang 5,6 dtk
+  // (sisa jeda kecil tetap), hasil rapat 39,4 dtk.
+  const silences = [
+    { start: 0, end: 1.8 },
+    { start: 10, end: 10.45 },
+    { start: 20, end: 23.2 },
+    { start: 44.4, end: 45 },
+  ]
+  const redPlan = planKeepSegments({
+    durationSeconds: 45,
+    trimStart: 0,
+    trimEnd: 45,
+    silences,
+    removeSilence: true,
+    sensitivity: 55,
+    splitAt: null,
+    splitKeep: 'keduanya',
+  })
+  assert.ok(redPlan.removedSilenceSeconds > 5)
+  const committed = redPlan.segments
+  const rapat = manualResultSeconds(committed)
+  assert.ok(Math.abs(rapat - (45 - redPlan.removedSilenceSeconds)) < 0.001)
+  // Sesudah dihapus permanen, rencana otomatis di garis waktu rapat
+  // adalah identitas; dipetakan ke file asli hasilnya persis
+  // committed, bukan dibuang sekali lagi.
+  const identity = [{ start: 0, end: rapat }]
+  assert.deepEqual(mapSegmentsThrough(identity, committed), committed)
+  // Edit manual di hasil rapat: hapus 2 dtk pertama rapat.
+  const manual = deleteManualRange(identity, 0, 2)
+  const mapped = mapSegmentsThrough(manual, committed)
+  assert.ok(Math.abs(manualResultSeconds(mapped) - (rapat - 2)) < 0.001)
+  assert.ok(Math.abs(mapped[0].start - (committed[0].start + 2)) < 0.001)
+})
+
+test('petakan segmen melewati sambungan, gain dan fade dipertahankan', () => {
+  const base = [
+    { start: 2, end: 10, gain: 0.5, fadeInSeconds: 0.5 },
+    { start: 14, end: 20 },
+  ]
+  // Garis waktu rapat 14 dtk; pilihan 6-10 melewati sambungan di 8.
+  const mapped = mapSegmentsThrough(
+    [{ start: 6, end: 10, gain: 0.7, fadeInSeconds: 0.5, fadeOutSeconds: 0.5 }],
+    base,
+  )
+  assert.equal(mapped.length, 2)
+  assert.deepEqual(
+    mapped.map(({ start, end }) => [start, end]),
+    [[8, 10], [14, 16]],
+  )
+  assert.ok(Math.abs(mapped[0].gain - 0.35) < 0.001)
+  assert.equal(mapped[0].fadeInSeconds, 0.5)
+  assert.equal(mapped[0].fadeOutSeconds, undefined)
+  assert.equal(mapped[1].gain, 0.7)
+  assert.equal(mapped[1].fadeOutSeconds, 0.5)
+  // Fade potongan asli di awal garis waktu ikut terbawa identitas.
+  const identity = mapSegmentsThrough([{ start: 0, end: 14 }], base)
+  assert.equal(identity[0].fadeInSeconds, 0.5)
+  assert.equal(identity[0].gain, 0.5)
+})
+
+test('irisan sentuhan manual dengan rentang simpan blok merah', () => {
+  const manual = touchManualRange([{ start: 0, end: 25 }], 8.2, 11.4, { gain: 0.7 })
+  const kept = intersectManualSegments(manual, [
+    { start: 0, end: 9 },
+    { start: 12, end: 25 },
+  ])
+  assert.ok(Math.abs(manualResultSeconds(kept) - 22) < 0.001)
+  assert.equal(manualRangeGain(kept, 8.2, 9), 0.7)
+  assert.equal(manualRangeGain(kept, 12, 25), 1)
+})
+
+test('level dan peak garis waktu rapat hanya dari potongan simpan', () => {
+  const base = [{ start: 2, end: 4 }, { start: 6, end: 7 }]
+  const lv = levels([[2, -70], [2, -20], [2, -70], [1, -20]])
+  const compact = compactLevels(lv, 0.1, base)
+  assert.equal(compact.length, 30)
+  assert.ok(compact.every((level) => level === -20))
+  const peaks = Array.from({ length: 70 }, (_, i) => i)
+  const keptPeaks = compactPeaks(peaks, 7, base)
+  assert.equal(keptPeaks.length, 30)
+  assert.equal(workingTimeToSource(2.5, base), 6.5)
+  assert.equal(sourceTimeToWorking(6.5, base), 2.5)
+  assert.equal(sourceTimeToWorking(5, base), 2)
 })
