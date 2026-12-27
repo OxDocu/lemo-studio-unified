@@ -58,3 +58,15 @@ transkrip mengikuti hasil edit, render final satu encode.
   mastering -14), caption contoh terbakar terbukti di frame.
   Transkrip e2e memakai baris contoh, bukan Whisper (tidak ada di
   komputer Muse); compile Tauri penuh + bukti Windows belum ada.
+
+## Timeline zoom (27 Des 2026 malam)
+- Zoom 1–40x benar-benar memperlebar timeline (inner width = zoom x viewport),
+  scrollbar horizontal geser, Ctrl+scroll zoom berjangkar di kursor,
+  tombol -/+/slider, Pas layar (0), label zoom + durasi terlihat.
+- Penggaris waktu mengikuti zoom; playhead satu garis melintasi semua lane
+  dan timeline mengikuti playhead saat memutar.
+- Lane lebih tinggi: Video 64px filmstrip thumbnail asli, Suara bawaan 44px
+  waveform, Voice Over 72px waveform (batang bertambah saat zoom),
+  Musik 44px, Caption 40px.
+- Toolbar simbol: Potong, Hapus, Duplikat, Urungkan, Ulangi
+  (Ctrl+Z/Y, Delete, Ctrl+D). Klip terpilih berbingkai oranye.
