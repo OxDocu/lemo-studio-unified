@@ -1,20 +1,35 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  clipsDuration,
+  clipsPeaks,
+  clipsRangeGain,
+  clipsToEditedSegments,
+  clipsToProcessSegments,
   compactLevels,
   compactPeaks,
+  deleteClipsRange,
   deleteManualRange,
+  extractClips,
   detectSilences,
   formatSecondsTenths,
+  insertClipsAt,
   intersectManualSegments,
   manualRangeGain,
   manualResultSeconds,
   mapSegmentsThrough,
+  normalizeGainForRange,
   planKeepSegments,
+  remapClipsThroughKeep,
   resultTimeToWorking,
   sourceTimeToWorking,
+  shiftMarkersForDelete,
+  shiftMarkersForInsert,
+  silenceClipsRange,
   silenceSettings,
+  splitClipsAt,
   splitManualAt,
+  touchClipsRange,
   touchManualRange,
   workingTimeToResult,
   workingTimeToSource,
@@ -304,4 +319,121 @@ test('transport: waktu persepuluh dan pemetaan hasil ke waveform rapat', () => {
   assert.equal(resultTimeToWorking(5, segments), 7)
   assert.equal(resultTimeToWorking(8, segments), 12)
   assert.equal(resultTimeToWorking(11, segments), 15)
+})
+
+
+test('klip: potong/salin/tempel/duplikat urutan hasil rapat', () => {
+  const awal = [{ sourceStart: 0, sourceEnd: 25 }]
+  // Salin 8-11 lalu tempel di 20: hasil 28 dtk, urutan sumber berulang.
+  const salinan = extractClips(awal, 8, 11)
+  assert.deepEqual(salinan, [{ sourceStart: 8, sourceEnd: 11 }])
+  const ditempel = insertClipsAt(awal, 20, salinan)
+  assert.equal(clipsDuration(ditempel), 28)
+  assert.deepEqual(
+    ditempel.map((clip) => [clip.sourceStart, clip.sourceEnd]),
+    [[0, 20], [8, 11], [20, 25]],
+  )
+  // Potong (cut) = salin + hapus ripple; sisanya rapat tanpa celah.
+  const dipotong = deleteClipsRange(awal, 8, 11)
+  assert.equal(clipsDuration(dipotong), 22)
+  assert.deepEqual(
+    dipotong.map((clip) => [clip.sourceStart, clip.sourceEnd]),
+    [[0, 8], [11, 25]],
+  )
+  // Duplikat pilihan tepat sesudah pilihan.
+  const duplikat = insertClipsAt(awal, 11, extractClips(awal, 8, 11))
+  assert.equal(clipsDuration(duplikat), 28)
+  assert.deepEqual(
+    clipsToEditedSegments(duplikat).map((segment) => [segment.start, segment.end]),
+    [[0, 11], [11, 14], [14, 28]],
+  )
+})
+
+test('klip: hening, trim ke pilihan, bagi dua, volume, fade', () => {
+  const awal = [{ sourceStart: 0, sourceEnd: 25 }]
+  const hening = silenceClipsRange(awal, 8, 11)
+  assert.equal(clipsDuration(hening), 25)
+  assert.equal(hening[1].silence, true)
+  assert.equal(hening[1].gain, 0)
+  // Trim ke pilihan menyisakan pilihan saja.
+  assert.deepEqual(extractClips(awal, 8, 11), [{ sourceStart: 8, sourceEnd: 11 }])
+  // Bagi dua di garis merah.
+  assert.deepEqual(
+    splitClipsAt(awal, 6).map((clip) => [clip.sourceStart, clip.sourceEnd]),
+    [[0, 6], [6, 25]],
+  )
+  const disentuh = touchClipsRange(awal, 8, 11, { gain: 0.7, fadeInSeconds: 0.5 })
+  assert.equal(clipsRangeGain(disentuh, 8, 11), 0.7)
+  assert.equal(clipsRangeGain(disentuh, 0, 6), 1)
+  assert.equal(disentuh[1].fadeInSeconds, 0.5)
+  assert.equal(disentuh[0].fadeInSeconds, undefined)
+})
+
+test('klip: proses mempertahankan urutan/duplikat dan hening gain 0', () => {
+  const base = [{ start: 2, end: 12 }, { start: 14, end: 24 }]
+  const clips = [
+    { sourceStart: 8, sourceEnd: 11 },
+    { sourceStart: 0, sourceEnd: 3, silence: true, gain: 0 },
+    { sourceStart: 8, sourceEnd: 11, gain: 0.5 },
+  ]
+  const segments = clipsToProcessSegments(clips, base, 24)
+  // Klip pertama melewati sambungan base di rapat 10; duplikat tetap
+  // muncul lagi sesudah hening, tidak digabung/dibuang.
+  assert.deepEqual(
+    segments.map((segment) => [segment.start, segment.end, segment.gain ?? 1]),
+    [[10, 12, 1], [14, 15, 1], [0, 3, 0], [10, 12, 0.5], [14, 15, 0.5]],
+  )
+  // Hening lebih panjang dari file dipecah gain 0.
+  const panjang = clipsToProcessSegments(
+    [{ sourceStart: 0, sourceEnd: 50, silence: true, gain: 0 }],
+    base,
+    24,
+  )
+  assert.equal(panjang.reduce((sum, s) => sum + s.end - s.start, 0), 50)
+  assert.ok(panjang.every((segment) => segment.gain === 0))
+})
+
+test('klip: remap sesudah blok merah, peak hasil, normalkan, penanda', () => {
+  const clips = [
+    { sourceStart: 8, sourceEnd: 11, gain: 0.7 },
+    { sourceStart: 0, sourceEnd: 2, silence: true, gain: 0 },
+    { sourceStart: 8, sourceEnd: 11 },
+  ]
+  // Blok merah membuang 9-10 dari garis waktu kerja lama.
+  const remapped = remapClipsThroughKeep(clips, [
+    { start: 0, end: 9 },
+    { start: 10, end: 25 },
+  ])
+  assert.deepEqual(
+    remapped.map((clip) => [clip.sourceStart, clip.sourceEnd, clip.silence ?? false]),
+    [[8, 9, false], [9, 10, false], [0, 2, true], [8, 9, false], [9, 10, false]],
+  )
+  assert.equal(remapped[0].gain, 0.7)
+  // Peak hasil: hening nol, volume mengecilkan bar.
+  const peaks = clipsPeaks(
+    [
+      { sourceStart: 0, sourceEnd: 5, gain: 0.5 },
+      { sourceStart: 0, sourceEnd: 5, silence: true, gain: 0 },
+    ],
+    Array(10).fill(0.8),
+    10,
+    10,
+  )
+  assert.deepEqual(peaks.slice(0, 5), Array(5).fill(0.4))
+  assert.deepEqual(peaks.slice(5), Array(5).fill(0))
+  // Normalkan pilihan berpuncak 0,445 -> gain 2 (batas sidecar).
+  const gain = normalizeGainForRange(
+    [{ sourceStart: 0, sourceEnd: 10 }],
+    0,
+    10,
+    Array(10).fill(0.445),
+    10,
+  )
+  assert.ok(Math.abs(gain - 2) < 0.001)
+  assert.equal(
+    normalizeGainForRange([{ sourceStart: 0, sourceEnd: 10 }], 0, 10, Array(10).fill(0), 10),
+    null,
+  )
+  assert.deepEqual(shiftMarkersForDelete([2, 9, 15], 8, 11), [2, 12])
+  assert.deepEqual(shiftMarkersForInsert([2, 15], 11, 3), [2, 18])
 })

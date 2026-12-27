@@ -218,7 +218,8 @@ def apply_keep_segments(samples, sample_rate, keep_segments):
         if end - start > 0:
             piece = samples[start:end].copy()
             # Sentuhan manual per bagian: volume + fade masuk/keluar.
-            gain = float(segment.get("gain") or 1.0)
+            gain_value = segment.get("gain")
+            gain = 1.0 if gain_value is None else float(gain_value)
             if gain != 1.0:
                 piece *= max(0.0, min(2.0, gain))
             for key, at_start in (("fadeInSeconds", True), ("fadeOutSeconds", False)):

@@ -486,3 +486,362 @@ export function resultTimeToWorking(
   }
   return segments.length > 0 ? segments[segments.length - 1].end : time
 }
+
+/**
+ * Klip garis waktu edit manual (urutan hasil edit, bukan rentang file).
+ * `sourceStart/sourceEnd` menunjuk garis waktu kerja (sesudah blok
+ * merah dihapus, koordinat rapat); posisi klip di hasil adalah jumlah
+ * durasi klip sebelumnya. Model urutan ini yang memungkinkan
+ * potong/salin/tempel/duplikat/trim/hening seperti Audacity: hasil
+ * bisa lebih panjang dari file, urutan bisa berubah, dan hapus
+ * menggeser sisanya rapat (ripple), bukan meninggalkan celah.
+ */
+export interface ManualClip {
+  sourceStart: number
+  sourceEnd: number
+  gain?: number
+  fadeInSeconds?: number
+  fadeOutSeconds?: number
+  /** Klip hening buatan: durasi = sourceEnd-sourceStart, suara nol. */
+  silence?: boolean
+}
+
+export function clipDuration(clip: ManualClip): number {
+  return Math.max(0, clip.sourceEnd - clip.sourceStart)
+}
+
+export function clipsDuration(clips: ManualClip[]): number {
+  return clips.reduce((sum, clip) => sum + clipDuration(clip), 0)
+}
+
+function cleanClips(clips: ManualClip[]): ManualClip[] {
+  return clips
+    .filter((clip) => clipDuration(clip) > EPS)
+    .map((clip) => {
+      const out: ManualClip = { ...clip }
+      if (out.gain === undefined) delete out.gain
+      if (!out.fadeInSeconds) delete out.fadeInSeconds
+      if (!out.fadeOutSeconds) delete out.fadeOutSeconds
+      if (!out.silence) delete out.silence
+      return out
+    })
+}
+
+/** Bagi urutan klip di waktu hasil; fade hanya tetap di tepi luar. */
+export function splitClipsAt(clips: ManualClip[], at: number): ManualClip[] {
+  const out: ManualClip[] = []
+  let cursor = 0
+  for (const clip of clips) {
+    const length = clipDuration(clip)
+    const clipStart = cursor
+    const clipEnd = cursor + length
+    if (at > clipStart + EPS && at < clipEnd - EPS) {
+      const offset = at - clipStart
+      out.push({ ...clip, sourceEnd: clip.sourceStart + offset, fadeOutSeconds: undefined })
+      out.push({ ...clip, sourceStart: clip.sourceStart + offset, fadeInSeconds: undefined })
+    } else {
+      out.push({ ...clip })
+    }
+    cursor = clipEnd
+  }
+  return cleanClips(out)
+}
+
+/** Salin klip di rentang hasil (untuk clipboard/duplikat/trim). */
+export function extractClips(
+  clips: ManualClip[],
+  start: number,
+  end: number,
+): ManualClip[] {
+  const split = splitClipsAt(splitClipsAt(clips, start), end)
+  const out: ManualClip[] = []
+  let cursor = 0
+  for (const clip of split) {
+    const length = clipDuration(clip)
+    if (cursor >= start - EPS && cursor + length <= end + EPS) out.push({ ...clip })
+    cursor += length
+  }
+  return cleanClips(out)
+}
+
+/** Hapus rentang hasil dan geser sisanya rapat. */
+export function deleteClipsRange(
+  clips: ManualClip[],
+  start: number,
+  end: number,
+): ManualClip[] {
+  const split = splitClipsAt(splitClipsAt(clips, start), end)
+  const out: ManualClip[] = []
+  let cursor = 0
+  for (const clip of split) {
+    const length = clipDuration(clip)
+    const inside = cursor >= start - EPS && cursor + length <= end + EPS
+    if (!inside) out.push({ ...clip })
+    cursor += length
+  }
+  return cleanClips(out)
+}
+
+/** Sisipkan klip clipboard di waktu hasil (tempel). */
+export function insertClipsAt(
+  clips: ManualClip[],
+  at: number,
+  inserted: ManualClip[],
+): ManualClip[] {
+  if (inserted.length === 0) return cleanClips(clips)
+  const split = splitClipsAt(clips, at)
+  const out: ManualClip[] = []
+  let cursor = 0
+  let done = false
+  for (const clip of split) {
+    if (!done && cursor >= at - EPS) {
+      out.push(...inserted.map((piece) => ({ ...piece })))
+      done = true
+    }
+    out.push({ ...clip })
+    cursor += clipDuration(clip)
+  }
+  if (!done) out.push(...inserted.map((piece) => ({ ...piece })))
+  return cleanClips(out)
+}
+
+/** Ganti rentang hasil dengan hening sepanjang rentang itu. */
+export function silenceClipsRange(
+  clips: ManualClip[],
+  start: number,
+  end: number,
+): ManualClip[] {
+  if (end - start <= EPS) return cleanClips(clips)
+  const without = deleteClipsRange(clips, start, end)
+  return insertClipsAt(without, start, [
+    { sourceStart: 0, sourceEnd: end - start, gain: 0, silence: true },
+  ])
+}
+
+/** Sentuhan volume/fade hanya ke rentang hasil terpilih. */
+export function touchClipsRange(
+  clips: ManualClip[],
+  start: number,
+  end: number,
+  touch: Partial<Pick<ManualClip, 'gain' | 'fadeInSeconds' | 'fadeOutSeconds'>>,
+): ManualClip[] {
+  const split = splitClipsAt(splitClipsAt(clips, start), end)
+  const out: ManualClip[] = []
+  let cursor = 0
+  for (const clip of split) {
+    const length = clipDuration(clip)
+    const inside = cursor >= start - EPS && cursor + length <= end + EPS
+    out.push(inside && !clip.silence ? { ...clip, ...touch } : { ...clip })
+    cursor += length
+  }
+  return cleanClips(out)
+}
+
+/** Volume klip pertama yang kena rentang (1 bila belum ada sentuhan). */
+export function clipsRangeGain(
+  clips: ManualClip[],
+  start: number,
+  end: number,
+): number {
+  let cursor = 0
+  for (const clip of clips) {
+    const length = clipDuration(clip)
+    if (!clip.silence && cursor < end - EPS && cursor + length > start + EPS) {
+      return clip.gain ?? 1
+    }
+    cursor += length
+  }
+  return 1
+}
+
+/** Segmen rencana di koordinat hasil (untuk playhead hasil/bagian). */
+export function clipsToEditedSegments(clips: ManualClip[]): ManualSegment[] {
+  const out: ManualSegment[] = []
+  let cursor = 0
+  for (const clip of clips) {
+    const length = clipDuration(clip)
+    const segment: ManualSegment = { start: cursor, end: cursor + length }
+    if (clip.gain !== undefined) segment.gain = clip.gain
+    if (clip.fadeInSeconds) segment.fadeInSeconds = clip.fadeInSeconds
+    if (clip.fadeOutSeconds) segment.fadeOutSeconds = clip.fadeOutSeconds
+    out.push(segment)
+    cursor += length
+  }
+  return out
+}
+
+/**
+ * Klip urutan hasil -> segmen file asli untuk sidecar, urutan
+ * dipertahankan persis (duplikat/tempel tidak digabung). Klip hening
+ * jadi potongan gain 0; dipecah per durasi file asli bila heningnya
+ * lebih panjang dari file.
+ */
+export function clipsToProcessSegments(
+  clips: ManualClip[],
+  baseSegments: ManualSegment[],
+  sourceDurationSeconds: number,
+): ManualSegment[] {
+  const out: ManualSegment[] = []
+  for (const clip of clips) {
+    const length = clipDuration(clip)
+    if (length <= EPS) continue
+    if (clip.silence) {
+      const chunk = Math.max(0.01, sourceDurationSeconds || length)
+      let left = length
+      while (left > EPS) {
+        const piece = Math.min(chunk, left)
+        out.push({ start: 0, end: piece, gain: 0 })
+        left -= piece
+      }
+      continue
+    }
+    const segment: ManualSegment = { start: clip.sourceStart, end: clip.sourceEnd }
+    if (clip.gain !== undefined) segment.gain = clip.gain
+    if (clip.fadeInSeconds) segment.fadeInSeconds = clip.fadeInSeconds
+    if (clip.fadeOutSeconds) segment.fadeOutSeconds = clip.fadeOutSeconds
+    out.push(...mapSegmentsThrough([segment], baseSegments))
+  }
+  return out
+}
+
+/**
+ * Petakan sumber klip dari garis waktu kerja lama ke garis waktu
+ * rapat baru sesudah blok merah dihapus: bagian klip yang kena
+ * hening terbuang ikut hilang, sisanya menunjuk koordinat rapat.
+ * Urutan/duplikat/sentuhan klip dipertahankan.
+ */
+export function remapClipsThroughKeep(
+  clips: ManualClip[],
+  keepRanges: KeepSegment[],
+): ManualClip[] {
+  const offsets: { keep: KeepSegment; rapatStart: number }[] = []
+  let cursor = 0
+  for (const keep of keepRanges) {
+    offsets.push({ keep, rapatStart: cursor })
+    cursor += keep.end - keep.start
+  }
+  const out: ManualClip[] = []
+  for (const clip of clips) {
+    if (clip.silence) {
+      out.push({ ...clip })
+      continue
+    }
+    for (const { keep, rapatStart } of offsets) {
+      const start = Math.max(clip.sourceStart, keep.start)
+      const end = Math.min(clip.sourceEnd, keep.end)
+      if (end - start <= EPS) continue
+      const piece: ManualClip = {
+        sourceStart: rapatStart + (start - keep.start),
+        sourceEnd: rapatStart + (end - keep.start),
+      }
+      if (clip.gain !== undefined) piece.gain = clip.gain
+      if (start <= clip.sourceStart + EPS && clip.fadeInSeconds) {
+        piece.fadeInSeconds = clip.fadeInSeconds
+      }
+      if (end >= clip.sourceEnd - EPS && clip.fadeOutSeconds) {
+        piece.fadeOutSeconds = clip.fadeOutSeconds
+      }
+      out.push(piece)
+    }
+  }
+  return cleanClips(out)
+}
+
+/**
+ * Peak waveform urutan hasil: tiap klip mengambil peak sumbernya
+ * (garis waktu kerja) sebanding durasinya, diskala volume klip;
+ * klip hening peak nol. `sourcePeaks` tersebar rata di
+ * `sourceDurationSeconds` garis waktu kerja.
+ */
+export function clipsPeaks(
+  clips: ManualClip[],
+  sourcePeaks: number[],
+  sourceDurationSeconds: number,
+  totalBars = 360,
+): number[] {
+  const total = clipsDuration(clips)
+  if (total <= 0 || sourcePeaks.length === 0 || sourceDurationSeconds <= 0) return []
+  const bars = Math.max(1, totalBars)
+  const out: number[] = []
+  for (let index = 0; index < bars; index += 1) {
+    const time = ((index + 0.5) / bars) * total
+    let cursor = 0
+    let peak = 0
+    for (const clip of clips) {
+      const length = clipDuration(clip)
+      if (time >= cursor && time < cursor + length) {
+        if (!clip.silence) {
+          const sourceTime = clip.sourceStart + (time - cursor)
+          const peakIndex = Math.min(
+            sourcePeaks.length - 1,
+            Math.max(0, Math.floor((sourceTime / sourceDurationSeconds) * sourcePeaks.length)),
+          )
+          peak = sourcePeaks[peakIndex] * (clip.gain ?? 1)
+        }
+        break
+      }
+      cursor += length
+    }
+    out.push(peak)
+  }
+  return out
+}
+
+/**
+ * Gain normalkan rentang hasil ke puncak -1 dB (0,89): dihitung dari
+ * peak sumber terbesar di rentang, dibatasi 0..2 seperti validasi
+ * sidecar. Null bila rentang senyap/tidak ada peak.
+ */
+export function normalizeGainForRange(
+  clips: ManualClip[],
+  start: number,
+  end: number,
+  sourcePeaks: number[],
+  sourceDurationSeconds: number,
+): number | null {
+  if (sourcePeaks.length === 0 || sourceDurationSeconds <= 0) return null
+  let loudest = 0
+  let cursor = 0
+  for (const clip of clips) {
+    const length = clipDuration(clip)
+    const overlapStart = Math.max(start, cursor)
+    const overlapEnd = Math.min(end, cursor + length)
+    if (!clip.silence && overlapEnd > overlapStart) {
+      const sourceFrom = clip.sourceStart + (overlapStart - cursor)
+      const sourceTo = clip.sourceStart + (overlapEnd - cursor)
+      const fromIndex = Math.max(
+        0,
+        Math.floor((sourceFrom / sourceDurationSeconds) * sourcePeaks.length),
+      )
+      const toIndex = Math.min(
+        sourcePeaks.length - 1,
+        Math.ceil((sourceTo / sourceDurationSeconds) * sourcePeaks.length),
+      )
+      for (let i = fromIndex; i <= toIndex; i += 1) {
+        loudest = Math.max(loudest, sourcePeaks[i])
+      }
+    }
+    cursor += length
+  }
+  if (loudest <= 0.001) return null
+  return Math.min(2, 0.89 / loudest)
+}
+
+/** Geser penanda sesudah rentang dihapus (ripple) atau disisipi. */
+export function shiftMarkersForDelete(
+  markers: number[],
+  start: number,
+  end: number,
+): number[] {
+  return markers
+    .filter((marker) => marker < start - EPS || marker >= end - EPS)
+    .map((marker) => (marker >= end - EPS ? marker - (end - start) : marker))
+}
+
+export function shiftMarkersForInsert(
+  markers: number[],
+  at: number,
+  insertedSeconds: number,
+): number[] {
+  return markers.map((marker) => (marker >= at - EPS ? marker + insertedSeconds : marker))
+}

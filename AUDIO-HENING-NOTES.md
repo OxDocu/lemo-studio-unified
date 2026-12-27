@@ -206,3 +206,59 @@ rasa klik/dengar di Windows pengguna menunggu `git pull`.
   overflow X 0, nol page error. Screenshot
   `115-audio-play-audacity-asli.png`. Tidak ada perubahan Rust;
   rasa putar di Windows pengguna menunggu `git pull`.
+
+## Paket lengkap waveform toolbar simbol (27 Desember 2026)
+
+Pengguna menegaskan fitur edit waveform wajib lengkap sekalian, bukan
+diminta satu-satu, dan toolbar memakai simbol saja supaya tidak pusing;
+sidebar tetap ada nama menu. Mockup `121-waveform-simbol.png` disetujui
+dengan pilihan toolbar simbol, sidebar tetap nama.
+
+- Model manual kini urutan klip hasil edit (`ManualClip` di
+  `audioEdit.ts`): sumber klip menunjuk garis waktu kerja/rapat,
+  posisi hasil adalah urutan klip. Hapus menggeser sisanya rapat
+  (ripple), hasil bisa lebih panjang dari file dan urutan bisa
+  berubah lewat tempel/duplikat. Proses memetakan tiap klip ke file
+  asli mempertahankan urutan persis; klip hening jadi gain 0
+  (sidecar diperbaiki: gain 0 tidak lagi dianggap 1).
+- Toolbar simbol saja di atas waveform mode Manual, tooltip
+  nama+shortcut saat hover/fokus: Potong, Salin, Tempel, Duplikat,
+  Hapus, Buang jadi hening, Bagi dua, Trim ke pilihan, Fade
+  masuk/keluar, Normalkan -1 dB, Urungkan, Ulangi, Penanda, Ulang
+  pilihan, Dengar hasil, Dengar bagian ini, slider volume simbol
+  speaker + persen. Transport juga simbol saja + Ulang pilihan.
+  Sidebar tidak diubah.
+- Zoom waveform 1-20x: slider, tombol -/+, Pas layar, Ctrl+scroll di
+  waveform, scrollbar geser bagian tampil, penggaris mengikuti
+  jendela zoom, tampilan mengikuti playhead saat memutar. Berlaku di
+  mode Otomatis dan Manual.
+- Penanda di waveform (klik ikon/M menambah atau menghapus di
+  playhead), ikut bergeser saat hapus/tempel/duplikat/trim.
+  Putar pilihan berulang (ikon/L) mengulang bagian terpilih.
+- Shortcut standar: Spasi, Ctrl+X/C/V/D/Z/Y, Ctrl+Shift+Z, Delete,
+  Ctrl+I bagi dua, Ctrl+T trim, Ctrl+L hening, Ctrl+A pilih semua,
+  Home/End, panah kiri/kanan (Shift 5 dtk), +/- zoom, 0 pas layar,
+  M penanda, L ulang pilihan. Tidak berlaku saat mengetik.
+- Otomatis/blok merah tidak berubah: Hapus blok merah memetakan
+  sumber klip manual ke koordinat rapat baru
+  (`remapClipsThroughKeep`), urutan/duplikat/sentuhan dipertahankan
+  dan hening yang sama tidak dibuang dua kali. Urungkan/Ulangi
+  riwayat keadaan edit utuh 50 langkah.
+- Tes: unit klip 4 baru (potong/salin/tempel/duplikat, hening/trim/
+  bagi dua/volume/fade, proses urutan+hening gain 0, remap blok
+  merah/peak/normalkan/penanda), `tests/audioEdit.test.mjs` 20/20,
+  suite frontend 82/82, build hijau, oxlint bersih. Audio dummy
+  sidecar `apply_keep_segments`: urutan salin 440 Hz + hening 2 dtk
+  (RMS 0) + duplikat gain 50% fade + normalkan 880 Hz menghasilkan
+  tepat 8,0 dtk, peak normalkan 0,2. Screenshot app asli mock Tauri
+  `122-waveform-lengkap-asli.png`: 17 tombol toolbar simbol (teks
+  toolbar hanya persen volume + rentang pilihan), sidebar tetap
+  nama, tooltip "Potong Ctrl+X", tempel 39 -> 42,1 dtk, urungkan
+  39, ulangi 42,1, duplikat 42,2, hening 1 klip, hapus 35,7,
+  penanda 1, zoom 3,1x + scrollbar, overflow X 0, nol page error.
+
+Batasan: tidak ada perubahan Rust; compile Tauri, rasa Ctrl+scroll,
+putar berulang, dan dengar hasil urutan edit di Windows pengguna
+menunggu `git pull`. Clipboard potong/salin internal app, bukan
+clipboard sistem. Fade tetap 0,5 dtk. Peak waveform zoom dibatasi
+resolusi peak analisa (maks 360 batang sumber).
