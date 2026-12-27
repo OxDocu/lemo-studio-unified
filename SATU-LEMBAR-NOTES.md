@@ -126,3 +126,20 @@ transkrip mengikuti hasil edit, render final satu encode.
   FFmpeg Kemei frame cover + teks 1080x1920 30fps 4,03 dtk (frame 0
   terbukti cover+teks), render gambar cover 2,03 dtk. Cargo tidak ada
   di mesin Muse; compile Tauri + bukti Windows menunggu pengguna.
+
+## Impor bahan dari panel kiri + audit dari nol (28 Des 2026)
+- Panel Bahan kiri: Impor Video, Impor Audio / Voice Over, Impor Musik
+  semua dari kiri; kartu bahan video+VO+musik tampil di tab Bahan,
+  kartu audio di tab Audio; volume tetap terpusat tab Audio kanan.
+  Lane Musik timeline tidak lagi tergantung tab bahan Audio.
+- Transkrip bisa dari voice over saja (alur VO dulu): tombol aktif
+  tanpa video; backend `one_sheet_prepare_transcript_audio` memakai
+  WAV VO hasil edit + adelay posisi, tanpa memaksa timeline video.
+- Tab bahan Teks/Caption/Efek memberi petunjuk tab kanan yang relevan.
+- Audit dari proyek kosong (mock Tauri, file Kemei): impor VO ->
+  transkrip tanpa video -> impor musik -> impor video -> semua tab
+  Video/Audio/Caption/Transkrip -> volume native/VO/musik -> potong
+  di 00:44 (1->2 klip) -> klik klip -> hapus (2->1) -> undo (2) ->
+  18 model caption -> 2 baris transkrip -> cover gambar+teks ->
+  play -> render final. Nol page error, overflow X 0.
+  Screenshot `136-bahan-impor-audio.png`.
