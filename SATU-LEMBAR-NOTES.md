@@ -143,3 +143,9 @@ transkrip mengikuti hasil edit, render final satu encode.
   18 model caption -> 2 baris transkrip -> cover gambar+teks ->
   play -> render final. Nol page error, overflow X 0.
   Screenshot `136-bahan-impor-audio.png`.
+
+## Panel Cover khusus (28 Des 2026)
+- Panel Cover tidak lagi permanen di tab Video; tab Video mulai dari
+  Transform. Cover hanya muncul sebagai panel khusus saat tombol Cover
+  di klip video pertama timeline diklik, bisa ditutup tombol X / klik
+  latar.

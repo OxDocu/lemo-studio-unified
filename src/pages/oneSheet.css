@@ -642,3 +642,34 @@
   display: block;
 }
 .one-sheet-cover-overlay strong { font-size: clamp(20px, 2.4vw, 34px); }
+
+/* Panel Cover khusus: hanya muncul dari tombol Cover klip pertama. */
+.one-sheet-cover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(0, 0, 0, 0.58);
+}
+.one-sheet-cover-card {
+  display: grid;
+  gap: 12px;
+  width: min(420px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid #34363c;
+  border-radius: 14px;
+  background: #17181c;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.55);
+}
+.one-sheet-cover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.one-sheet-cover-head strong { font-size: 17px; }
+.one-sheet-cover-card .one-sheet-cover-preview { width: 180px; margin: 0 auto; }
