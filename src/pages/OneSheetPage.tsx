@@ -3,8 +3,6 @@ import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import {
   Captions,
   Copy,
-  ChevronDown,
-  ChevronRight,
   Clapperboard,
   FileAudio,
   Film,
@@ -150,9 +148,8 @@ export function OneSheetPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
-  const [audioOpen, setAudioOpen] = useState(true)
-  const [captionOpen, setCaptionOpen] = useState(true)
-  const [transcriptOpen, setTranscriptOpen] = useState(true)
+  const [materialTab, setMaterialTab] = useState<'bahan' | 'audio' | 'teks' | 'caption' | 'efek'>('bahan')
+  const [settingsTab, setSettingsTab] = useState<'video' | 'audio' | 'caption' | 'transkrip'>('caption')
   const [captionPresets, setCaptionPresets] = useState<{ id: string; name: string }[]>([
     { id: 'stabilo-lime', name: 'Stabilo Lime' },
   ])
@@ -710,15 +707,6 @@ export function OneSheetPage() {
           placeholder="Judul video"
           onChange={(e) => setProject((c) => ({ ...c, title: e.target.value }))}
         />
-        <button type="button" className="button" onClick={() => void pickVideo()} disabled={busy !== ''}>
-          <Film size={16} /> Muat Video
-        </button>
-        <button type="button" className="button" onClick={() => void pickVoiceOver()} disabled={busy !== ''}>
-          <FileAudio size={16} /> Muat Voice Over
-        </button>
-        <button type="button" className="button" onClick={() => void pickMusic()} disabled={busy !== ''}>
-          <Music size={16} /> Musik
-        </button>
         <span className="one-sheet-spacer" />
         <button
           type="button"
@@ -744,6 +732,105 @@ export function OneSheetPage() {
       )}
 
       <div className="one-sheet-main">
+        <aside className="one-sheet-materials" data-testid="materials-panel">
+          <div className="one-sheet-material-tabs" role="tablist" aria-label="Bahan">
+            {([
+              ['bahan', 'Bahan'], ['audio', 'Audio'], ['teks', 'Teks'],
+              ['caption', 'Caption'], ['efek', 'Efek'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id} type="button" role="tab"
+                aria-selected={materialTab === id}
+                className={materialTab === id ? 'active' : ''}
+                data-testid={`material-tab-${id}`}
+                onClick={() => {
+                  setMaterialTab(id)
+                  if (id === 'audio') setSettingsTab('audio')
+                  if (id === 'teks') setSettingsTab('transkrip')
+                  if (id === 'caption' || id === 'efek') setSettingsTab('caption')
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="one-sheet-material-actions">
+            <button type="button" className="button" onClick={() => void pickVideo()} disabled={busy !== ''}>
+              <Plus size={15} /> Impor
+            </button>
+            <button type="button" className="button" onClick={() => void pickVoiceOver()} disabled={busy !== ''}>
+              <FileAudio size={15} /> Voice Over
+            </button>
+            <button type="button" className="button" onClick={() => void pickMusic()} disabled={busy !== ''}>
+              <Music size={15} /> Musik
+            </button>
+          </div>
+          <div className="one-sheet-material-list">
+            {materialTab !== 'audio' && [...new Map(project.videoSegments.map((seg) => [seg.sourcePath, seg])).values()].map((seg) => {
+              const frame = assets[seg.sourcePath]?.framePaths?.[0]
+              const frameSrc = frame
+                ? (frame.startsWith('http') || frame.startsWith('blob:') || frame.startsWith('/')
+                    ? frame : isTauri() ? convertFileSrc(frame) : frame)
+                : ''
+              return (
+                <button
+                  key={seg.sourcePath} type="button" className="one-sheet-material-card"
+                  onClick={() => edit({ selection: { kind: 'video', id: seg.id, range: null } })}
+                >
+                  <span className="one-sheet-material-thumb">
+                    {frameSrc ? <img src={frameSrc} alt="" draggable={false} /> : <Film size={22} />}
+                  </span>
+                  <span className="one-sheet-material-meta">
+                    <strong title={seg.sourceName}>{seg.sourceName}</strong>
+                    <small>{formatClock(assets[seg.sourcePath]?.durationSeconds ?? seg.endSeconds)}</small>
+                    <em>Terpasang</em>
+                  </span>
+                </button>
+              )
+            })}
+            {vo && (
+              <button
+                type="button" className="one-sheet-material-card"
+                onClick={() => { setSettingsTab('audio'); seek(vo.placement.startAtSeconds) }}
+              >
+                <span className="one-sheet-material-thumb audio">
+                  <span className="one-sheet-mini-wave" aria-hidden="true">
+                    {vo.peaks.filter((_, i) => i % Math.max(1, Math.floor(vo.peaks.length / 36)) === 0).slice(0, 36).map((peak, i) => (
+                      <i key={i} style={{ height: `${Math.max(10, peak * 100)}%` }} />
+                    ))}
+                  </span>
+                </span>
+                <span className="one-sheet-material-meta">
+                  <strong title={vo.sourceName}>{vo.sourceName}</strong>
+                  <small>{formatClock(voPlan?.editedSeconds ?? vo.sourceDuration)}</small>
+                  <em>Terpasang</em>
+                </span>
+              </button>
+            )}
+            {project.musicClips.map((clip) => (
+              <button
+                key={clip.id} type="button" className="one-sheet-material-card"
+                onClick={() => seek(clip.startAtSeconds)}
+              >
+                <span className="one-sheet-material-thumb music"><Music size={22} /></span>
+                <span className="one-sheet-material-meta">
+                  <strong title={clip.sourceName}>{clip.sourceName}</strong>
+                  <small>{formatClock((clip.endSeconds - clip.startSeconds) / clip.speed)}</small>
+                  <em>Terpasang</em>
+                </span>
+              </button>
+            ))}
+            {project.videoSegments.length === 0 && !vo && project.musicClips.length === 0 && (
+              <p className="one-sheet-hint">
+                Belum ada bahan. Impor video atau voice over dulu, urutan bebas.
+              </p>
+            )}
+          </div>
+          <p className="one-sheet-hint">
+            Bahan terpasang di timeline, urutan bebas: voice over atau video dulu sama bisa.
+          </p>
+        </aside>
+
         <section className="one-sheet-preview">
           <div className="one-sheet-frame">
             {videoSrc ? (
@@ -792,28 +879,61 @@ export function OneSheetPage() {
             <span className="one-sheet-clock" data-testid="playhead-time">
               {formatScrubTime(project.playheadSeconds)} / {formatClock(total)}
             </span>
-            <label className="one-sheet-zoom">
-              Zoom
-              <input
-                type="range" min={1} max={40} step={0.5} value={zoom}
-                data-testid="zoom-slider"
-                onChange={(e) => setZoom(Number(e.target.value), project.playheadSeconds)}
-              />
-              {zoom.toFixed(1)}x
-            </label>
           </div>
         </section>
 
-        <aside className="one-sheet-panels">
+        <aside className="one-sheet-panels" data-testid="settings-panel">
+          <div className="one-sheet-settings-tabs" role="tablist" aria-label="Pengaturan">
+            {([
+              ['video', 'Video'], ['audio', 'Audio'],
+              ['caption', 'Caption'], ['transkrip', 'Transkrip'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id} type="button" role="tab"
+                aria-selected={settingsTab === id}
+                className={settingsTab === id ? 'active' : ''}
+                data-testid={`panel-${id}-toggle`}
+                onClick={() => setSettingsTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {settingsTab === 'video' && (
           <section className="one-sheet-panel">
-            <button
-              type="button" className="one-sheet-panel-head" data-testid="panel-audio-toggle"
-              onClick={() => setAudioOpen((open) => !open)}
-            >
-              {audioOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-              Audio {vo ? `· ${vo.sourceName}` : ''}
-            </button>
-            {audioOpen && (
+            <div className="one-sheet-panel-body">
+              {previewSegment ? (
+                <p className="one-sheet-hint" data-testid="video-segment-info">
+                  {previewSegment.sourceName} · {formatClock(previewSegment.startSeconds)}–{formatClock(previewSegment.endSeconds)}
+                </p>
+              ) : (
+                <p className="one-sheet-hint">Belum ada video. Impor dari panel Bahan di kiri.</p>
+              )}
+              <label className="one-sheet-check">
+                <input
+                  type="checkbox" checked={project.nativeAudio.muted}
+                  onChange={(e) => edit({
+                    nativeAudio: { ...project.nativeAudio, muted: e.target.checked },
+                  })}
+                />
+                Bisukan suara bawaan video
+              </label>
+              <label className="one-sheet-field">
+                Volume suara bawaan {Math.round(project.nativeAudio.volume * 100)}%
+                <input
+                  type="range" min={0} max={1} step={0.05} value={project.nativeAudio.volume}
+                  onChange={(e) => edit({
+                    nativeAudio: { ...project.nativeAudio, volume: Number(e.target.value) },
+                  })}
+                />
+              </label>
+            </div>
+          </section>
+          )}
+
+          {settingsTab === 'audio' && (
+          <section className="one-sheet-panel">
               <div className="one-sheet-panel-body">
                 {vo && voPlan ? (
                   <>
@@ -892,37 +1012,12 @@ export function OneSheetPage() {
                     preset bersih dikerjakan di sini tanpa pindah halaman.
                   </p>
                 )}
-                <label className="one-sheet-check">
-                  <input
-                    type="checkbox" checked={project.nativeAudio.muted}
-                    onChange={(e) => edit({
-                      nativeAudio: { ...project.nativeAudio, muted: e.target.checked },
-                    })}
-                  />
-                  Bisukan suara bawaan video
-                </label>
-                <label className="one-sheet-field">
-                  Volume suara bawaan {Math.round(project.nativeAudio.volume * 100)}%
-                  <input
-                    type="range" min={0} max={1} step={0.05} value={project.nativeAudio.volume}
-                    onChange={(e) => edit({
-                      nativeAudio: { ...project.nativeAudio, volume: Number(e.target.value) },
-                    })}
-                  />
-                </label>
               </div>
-            )}
           </section>
+          )}
 
+          {settingsTab === 'caption' && (
           <section className="one-sheet-panel">
-            <button
-              type="button" className="one-sheet-panel-head" data-testid="panel-caption-toggle"
-              onClick={() => setCaptionOpen((open) => !open)}
-            >
-              {captionOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-              Caption
-            </button>
-            {captionOpen && (
               <div className="one-sheet-panel-body">
                 <button
                   type="button" className="button" data-testid="transcribe"
@@ -993,22 +1088,25 @@ export function OneSheetPage() {
                     })}
                   />
                 </label>
+                <label className="one-sheet-field">
+                  Ukuran teks {project.captionStyle.scalePercent}%
+                  <input
+                    type="range" min={50} max={180} step={5} value={project.captionStyle.scalePercent}
+                    data-testid="caption-scale"
+                    onChange={(e) => edit({
+                      captionStyle: { ...project.captionStyle, scalePercent: Number(e.target.value) },
+                    })}
+                  />
+                </label>
                 <p className="one-sheet-hint">
                   Di atas 65% masuk zona keranjang produk, jadi dibatasi 64%.
                 </p>
               </div>
-            )}
           </section>
+          )}
 
+          {settingsTab === 'transkrip' && (
           <section className="one-sheet-panel">
-            <button
-              type="button" className="one-sheet-panel-head" data-testid="panel-transcript-toggle"
-              onClick={() => setTranscriptOpen((open) => !open)}
-            >
-              {transcriptOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-              Transkrip {project.transcript.length ? `· ${project.transcript.length} baris` : ''}
-            </button>
-            {transcriptOpen && (
               <div className="one-sheet-transcript">
                 {project.transcript.length === 0 && (
                   <p className="one-sheet-hint">
@@ -1036,8 +1134,8 @@ export function OneSheetPage() {
                   </div>
                 ))}
               </div>
-            )}
           </section>
+          )}
         </aside>
       </div>
 
@@ -1085,8 +1183,8 @@ export function OneSheetPage() {
             <span className="one-sheet-label video"><Film size={14} /> Video</span>
             <span className="one-sheet-label native">Suara bawaan</span>
             <span className="one-sheet-label voiceover"><FileAudio size={14} /> Voice Over</span>
-            <span className="one-sheet-label music"><Music size={14} /> Musik</span>
             <span className="one-sheet-label caption"><Captions size={14} /> Caption</span>
+            <span className="one-sheet-label music"><Music size={14} /> Musik</span>
           </div>
           <div className="one-sheet-viewport" ref={timelineRef} data-testid="timeline-viewport">
             <div
@@ -1219,22 +1317,6 @@ export function OneSheetPage() {
                 )}
               </div>
 
-              <div className="one-sheet-track music" data-testid="lane-music" onPointerDown={laneSeek}>
-                {project.musicClips.map((clip) => (
-                  <span
-                    key={clip.id} className="one-sheet-block music"
-                    style={{
-                      left: percent(clip.startAtSeconds),
-                      width: widthPercent(
-                        (clip.endSeconds - clip.startSeconds) / clip.speed,
-                      ),
-                    }}
-                  >
-                    <em>{clip.sourceName}</em>
-                  </span>
-                ))}
-              </div>
-
               <div className="one-sheet-track caption" data-testid="lane-caption" onPointerDown={laneSeek}>
                 {project.transcript.map((line) => (
                   <button
@@ -1249,6 +1331,22 @@ export function OneSheetPage() {
                   >
                     {line.text}
                   </button>
+                ))}
+              </div>
+
+              <div className="one-sheet-track music" data-testid="lane-music" onPointerDown={laneSeek}>
+                {project.musicClips.map((clip) => (
+                  <span
+                    key={clip.id} className="one-sheet-block music"
+                    style={{
+                      left: percent(clip.startAtSeconds),
+                      width: widthPercent(
+                        (clip.endSeconds - clip.startSeconds) / clip.speed,
+                      ),
+                    }}
+                  >
+                    <em>{clip.sourceName}</em>
+                  </span>
                 ))}
               </div>
 
