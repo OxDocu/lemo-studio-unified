@@ -24,6 +24,7 @@ import {
   Trash2,
   Undo2,
   WandSparkles,
+  X,
 } from 'lucide-react'
 import { analyzeAudio } from '../lib/audio'
 import {
@@ -232,6 +233,7 @@ export function OneSheetPage() {
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('')
   const [showCoverPreview, setShowCoverPreview] = useState(false)
   const [coverTextDraft, setCoverTextDraft] = useState('')
+  const [coverPanelOpen, setCoverPanelOpen] = useState(false)
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const voiceRef = useRef<HTMLAudioElement | null>(null)
   const musicRef = useRef<HTMLAudioElement | null>(null)
@@ -571,7 +573,7 @@ export function OneSheetPage() {
   }
 
   function openCover() {
-    setSettingsTab('video')
+    setCoverPanelOpen(true)
     setShowCoverPreview(true)
     seek(0)
   }
@@ -1153,77 +1155,8 @@ export function OneSheetPage() {
           {settingsTab === 'video' && (
           <section className="one-sheet-panel" data-testid="video-settings">
             <div className="one-sheet-panel-body">
-              <div className="one-sheet-adjust-section one-sheet-cover" data-testid="cover-settings">
-                <div className="one-sheet-adjust-title"><span>Cover</span></div>
-                {project.videoSegments.length > 0 ? (
-                  <>
-                    <div className="one-sheet-cover-preview" data-testid="cover-preview">
-                      {coverImageSrc
-                        ? <img src={coverImageSrc} alt="Pratinjau cover" draggable={false} />
-                        : <span>Belum ada cover</span>}
-                      {cover?.text.trim() && <strong>{cover.text.trim()}</strong>}
-                    </div>
-                    <p className="one-sheet-hint" data-testid="cover-info">
-                      {cover
-                        ? cover.source === 'frame'
-                          ? `Frame ${formatScrubTime(cover.frameSeconds)} dari ${cover.sourceName}, tampil di frame pertama render.`
-                          : `Gambar ${cover.sourceName}, tampil di frame pertama render.`
-                        : 'Pilih frame saat ini atau unggah gambar untuk frame pertama video.'}
-                    </p>
-                    <div className="one-sheet-row">
-                      <button type="button" className="button" data-testid="cover-use-frame" onClick={() => void captureCoverFrame()}>
-                        <Film size={15} /> Pakai frame saat ini
-                      </button>
-                      <button type="button" className="button" data-testid="cover-upload-image" onClick={() => void pickCoverImage()}>
-                        <ImagePlus size={15} /> Unggah gambar
-                      </button>
-                    </div>
-                    <label className="one-sheet-field">
-                      Teks cover
-                      <input
-                        className="one-sheet-text-input"
-                        data-testid="cover-text"
-                        maxLength={80}
-                        placeholder="Mis. Cukur gampang di rumah"
-                        value={cover?.text ?? coverTextDraft}
-                        onChange={(e) => {
-                          setCoverTextDraft(e.target.value)
-                          if (cover) edit({ cover: { ...cover, text: e.target.value } })
-                        }}
-                      />
-                    </label>
-                    {cover && (
-                      <div className="one-sheet-row">
-                        <button type="button" className="one-sheet-chip" data-testid="cover-preview-toggle" onClick={() => setShowCoverPreview((v) => !v)}>
-                          {showCoverPreview ? 'Sembunyikan pratinjau' : 'Lihat pratinjau'}
-                        </button>
-                        <button
-                          type="button" className="one-sheet-chip" data-testid="cover-remove"
-                          onClick={() => { pushHistory(); edit({ cover: null }); setCoverPreviewUrl(''); setShowCoverPreview(false) }}
-                        >
-                          Hapus cover
-                        </button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <p className="one-sheet-hint">Impor video dulu, tombol Cover muncul di klip pertama timeline.</p>
-                )}
-              </div>
               {selectedSegment ? (
                 <>
-                  <div className="one-sheet-adjust-head">
-                    <div>
-                      <strong>Dasar</strong>
-                      <p className="one-sheet-hint" data-testid="video-segment-info">
-                        Klip terpilih: {selectedSegment.sourceName} · {formatClock(selectedSegment.startSeconds)}–{formatClock(selectedSegment.endSeconds)}
-                      </p>
-                    </div>
-                    <button type="button" className="one-sheet-icon-button" title="Reset semua penyesuaian video" data-testid="video-reset" onClick={() => { pushHistory(); editSelectedSegment({ speed: 1, adjust: { ...DEFAULT_VIDEO_ADJUST } }) }}>
-                      <RotateCcw size={16} />
-                    </button>
-                  </div>
-
                   <div className="one-sheet-adjust-section">
                     <div className="one-sheet-adjust-title">
                       <span>Transform</span>
@@ -1231,6 +1164,9 @@ export function OneSheetPage() {
                         <RotateCcw size={14} />
                       </button>
                     </div>
+                    <p className="one-sheet-hint" data-testid="video-segment-info">
+                      Klip terpilih: {selectedSegment.sourceName} · {formatClock(selectedSegment.startSeconds)}–{formatClock(selectedSegment.endSeconds)}
+                    </p>
                     <AdjustSlider label="Skala" unit="%" min={10} max={300} value={videoAdjust.scaleXPercent} testId="video-scale-x" onStart={pushHistory} onChange={(v) => editVideoAdjust({ scaleXPercent: v })} />
                     {!videoAdjust.uniformScale && (
                       <AdjustSlider label="Skala Y" unit="%" min={10} max={300} value={videoAdjust.scaleYPercent} testId="video-scale-y" onStart={pushHistory} onChange={(v) => editVideoAdjust({ scaleYPercent: v })} />
@@ -2043,6 +1979,75 @@ export function OneSheetPage() {
           </div>
         </div>
       </section>
+
+      {coverPanelOpen && (
+        <div className="one-sheet-cover-backdrop" data-testid="cover-popover" role="dialog" aria-modal="true" aria-label="Cover" onClick={() => setCoverPanelOpen(false)}>
+          <div onClick={(event) => event.stopPropagation()}>
+              <div className="one-sheet-cover-card" data-testid="cover-settings">
+                <div className="one-sheet-cover-head">
+                  <strong>Cover</strong>
+                  <button type="button" className="one-sheet-icon-button" title="Tutup cover" data-testid="cover-close" onClick={() => setCoverPanelOpen(false)}>
+                    <X size={17} />
+                  </button>
+                </div>
+                {project.videoSegments.length > 0 ? (
+                  <>
+                    <div className="one-sheet-cover-preview" data-testid="cover-preview">
+                      {coverImageSrc
+                        ? <img src={coverImageSrc} alt="Pratinjau cover" draggable={false} />
+                        : <span>Belum ada cover</span>}
+                      {cover?.text.trim() && <strong>{cover.text.trim()}</strong>}
+                    </div>
+                    <p className="one-sheet-hint" data-testid="cover-info">
+                      {cover
+                        ? cover.source === 'frame'
+                          ? `Frame ${formatScrubTime(cover.frameSeconds)} dari ${cover.sourceName}, tampil di frame pertama render.`
+                          : `Gambar ${cover.sourceName}, tampil di frame pertama render.`
+                        : 'Pilih frame saat ini atau unggah gambar untuk frame pertama video.'}
+                    </p>
+                    <div className="one-sheet-row">
+                      <button type="button" className="button" data-testid="cover-use-frame" onClick={() => void captureCoverFrame()}>
+                        <Film size={15} /> Pakai frame saat ini
+                      </button>
+                      <button type="button" className="button" data-testid="cover-upload-image" onClick={() => void pickCoverImage()}>
+                        <ImagePlus size={15} /> Unggah gambar
+                      </button>
+                    </div>
+                    <label className="one-sheet-field">
+                      Teks cover
+                      <input
+                        className="one-sheet-text-input"
+                        data-testid="cover-text"
+                        maxLength={80}
+                        placeholder="Mis. Cukur gampang di rumah"
+                        value={cover?.text ?? coverTextDraft}
+                        onChange={(e) => {
+                          setCoverTextDraft(e.target.value)
+                          if (cover) edit({ cover: { ...cover, text: e.target.value } })
+                        }}
+                      />
+                    </label>
+                    {cover && (
+                      <div className="one-sheet-row">
+                        <button type="button" className="one-sheet-chip" data-testid="cover-preview-toggle" onClick={() => setShowCoverPreview((v) => !v)}>
+                          {showCoverPreview ? 'Sembunyikan pratinjau' : 'Lihat pratinjau'}
+                        </button>
+                        <button
+                          type="button" className="one-sheet-chip" data-testid="cover-remove"
+                          onClick={() => { pushHistory(); edit({ cover: null }); setCoverPreviewUrl(''); setShowCoverPreview(false) }}
+                        >
+                          Hapus cover
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="one-sheet-hint">Impor video dulu, tombol Cover muncul di klip pertama timeline.</p>
+                )}
+              </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
