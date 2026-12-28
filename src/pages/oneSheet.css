@@ -43,13 +43,6 @@
   color: #f0b4b4;
 }
 
-.one-sheet-notice {
-  padding: 9px 12px;
-  border: 1px solid #33513a;
-  border-radius: 8px;
-  background: #18251b;
-  color: #b7e2c2;
-}
 
 .one-sheet-main {
   display: grid;
