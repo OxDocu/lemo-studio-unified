@@ -380,12 +380,66 @@
 .one-sheet-frame {
   position: relative; flex: 1; min-height: 0; width: 100%;
   display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #171a20 0, #0c0d10 68%);
+}
+/* Batas preview tegas: panggung 9:16 selalu terlihat, kosong maupun
+   berisi video, jadi area hasil render tidak ditebak dari warna hitam. */
+.one-sheet-stage {
+  position: relative;
+  width: min(100%, calc(min(56vh, 640px) * 9 / 16));
+  max-height: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border: 2px solid #5b6474;
+  border-radius: 8px;
+  background: #050607;
+  box-shadow: 0 0 0 1px #000, 0 14px 36px rgba(0, 0, 0, 0.55);
+}
+.one-sheet-stage::before,
+.one-sheet-stage::after {
+  content: ''; position: absolute; z-index: 5; width: 18px; height: 18px;
+  pointer-events: none;
+}
+.one-sheet-stage::before {
+  top: 5px; left: 5px;
+  border-top: 2px solid rgba(45, 212, 191, 0.9);
+  border-left: 2px solid rgba(45, 212, 191, 0.9);
+}
+.one-sheet-stage::after {
+  right: 5px; bottom: 5px;
+  border-right: 2px solid rgba(45, 212, 191, 0.9);
+  border-bottom: 2px solid rgba(45, 212, 191, 0.9);
 }
 .one-sheet-frame video {
-  height: 100%; max-height: min(56vh, 640px); aspect-ratio: 9 / 16;
-  object-fit: contain; background: #000; border-radius: 6px;
+  display: block; width: 100%; height: 100%;
+  object-fit: contain; background: #000;
 }
-.one-sheet-empty { color: #9a9da3; text-align: center; line-height: 1.6; padding: 24px; }
+.one-sheet-empty {
+  position: absolute; inset: 0; display: grid; place-content: center;
+  color: #9a9da3; text-align: center; line-height: 1.6; padding: 24px;
+}
+/* Panduan zona aman tipis di atas video, tidak menangkap klik:
+   tab atas 8%, rel kanan 14%, zona keranjang mulai garis 65%. */
+.one-sheet-safe-zone { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.one-sheet-safe-top {
+  position: absolute; left: 0; right: 0; top: 8%;
+  border-top: 1px dashed rgba(255, 255, 255, 0.28);
+}
+.one-sheet-safe-rail {
+  position: absolute; top: 0; bottom: 0; right: 14%;
+  border-right: 1px dashed rgba(255, 255, 255, 0.2);
+}
+.one-sheet-safe-basket {
+  position: absolute; left: 0; right: 0; top: 65%; bottom: 0;
+  border-top: 1px dashed rgba(248, 113, 113, 0.55);
+  background: rgba(248, 113, 113, 0.05);
+}
+.one-sheet-safe-basket em {
+  position: absolute; left: 8px; bottom: 6px;
+  font-style: normal; font-size: 10px; letter-spacing: 0.04em;
+  color: rgba(254, 202, 202, 0.75);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
+}
 .one-sheet-caption-overlay {
   position: absolute; z-index: 2; max-width: 86%;
   padding: 6px 14px; border-radius: 10px;
@@ -622,18 +676,8 @@
 }
 .one-sheet-text-input:disabled { opacity: 0.45; }
 .one-sheet-cover-overlay {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 3;
-  height: 100%;
-  max-height: min(56vh, 640px);
-  aspect-ratio: 9 / 16;
-  overflow: hidden;
-  border-radius: 6px;
-  background: #000;
-  pointer-events: none;
+  position: absolute; inset: 0; z-index: 3;
+  overflow: hidden; background: #000; pointer-events: none;
 }
 .one-sheet-cover-overlay img {
   width: 100%;

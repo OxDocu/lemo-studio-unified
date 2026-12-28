@@ -1152,6 +1152,7 @@ export function OneSheetPage() {
 
         <section className="one-sheet-preview">
           <div className="one-sheet-frame">
+            <div className="one-sheet-stage" data-testid="preview-stage">
             {videoSrc ? (
               <video
                 ref={videoRef} src={videoSrc} playsInline preload="metadata"
@@ -1190,6 +1191,12 @@ export function OneSheetPage() {
                 {activeLine.text}
               </div>
             )}
+            <div className="one-sheet-safe-zone" data-testid="preview-safe-zone" aria-hidden="true">
+              <span className="one-sheet-safe-top" />
+              <span className="one-sheet-safe-rail" />
+              <span className="one-sheet-safe-basket"><em>zona keranjang</em></span>
+            </div>
+            </div>
           </div>
           {voiceSrc && <audio ref={voiceRef} src={voiceSrc} preload="metadata" />}
           {musicSrc && <audio ref={musicRef} src={musicSrc} preload="metadata" />}

@@ -156,3 +156,5 @@ transkrip mengikuti hasil edit, render final satu encode.
 - Pratinjau cover dibatasi 540px, media preload metadata, riwayat urungkan 30, listener progres tidak bocor saat halaman ditutup cepat.
 - Bersihkan Audio: cache AudioBuffer dibatasi 2 (sumber + hasil final), halaman ditutup = sumber bunyi berhenti, cache dibuang, AudioContext ditutup.
 - Belum: proxy preview video asli, pembersihan cache disk temp filmstrip, pemecahan komponen OneSheetPage.
+
+- Batas preview dipertegas: panggung 9:16 selalu berbingkai 2px + sudut teal walau kosong, panduan zona aman tipis (tab atas 8%, rel kanan 14%, zona keranjang dari 65%) pointer-events none; caption/cover kini di dalam panggung jadi persennya terhadap frame hasil render.
