@@ -233,6 +233,11 @@ export function OneSheetPage() {
   const [future, setFuture] = useState<OneSheetProject[]>([])
   const [viewportWidth, setViewportWidth] = useState(900)
   const timelineRef = useRef<HTMLDivElement | null>(null)
+  const timelineInnerRef = useRef<HTMLDivElement | null>(null)
+  const [scrubbing, setScrubbing] = useState(false)
+  const scrubRef = useRef<{ time: number; raf: number; lastSync: number } | null>(null)
+  const playheadRef = useRef<HTMLSpanElement | null>(null)
+  const playheadTooltipRef = useRef<HTMLSpanElement | null>(null)
   const waveAnchorRef = useRef<number | null>(null)
   const [mockUrls, setMockUrls] = useState<{ video: string; voiceOver: string } | null>(null)
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('')
@@ -650,6 +655,77 @@ export function OneSheetPage() {
       setBusy('')
       setProgress(null)
     }
+  }
+
+  // Seret playhead RINGAN: selama seret, posisi garis + tooltip
+  // digeser langsung lewat DOM (requestAnimationFrame), TANPA
+  // setProject/render ulang halaman dan tanpa seek media tiap
+  // gerakan mouse. State proyek + sinkron media baru di-commit
+  // sekali pas pointer dilepas; pratinjau media disinkron paling
+  // sering tiap 150ms selama seret. Ukuran pegangan tetap wajar,
+  // area seret tidak diperbesar.
+  function scrubTimeAt(clientX: number): number {
+    const inner = timelineInnerRef.current
+    if (!inner || total <= 0) return 0
+    const rect = inner.getBoundingClientRect()
+    const ratio = rect.width > 0
+      ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+      : 0
+    return ratio * total
+  }
+
+  function paintScrub(time: number) {
+    const el = playheadRef.current
+    if (el && total > 0) el.style.left = `${(time / total) * 100}%`
+    const tip = playheadTooltipRef.current
+    if (tip) tip.textContent = formatScrubTime(time)
+  }
+
+  function beginScrub(event: React.PointerEvent<HTMLElement>) {
+    if (total <= 0 || event.button !== 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    const time = scrubTimeAt(event.clientX)
+    scrubRef.current = { time, raf: 0, lastSync: 0 }
+    setScrubbing(true)
+    paintScrub(time)
+  }
+
+  function moveScrub(event: React.PointerEvent<HTMLElement>) {
+    const scrub = scrubRef.current
+    if (!scrub) return
+    const viewport = timelineRef.current
+    if (viewport) {
+      const rect = viewport.getBoundingClientRect()
+      if (event.clientX < rect.left + 36) viewport.scrollLeft -= 18
+      else if (event.clientX > rect.right - 36) viewport.scrollLeft += 18
+    }
+    scrub.time = scrubTimeAt(event.clientX)
+    if (!scrub.raf) {
+      scrub.raf = requestAnimationFrame(() => {
+        scrub.raf = 0
+        paintScrub(scrub.time)
+        const now = performance.now()
+        if (now - scrub.lastSync > 150) {
+          scrub.lastSync = now
+          syncMedia(scrub.time, false)
+        }
+      })
+    }
+  }
+
+  function endScrub(event: React.PointerEvent<HTMLElement>) {
+    const scrub = scrubRef.current
+    if (!scrub) return
+    if (scrub.raf) cancelAnimationFrame(scrub.raf)
+    scrubRef.current = null
+    setScrubbing(false)
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    // Commit sekali: state + media sinkron ke posisi akhir seret.
+    seek(scrub.time)
   }
 
   function laneSeek(event: React.PointerEvent<HTMLDivElement>) {
@@ -1908,10 +1984,19 @@ export function OneSheetPage() {
           <div className="one-sheet-viewport" ref={timelineRef} data-testid="timeline-viewport">
             <div
               className="one-sheet-inner"
+              ref={timelineInnerRef}
               data-testid="timeline-inner"
               style={{ width: `${zoom * 100}%` }}
             >
-              <div className="one-sheet-ruler" onPointerDown={laneSeek}>
+              <div
+                className="one-sheet-ruler"
+                data-testid="timeline-ruler"
+                title="Klik atau seret untuk memindah playhead"
+                onPointerDown={beginScrub}
+                onPointerMove={moveScrub}
+                onPointerUp={endScrub}
+                onPointerCancel={endScrub}
+              >
                 {rulerTicks.map((t) => (
                   <span key={t} className="one-sheet-tick" style={{ left: percent(t) }}>
                     {formatClock(t)}
@@ -2072,10 +2157,20 @@ export function OneSheetPage() {
               </div>
 
               <span
-                className="one-sheet-playhead"
+                ref={playheadRef}
+                className={scrubbing ? 'one-sheet-playhead scrubbing' : 'one-sheet-playhead'}
                 data-testid="timeline-playhead"
                 style={{ left: percent(project.playheadSeconds) }}
-              />
+                onPointerDown={beginScrub}
+                onPointerMove={moveScrub}
+                onPointerUp={endScrub}
+                onPointerCancel={endScrub}
+              >
+                <span className="one-sheet-playhead-handle" data-testid="playhead-handle" aria-hidden="true" />
+                <span ref={playheadTooltipRef} className="one-sheet-playhead-tooltip" data-testid="playhead-tooltip">
+                  {formatScrubTime(project.playheadSeconds)}
+                </span>
+              </span>
             </div>
           </div>
         </div>

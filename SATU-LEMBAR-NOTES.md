@@ -176,3 +176,12 @@ transkrip mengikuti hasil edit, render final satu encode.
   Spasi di tombol terfokus putar-jeda (bukan mengklik tombol);
   menahan Spasi/S/Delete tidak beruntun; panel Cover terbuka =
   shortcut timeline diam, Esc menutup panel.
+
+## Drag playhead ringan (28 Des 2026)
+- Garis merah bisa diseret dari pegangan wajar 22x16 di penggaris
+  atau klik penggaris lalu terus seret (pointer capture), tooltip
+  waktu mengikuti. Area seret tidak diperbesar.
+- Selama seret posisi garis + tooltip digeser langsung lewat DOM
+  (rAF) tanpa setProject/render ulang halaman dan tanpa seek media
+  tiap gerakan; sinkron pratinjau media maks tiap 150ms, state +
+  media di-commit sekali pas pointer dilepas.
