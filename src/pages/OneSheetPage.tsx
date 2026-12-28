@@ -65,6 +65,7 @@ import {
   voiceOverPlan,
   voiceOverWorkingSeconds,
   type OneSheetProject,
+  type OneSheetSelection,
   type VoiceOverCleanSettings,
 } from '../lib/oneSheetProject'
 import { withCorrectedText } from '../lib/transcript'
@@ -295,6 +296,8 @@ export function OneSheetPage() {
   const [coverPanelOpen, setCoverPanelOpen] = useState(false)
   const [tracks, setTracks] = useState<Record<TrackId, TrackState>>(emptyTrackState)
   const [tool, setTool] = useState<TimelineTool>('selection')
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([])
+  const [timelineScroll, setTimelineScroll] = useState(0)
   const [snapping, setSnapping] = useState(true)
   const tracksRef = useRef(tracks)
   tracksRef.current = tracks
@@ -535,6 +538,57 @@ export function OneSheetPage() {
 
   function edit(patch: Partial<OneSheetProject>) {
     setProject((current) => applyProjectEdit(current, patch))
+  }
+
+  type SelectionKind = NonNullable<OneSheetSelection['kind']>
+  const selectionKey = (kind: SelectionKind, id: string) => `${kind}:${id}`
+  const primarySelectionKey = project.selection.kind && project.selection.id
+    ? selectionKey(project.selection.kind, project.selection.id)
+    : null
+  const effectiveSelectedKeys = selectedKeys.length > 0
+    ? selectedKeys
+    : primarySelectionKey ? [primarySelectionKey] : []
+  const isClipSelected = (kind: SelectionKind, id: string) =>
+    effectiveSelectedKeys.includes(selectionKey(kind, id))
+
+  /** Klik klip gaya Premiere: biasa = satu, Shift = tambah/lepas. */
+  function selectClip(
+    kind: SelectionKind, id: string, shiftKey: boolean, time?: number,
+  ) {
+    const key = selectionKey(kind, id)
+    const current = selectedKeys.length > 0
+      ? selectedKeys
+      : primarySelectionKey ? [primarySelectionKey] : []
+    let next: string[]
+    let primary: OneSheetSelection
+    if (shiftKey && current.includes(key)) {
+      next = current.filter((k) => k !== key)
+      const last = next[next.length - 1]
+      primary = last
+        ? { kind: last.slice(0, last.indexOf(':')) as SelectionKind, id: last.slice(last.indexOf(':') + 1), range: null }
+        : { kind: null, id: null, range: null }
+    } else if (shiftKey) {
+      next = [...current, key]
+      primary = { kind, id, range: null }
+    } else {
+      next = [key]
+      primary = { kind, id, range: null }
+    }
+    setSelectedKeys(next)
+    setProject((cur) => applyProjectEdit(
+      time === undefined ? cur : setPlayhead(cur, time),
+      { selection: primary },
+    ))
+    if (time !== undefined) syncMedia(time, playingRef.current)
+  }
+
+  function clearSelection(time?: number) {
+    setSelectedKeys([])
+    setProject((cur) => applyProjectEdit(
+      time === undefined ? cur : setPlayhead(cur, time),
+      { selection: { kind: null, id: null, range: null } },
+    ))
+    if (time !== undefined) syncMedia(time, playingRef.current)
   }
 
   function editVoiceOver(patch: Partial<NonNullable<OneSheetProject['voiceOver']>>) {
@@ -898,6 +952,29 @@ export function OneSheetPage() {
     syncMedia(time, playingRef.current)
   }
 
+  /** Scrollbar horizontal besar di bawah timeline: seret thumb/track. */
+  function beginHScroll(event: React.PointerEvent<HTMLDivElement>) {
+    const viewport = timelineRef.current
+    if (!viewport || viewport.scrollWidth <= viewport.clientWidth) return
+    event.preventDefault()
+    const track = event.currentTarget.getBoundingClientRect()
+    const thumbRatio = viewport.clientWidth / viewport.scrollWidth
+    const apply = (clientX: number) => {
+      const ratio = Math.min(1, Math.max(0,
+        (clientX - track.left) / track.width - thumbRatio / 2))
+      viewport.scrollLeft = (ratio / Math.max(0.01, 1 - thumbRatio))
+        * (viewport.scrollWidth - viewport.clientWidth)
+    }
+    apply(event.clientX)
+    const onMove = (move: PointerEvent) => apply(move.clientX)
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
   function laneSeek(event: React.PointerEvent<HTMLDivElement>) {
     const rect = event.currentTarget.getBoundingClientRect()
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
@@ -928,26 +1005,36 @@ export function OneSheetPage() {
       bladeAt(snapTime(time))
       return
     }
-    // Klik di lane Video/Suara bawaan sekaligus memilih klip di bawah
-    // kursor, jadi klip hasil potong yang sempit tetap bisa dipilih
-    // lalu dihapus walau klik tidak tepat mengenai tombol klipnya.
+    // Alat Selection/Trim: klik klip di lane mana pun memilihnya
+    // (Shift menambah), klik area kosong membatalkan pilihan.
     const lane = event.currentTarget.dataset.testid
+    const proj = projectRef.current
     if (lane === 'lane-video' || lane === 'lane-native') {
-      const segs = projectRef.current.videoSegments
-      const videoEnd = segmentOffsets(segs).at(-1) !== undefined
-        ? (segmentOffsets(segs).at(-1) ?? 0)
-          + ((segs.at(-1)!.endSeconds - segs.at(-1)!.startSeconds) / segs.at(-1)!.speed)
-        : 0
-      const at = time <= videoEnd ? segmentAtTime(segs, time) : null
+      const segs = proj.videoSegments
+      const at = segmentAtTime(segs, time)
       const seg = at ? segs[at.index] : null
       if (seg) {
-        setProject((current) => applyProjectEdit(
-          setPlayhead(current, time),
-          { selection: { kind: 'video', id: seg.id, range: null } },
-        ))
-        syncMedia(time, playingRef.current)
+        selectClip(lane === 'lane-video' ? 'video' : 'suara-bawaan', seg.id, event.shiftKey, time)
         return
       }
+    } else if (lane === 'lane-caption') {
+      const line = proj.transcript.find((l) => time >= l.start && time <= l.end)
+      if (line) { selectClip('caption', line.id, event.shiftKey, time); return }
+    } else if (lane === 'lane-voiceover' && proj.voiceOver) {
+      const start = proj.voiceOver.placement.startAtSeconds
+      if (time >= start && time <= voiceOverEndSeconds(proj)) {
+        selectClip('voiceover', 'voiceover', event.shiftKey, time)
+        return
+      }
+    } else if (lane === 'lane-music') {
+      const clip = proj.musicClips.find((c) =>
+        time >= c.startAtSeconds
+        && time <= c.startAtSeconds + (c.endSeconds - c.startSeconds) / c.speed)
+      if (clip) { selectClip('musik', clip.id, event.shiftKey, time); return }
+    }
+    if (toolRef.current === 'selection' && !event.shiftKey) {
+      clearSelection(time)
+      return
     }
     seek(time)
   }
@@ -995,6 +1082,7 @@ export function OneSheetPage() {
       const prev = h[h.length - 1]
       if (!prev) return h
       setFuture((f) => [projectRef.current, ...f].slice(0, 30))
+      setSelectedKeys([])
       setProject({ ...prev, zoom: projectRef.current.zoom })
       return h.slice(0, -1)
     })
@@ -1005,18 +1093,15 @@ export function OneSheetPage() {
       const next = f[0]
       if (!next) return f
       setHistory((h) => [...h.slice(-29), projectRef.current])
+      setSelectedKeys([])
       setProject({ ...next, zoom: projectRef.current.zoom })
       return f.slice(1)
     })
   }
 
-  const selectedIndex = (() => {
-    const byId = project.videoSegments.findIndex(
-      (seg) => seg.id === project.selection.id,
-    )
-    if (byId >= 0) return byId
-    return segmentAtTime(project.videoSegments, project.playheadSeconds)?.index ?? -1
-  })()
+  const selectedIndex = project.selection.kind === 'video'
+    ? project.videoSegments.findIndex((seg) => seg.id === project.selection.id)
+    : -1
 
   function cutAtPlayhead() {
     if (tracksRef.current.video.locked) {
@@ -1037,16 +1122,31 @@ export function OneSheetPage() {
   }
 
   function deleteSelected() {
-    if (tracksRef.current.video.locked) {
+    const keys = effectiveSelectedKeys
+    if (keys.length === 0) return
+    const idsOf = (kind: SelectionKind) => new Set(
+      keys.filter((k) => k.startsWith(`${kind}:`)).map((k) => k.slice(kind.length + 1)),
+    )
+    const videoIds = idsOf('video')
+    const nativeIds = idsOf('suara-bawaan')
+    if ((videoIds.size > 0 || nativeIds.size > 0) && tracksRef.current.video.locked) {
       setNotice('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
       return
     }
-    if (selectedIndex < 0) return
     pushHistory()
+    const captionIds = idsOf('caption')
+    const musicIds = idsOf('musik')
     edit({
-      videoSegments: project.videoSegments.filter((_, i) => i !== selectedIndex),
+      videoSegments: project.videoSegments.filter((seg) => !videoIds.has(seg.id)),
+      transcript: project.transcript.filter((line) => !captionIds.has(line.id)),
+      musicClips: project.musicClips.filter((clip) => !musicIds.has(clip.id)),
+      voiceOver: idsOf('voiceover').size > 0 ? null : project.voiceOver,
+      nativeAudio: nativeIds.size > 0
+        ? { ...project.nativeAudio, muted: true }
+        : project.nativeAudio,
       selection: { kind: null, id: null, range: null },
     })
+    setSelectedKeys([])
   }
 
   function duplicateSelected() {
@@ -1060,6 +1160,7 @@ export function OneSheetPage() {
     const copy = { ...seg, id: newSegmentId() }
     const next = [...project.videoSegments]
     next.splice(selectedIndex + 1, 0, copy)
+    setSelectedKeys([selectionKey('video', copy.id)])
     edit({
       videoSegments: next,
       selection: { kind: 'video', id: copy.id, range: null },
@@ -1345,6 +1446,7 @@ export function OneSheetPage() {
         if (event.key === 'Escape') actions.setCoverPanelOpen(false)
         return
       }
+      if (event.key === 'Escape') { clearSelection(); return }
       // Alat Premiere: V Selection, C Razor, T Trim, H Hand, Z Zoom.
       // S tetap potong di playhead (kebiasaan lama tetap jalan).
       if (!event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -1531,7 +1633,7 @@ export function OneSheetPage() {
               return (
                 <button
                   key={seg.sourcePath} type="button" className="one-sheet-material-card"
-                  onClick={() => edit({ selection: { kind: 'video', id: seg.id, range: null } })}
+                  onClick={() => selectClip('video', seg.id, false)}
                 >
                   <span className="one-sheet-material-thumb">
                     {frameSrc ? <img src={frameSrc} alt="" draggable={false} /> : <Film size={22} />}
@@ -1547,7 +1649,7 @@ export function OneSheetPage() {
             {(materialTab === 'bahan' || materialTab === 'audio') && vo && (
               <button
                 type="button" className="one-sheet-material-card"
-                onClick={() => { setSettingsTab('audio'); seek(vo.placement.startAtSeconds) }}
+                onClick={() => { setSettingsTab('audio'); selectClip('voiceover', 'voiceover', false, vo.placement.startAtSeconds) }}
               >
                 <span className="one-sheet-material-thumb audio">
                   <span className="one-sheet-mini-wave" aria-hidden="true">
@@ -1566,7 +1668,7 @@ export function OneSheetPage() {
             {(materialTab === 'bahan' || materialTab === 'audio') && project.musicClips.map((clip) => (
               <button
                 key={clip.id} type="button" className="one-sheet-material-card"
-                onClick={() => { setSettingsTab('audio'); seek(clip.startAtSeconds) }}
+                onClick={() => { setSettingsTab('audio'); selectClip('musik', clip.id, false, clip.startAtSeconds) }}
               >
                 <span className="one-sheet-material-thumb music"><Music size={22} /></span>
                 <span className="one-sheet-material-meta">
@@ -2276,12 +2378,17 @@ export function OneSheetPage() {
           <button type="button" title="Potong di playhead (S)" data-testid="tl-cut" onClick={cutAtPlayhead}>
             <Scissors size={16} />
           </button>
-          <button type="button" title="Hapus klip terpilih (Delete)" data-testid="tl-delete" onClick={deleteSelected} disabled={selectedIndex < 0}>
+          <button type="button" title="Hapus klip terpilih (Delete)" data-testid="tl-delete" onClick={deleteSelected} disabled={effectiveSelectedKeys.length === 0}>
             <Trash2 size={16} />
           </button>
           <button type="button" title="Duplikat klip terpilih (Ctrl+D)" data-testid="tl-duplicate" onClick={duplicateSelected} disabled={selectedIndex < 0}>
             <Copy size={16} />
           </button>
+          {effectiveSelectedKeys.length > 0 && (
+            <span className="one-sheet-selection-count" data-testid="selection-count">
+              Terpilih: {effectiveSelectedKeys.length}
+            </span>
+          )}
           <span className="one-sheet-tools-sep" />
           <button type="button" title="Urungkan (Ctrl+Z)" data-testid="tl-undo" onClick={undo} disabled={history.length === 0}>
             <Undo2 size={16} />
@@ -2403,7 +2510,12 @@ export function OneSheetPage() {
               )
             })}
           </div>
-          <div className="one-sheet-viewport" ref={timelineRef} data-testid="timeline-viewport">
+          <div className="one-sheet-viewport-wrap">
+          <div
+            className="one-sheet-viewport" ref={timelineRef}
+            data-testid="timeline-viewport"
+            onScroll={(event) => setTimelineScroll(event.currentTarget.scrollLeft)}
+          >
             <div
               className="one-sheet-inner"
               ref={timelineInnerRef}
@@ -2433,13 +2545,20 @@ export function OneSheetPage() {
                 {project.transcript.map((line) => (
                   <button
                     key={line.id} type="button"
-                    className={activeLine?.id === line.id ? 'one-sheet-block caption active' : 'one-sheet-block caption'}
+                    className={`one-sheet-block caption${activeLine?.id === line.id ? ' active' : ''}${isClipSelected('caption', line.id) ? ' selected' : ''}`}
                     data-testid={`caption-block-${line.id}`}
                     style={{
                       left: percent(line.start),
                       width: widthPercent(Math.max(0.2, line.end - line.start)),
                     }}
-                    onClick={() => seek(line.start)}
+                    aria-pressed={isClipSelected('caption', line.id)}
+                    onPointerDown={(event) => {
+                      if (toolRef.current === 'hand' || toolRef.current === 'zoom') return
+                      event.stopPropagation()
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0
+                      selectClip('caption', line.id, event.shiftKey, line.start + ratio * (line.end - line.start))
+                    }}
                   >
                     {line.text}
                   </button>
@@ -2459,7 +2578,7 @@ export function OneSheetPage() {
                   return (
                     <button
                       key={segment.id} type="button"
-                      className={index === selectedIndex ? 'one-sheet-block video selected' : 'one-sheet-block video'}
+                      className={isClipSelected('video', segment.id) ? 'one-sheet-block video selected' : 'one-sheet-block video'}
                       style={{
                         left: percent(offsets[index]),
                         width: widthPercent(
@@ -2468,7 +2587,7 @@ export function OneSheetPage() {
                       }}
                       title={`${segment.sourceName} ${formatClock(segment.startSeconds)}–${formatClock(segment.endSeconds)}`}
                       data-testid={`video-clip-${index}`}
-                      aria-pressed={index === selectedIndex}
+                      aria-pressed={isClipSelected('video', segment.id)}
                       onPointerDown={(event) => {
                         // Hand/Zoom ditangani lane di belakang klip.
                         if (toolRef.current === 'hand' || toolRef.current === 'zoom') return
@@ -2483,15 +2602,8 @@ export function OneSheetPage() {
                           bladeAt(snapTime(time))
                           return
                         }
-                        setProject((current) => applyProjectEdit(
-                          setPlayhead(current, time),
-                          { selection: { kind: 'video', id: segment.id, range: null } },
-                        ))
-                        syncMedia(time, playingRef.current)
+                        selectClip('video', segment.id, event.shiftKey, time)
                       }}
-                      onClick={() => edit({
-                        selection: { kind: 'video', id: segment.id, range: null },
-                      })}
                     >
                       <span className="one-sheet-filmstrip" aria-hidden="true">
                         {shown.length > 0
@@ -2511,7 +2623,7 @@ export function OneSheetPage() {
                           onPointerDown={(event) => event.stopPropagation()}
                           onClick={(event) => {
                             event.stopPropagation()
-                            edit({ selection: { kind: 'video', id: segment.id, range: null } })
+                            selectClip('video', segment.id, false)
                             setSettingsTab('video')
                           }}
                         >
@@ -2555,9 +2667,19 @@ export function OneSheetPage() {
                 {project.videoSegments.map((segment, index) => {
                   const sampled = timelineMedia[index]?.bars ?? []
                   return (
-                    <span
-                      key={segment.id}
-                      className={project.nativeAudio.muted ? 'one-sheet-block native muted' : 'one-sheet-block native'}
+                    <button
+                      key={segment.id} type="button"
+                      data-testid={`native-clip-${index}`}
+                      aria-pressed={isClipSelected('suara-bawaan', segment.id)}
+                      className={`one-sheet-block native${project.nativeAudio.muted ? ' muted' : ''}${isClipSelected('suara-bawaan', segment.id) ? ' selected' : ''}`}
+                      onPointerDown={(event) => {
+                        if (toolRef.current === 'hand' || toolRef.current === 'zoom' || toolRef.current === 'blade') return
+                        event.stopPropagation()
+                        const rect = event.currentTarget.getBoundingClientRect()
+                        const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0
+                        const clipSeconds = (segment.endSeconds - segment.startSeconds) / segment.speed
+                        selectClip('suara-bawaan', segment.id, event.shiftKey, offsets[index] + ratio * clipSeconds)
+                      }}
                       style={{
                         left: percent(offsets[index]),
                         width: widthPercent(
@@ -2573,7 +2695,7 @@ export function OneSheetPage() {
                         </span>
                       )}
                       <em>{project.nativeAudio.muted ? 'bisu' : `${Math.round(project.nativeAudio.volume * 100)}%`}</em>
-                    </span>
+                    </button>
                   )
                 })}
               </div>
@@ -2583,8 +2705,19 @@ export function OneSheetPage() {
                 data-testid="lane-voiceover" onPointerDown={laneSeek}
               >
                 {vo && voPlan && (
-                  <span
-                    className="one-sheet-block voiceover"
+                  <button
+                    type="button"
+                    data-testid="voiceover-clip"
+                    aria-pressed={isClipSelected('voiceover', 'voiceover')}
+                    className={`one-sheet-block voiceover${isClipSelected('voiceover', 'voiceover') ? ' selected' : ''}`}
+                    onPointerDown={(event) => {
+                      if (toolRef.current === 'hand' || toolRef.current === 'zoom' || toolRef.current === 'blade') return
+                      event.stopPropagation()
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0
+                      const start = vo.placement.startAtSeconds
+                      selectClip('voiceover', 'voiceover', event.shiftKey, start + ratio * (voiceOverEndSeconds(project) - start))
+                    }}
                     style={{
                       left: percent(vo.placement.startAtSeconds),
                       width: widthPercent(voiceOverEndSeconds(project) - vo.placement.startAtSeconds),
@@ -2605,7 +2738,7 @@ export function OneSheetPage() {
                       />
                     ))}
                     <em>{vo.sourceName}</em>
-                  </span>
+                  </button>
                 )}
               </div>
 
@@ -2616,8 +2749,19 @@ export function OneSheetPage() {
                 data-testid="lane-music" onPointerDown={laneSeek}
               >
                 {project.musicClips.map((clip) => (
-                  <span
-                    key={clip.id} className="one-sheet-block music"
+                  <button
+                    key={clip.id} type="button"
+                    data-testid={`music-clip-${clip.id}`}
+                    aria-pressed={isClipSelected('musik', clip.id)}
+                    className={`one-sheet-block music${isClipSelected('musik', clip.id) ? ' selected' : ''}`}
+                    onPointerDown={(event) => {
+                      if (toolRef.current === 'hand' || toolRef.current === 'zoom' || toolRef.current === 'blade') return
+                      event.stopPropagation()
+                      const rect = event.currentTarget.getBoundingClientRect()
+                      const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0
+                      const clipSeconds = (clip.endSeconds - clip.startSeconds) / clip.speed
+                      selectClip('musik', clip.id, event.shiftKey, clip.startAtSeconds + ratio * clipSeconds)
+                    }}
                     style={{
                       left: percent(clip.startAtSeconds),
                       width: widthPercent(
@@ -2626,7 +2770,7 @@ export function OneSheetPage() {
                     }}
                   >
                     <em>{clip.sourceName}</em>
-                  </span>
+                  </button>
                 ))}
               </div>
 
@@ -2646,6 +2790,24 @@ export function OneSheetPage() {
                 </span>
               </span>
             </div>
+          </div>
+          <div
+            className="one-sheet-hscroll" data-testid="timeline-hscroll"
+            title="Geser timeline ke kanan-kiri"
+            onPointerDown={beginHScroll}
+          >
+            <span
+              className="one-sheet-hscroll-thumb" data-testid="timeline-hscroll-thumb"
+              style={{
+                width: `${Math.min(100, 100 / zoom)}%`,
+                left: `${zoom > 1
+                  ? Math.min(100 - 100 / zoom,
+                      (timelineScroll / Math.max(1, viewportWidth * (zoom - 1)))
+                        * (100 - 100 / zoom))
+                  : 0}%`,
+              }}
+            />
+          </div>
           </div>
           <div
             className="one-sheet-meter"
