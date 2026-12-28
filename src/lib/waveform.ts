@@ -97,3 +97,59 @@ export function waveformBarsFromSegments(
     return peak
   })
 }
+
+/**
+ * Jalur SVG gelombang isi penuh gaya Audacity/Premiere: amplop atas
+ * mengikuti puncak tiap ember persis (tanpa penghalusan yang memotong
+ * puncak), dicerminkan ke bawah, lalu ditutup jadi satu bentuk isi.
+ * Satu node SVG per klip menggantikan ratusan batang garis.
+ */
+export function waveformFilledPath(
+  peaks: number[],
+  width = 1000,
+  height = 100,
+): string {
+  if (peaks.length === 0) return ''
+  const mid = height / 2
+  const amp = (peak: number) =>
+    Math.max(0.04, Math.min(1, peak)) * mid * 0.96
+  const x = (i: number) =>
+    peaks.length === 1 ? width / 2 : (i / (peaks.length - 1)) * width
+  const top = peaks.map(
+    (peak, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${(mid - amp(peak)).toFixed(1)}`,
+  )
+  const bottom = peaks
+    .map((peak, i) => `L${x(i).toFixed(1)},${(mid + amp(peak)).toFixed(1)}`)
+    .reverse()
+  return [...top, ...bottom, 'Z'].join(' ')
+}
+
+export type WaveformStyle = 'isi' | 'cermin' | 'batang' | 'rms'
+
+/** Garis cermin: amplop atas + bawah sebagai garis, tanpa isi. */
+export function waveformMirrorPath(peaks: number[], width = 1000, height = 100): string {
+  if (peaks.length === 0) return ''
+  const mid = height / 2
+  const amp = (peak: number) => Math.max(0.04, Math.min(1, peak)) * mid * 0.96
+  const x = (i: number) => (peaks.length === 1 ? width / 2 : (i / (peaks.length - 1)) * width)
+  const top = peaks.map((peak, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${(mid - amp(peak)).toFixed(1)}`)
+  const bottom = peaks.map((peak, i) => `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${(mid + amp(peak)).toFixed(1)}`)
+  return [...top, ...bottom].join(' ')
+}
+
+/**
+ * Perkiraan RMS dari ember puncak: rata-rata bergerak puncak sekitar
+ * dikali 0,62. Data peaks yang tersimpan hanya puncak maks, jadi ini
+ * pendekatan amplop energi, bukan RMS sampel asli.
+ */
+export function waveformRmsPeaks(peaks: number[], window = 5): number[] {
+  if (peaks.length === 0) return []
+  const half = Math.floor(window / 2)
+  return peaks.map((_, i) => {
+    let sum = 0; let count = 0
+    for (let j = Math.max(0, i - half); j <= Math.min(peaks.length - 1, i + half); j += 1) {
+      sum += peaks[j] ?? 0; count += 1
+    }
+    return Math.min(peaks[i] ?? 0, (sum / Math.max(1, count)) * 0.62)
+  })
+}

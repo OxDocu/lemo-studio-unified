@@ -45,3 +45,28 @@ test('klip manual: gain dan hening buatan dihormati', () => {
   assert.equal(bars[0], 0.5)
   assert.equal(bars[19], 0)
 })
+
+import { waveformFilledPath } from '../src/lib/waveform.ts'
+
+test('gelombang isi penuh: amplop mengikuti puncak persis, cermin atas-bawah', () => {
+  const d = waveformFilledPath([0, 1, 0.5], 1000, 100)
+  // Puncak 1 di tengah mencapai tepi atas (y=2) dan bawah (y=98).
+  assert.match(d, /L500\.0,2\.0/)
+  assert.match(d, /L500\.0,98\.0/)
+  // Hening tetap garis tipis di tengah, bukan hilang.
+  assert.match(d, /^M0\.0,48\.1/)
+  assert.ok(d.endsWith('Z'))
+  assert.equal(waveformFilledPath([]), '')
+})
+
+import { waveformMirrorPath, waveformRmsPeaks } from '../src/lib/waveform.ts'
+
+test('garis cermin dan RMS+peak dari puncak yang sama', () => {
+  const mirror = waveformMirrorPath([0, 1, 0.5], 1000, 100)
+  assert.equal((mirror.match(/M/g) ?? []).length, 2) // atas + bawah
+  assert.match(mirror, /L500\.0,2\.0/)
+  assert.match(mirror, /L500\.0,98\.0/)
+  const rms = waveformRmsPeaks([1, 1, 1, 1, 1])
+  assert.ok(rms.every((v) => v > 0.5 && v < 1)) // energi di bawah puncak
+  assert.deepEqual(waveformRmsPeaks([]), [])
+})
