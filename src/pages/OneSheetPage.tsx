@@ -37,6 +37,10 @@ import { analyzeAudio } from '../lib/audio'
 import {
   waveformBarsFromSegments,
   waveformBarsSlice,
+  waveformFilledPath,
+  waveformMirrorPath,
+  waveformRmsPeaks,
+  type WaveformStyle,
 } from '../lib/waveform'
 import {
   clipsDuration,
@@ -109,6 +113,50 @@ import {
   type VideoAdjust,
 } from '../lib/videoEditorTimeline'
 import './oneSheet.css'
+
+/**
+ * Waveform gaya Audacity/Premiere dengan pilihan bentuk:
+ * isi penuh (default), garis cermin, batang, RMS+peak. Semua dari
+ * puncak asli yang sama, jadi posisinya tidak berubah antar gaya.
+ */
+function FilledWave({ peaks, style = 'isi' }: { peaks: number[]; style?: WaveformStyle }) {
+  if (peaks.length === 0) return null
+  if (style === 'batang') {
+    return (
+      <span className="one-sheet-wave-bars" aria-hidden="true">
+        {peaks.map((peak, i) => (
+          <i key={i} style={{ height: `${Math.max(8, Math.min(1, peak) * 100)}%` }} />
+        ))}
+      </span>
+    )
+  }
+  return (
+    <svg
+      className={`one-sheet-filled-wave style-${style}`}
+      viewBox="0 0 1000 100"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+    >
+      {style === 'rms' && (
+        <>
+          <path className="wave-peak" d={waveformFilledPath(peaks)} />
+          <path className="wave-rms" d={waveformFilledPath(waveformRmsPeaks(peaks))} />
+        </>
+      )}
+      {style === 'cermin' && <path className="wave-mirror" d={waveformMirrorPath(peaks)} />}
+      {style === 'isi' && <path d={waveformFilledPath(peaks)} />}
+      <line x1="0" y1="50" x2="1000" y2="50" />
+    </svg>
+  )
+}
+
+const WAVE_STYLE_KEY = 'lemo-one-sheet-wave-style'
+const WAVE_STYLES: { id: WaveformStyle; label: string; title: string }[] = [
+  { id: 'isi', label: 'Isi penuh', title: 'Gelombang isi penuh gaya Audacity/Premiere' },
+  { id: 'cermin', label: 'Garis cermin', title: 'Amplop atas-bawah sebagai garis saja' },
+  { id: 'batang', label: 'Batang', title: 'Batang garis seperti sebelumnya' },
+  { id: 'rms', label: 'RMS+peak', title: 'Isi terang = puncak, isi gelap di tengah = perkiraan energi (RMS)' },
+]
 
 /**
  * Kerja Satu Lembar: video + suara bawaan + voice over (bersihkan di
@@ -317,6 +365,17 @@ export function OneSheetPage() {
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [timelineScroll, setTimelineScroll] = useState(0)
   const [snapping, setSnapping] = useState(true)
+  const [waveStyle, setWaveStyle] = useState<WaveformStyle>(() => {
+    try {
+      const saved = window.localStorage.getItem(WAVE_STYLE_KEY)
+      return WAVE_STYLES.some((item) => item.id === saved)
+        ? (saved as WaveformStyle) : 'isi'
+    } catch { return 'isi' }
+  })
+  const chooseWaveStyle = (style: WaveformStyle) => {
+    setWaveStyle(style)
+    try { window.localStorage.setItem(WAVE_STYLE_KEY, style) } catch { /* abaikan */ }
+  }
   const tracksRef = useRef(tracks)
   tracksRef.current = tracks
   const toolRef = useRef(tool)
@@ -1480,7 +1539,7 @@ export function OneSheetPage() {
     const totalEdited = voTimelineClips.reduce(
       (sum, group) => sum + (group.editedEnd - group.editedStart), 0,
     ) || 1
-    const budget = Math.min(560, Math.max(60, Math.round(220 * zoom)))
+    const budget = Math.min(1200, Math.max(120, Math.round(420 * zoom)))
     for (const group of voTimelineClips) {
       const share = (group.editedEnd - group.editedStart) / totalEdited
       const bars = Math.max(4, Math.round(budget * share))
@@ -1507,7 +1566,7 @@ export function OneSheetPage() {
     )
     const totalDuration = durations.reduce((sum, d) => sum + d, 0) || 1
     const frameBudget = Math.min(96, Math.max(segments.length, Math.round(18 * zoom)))
-    const barBudget = Math.min(560, Math.max(segments.length * 4, Math.round(160 * zoom)))
+    const barBudget = Math.min(1200, Math.max(segments.length * 4, Math.round(320 * zoom)))
     return segments.map((segment, index) => {
       const share = durations[index] / totalDuration
       const asset = assets[segment.sourcePath]
@@ -1542,7 +1601,7 @@ export function OneSheetPage() {
     for (const clip of [...project.musicClips, ...(project.nativeClips ?? [])]) {
       const asset = assets[clip.sourcePath]
       if (!asset || asset.peaks.length === 0 || asset.durationSeconds <= 0) continue
-      const bars = Math.min(360, Math.max(24, Math.round(120 * zoom)))
+      const bars = Math.min(900, Math.max(48, Math.round(260 * zoom)))
       map.set(clip.id, waveformBarsSlice(
         asset.peaks, asset.durationSeconds,
         clip.startSeconds, clip.endSeconds, bars,
@@ -1881,9 +1940,7 @@ export function OneSheetPage() {
               >
                 <span className="one-sheet-material-thumb audio">
                   <span className="one-sheet-mini-wave" aria-hidden="true">
-                    {waveformBarsSlice(vo.peaks, vo.sourceDuration, 0, vo.sourceDuration, 36).map((peak, i) => (
-                      <i key={i} style={{ height: `${Math.max(10, peak * 100)}%` }} />
-                    ))}
+                    <FilledWave style={waveStyle} peaks={waveformBarsSlice(vo.peaks, vo.sourceDuration, 0, vo.sourceDuration, 120)} />
                   </span>
                 </span>
                 <span className="one-sheet-material-meta">
@@ -2196,7 +2253,7 @@ export function OneSheetPage() {
                       const waveDuration = vo.mode === 'manual'
                         ? Math.max(0.01, clipsDuration(vo.manualClips))
                         : Math.max(0.01, voiceOverWorkingSeconds(vo))
-                      const bars = 160
+                      const bars = 320
                       const waveBars = vo.mode === 'manual'
                         ? waveformBarsFromSegments(
                             vo.peaks, vo.sourceDuration,
@@ -2264,9 +2321,7 @@ export function OneSheetPage() {
                             }}
                             onPointerUp={() => { waveAnchorRef.current = null }}
                           >
-                            {waveBars.map((peak, i) => (
-                              <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
-                            ))}
+                            <FilledWave style={waveStyle} peaks={waveBars} />
                             {vo.mode === 'otomatis' && vo.silence.removeSilence
                               && silences.map((silence, i) => (
                                 <span
@@ -2649,6 +2704,20 @@ export function OneSheetPage() {
           <button type="button" title="Pas layar (0)" data-testid="tl-fit" onClick={fitTimeline}>
             <Maximize2 size={16} />
           </button>
+          <span className="one-sheet-tools-sep" />
+          <label className="one-sheet-wave-style" title="Gaya waveform semua lane audio dan panel Audio">
+            Waveform
+            <select
+              data-testid="wave-style"
+              aria-label="Gaya waveform"
+              value={waveStyle}
+              onChange={(e) => chooseWaveStyle(e.target.value as WaveformStyle)}
+            >
+              {WAVE_STYLES.map((item) => (
+                <option key={item.id} value={item.id} title={item.title}>{item.label}</option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <div className="one-sheet-timeline premiere" data-tool={tool}>
@@ -2926,9 +2995,7 @@ export function OneSheetPage() {
                     >
                       {sampled.length > 0 && (
                         <span className="one-sheet-wave native-wave">
-                          {sampled.map((peak, i) => (
-                            <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
-                          ))}
+                          <FilledWave style={waveStyle} peaks={sampled} />
                         </span>
                       )}
                       <em>{project.nativeAudio.muted || segment.volume === 0 ? 'bisu' : `${Math.round(project.nativeAudio.volume * segment.volume * 100)}%`}</em>
@@ -2968,9 +3035,7 @@ export function OneSheetPage() {
                   >
                     {(musicBars.get(clip.id)?.length ?? 0) > 0 && (
                       <span className="one-sheet-wave native-wave">
-                        {musicBars.get(clip.id)!.map((peak, i) => (
-                          <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
-                        ))}
+                        <FilledWave style={waveStyle} peaks={musicBars.get(clip.id)!} />
                       </span>
                     )}
                     <em>{clip.sourceName}</em>
@@ -3019,9 +3084,7 @@ export function OneSheetPage() {
                     }}
                   >
                     <span className="one-sheet-wave">
-                      {(voClipBars.get(group.id) ?? []).map((peak, i) => (
-                        <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
-                      ))}
+                      <FilledWave style={waveStyle} peaks={voClipBars.get(group.id) ?? []} />
                     </span>
                     <em>{vo.sourceName}</em>
                     <span
@@ -3069,9 +3132,7 @@ export function OneSheetPage() {
                   >
                     {(musicBars.get(clip.id)?.length ?? 0) > 0 && (
                       <span className="one-sheet-wave music-wave">
-                        {musicBars.get(clip.id)!.map((peak, i) => (
-                          <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
-                        ))}
+                        <FilledWave style={waveStyle} peaks={musicBars.get(clip.id)!} />
                       </span>
                     )}
                     <em>{clip.sourceName}</em>

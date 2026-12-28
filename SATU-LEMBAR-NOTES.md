@@ -236,3 +236,17 @@ transkrip mengikuti hasil edit, render final satu encode.
 - Kunci jalur menolak potong/hapus/duplikat/trim di jalurnya.
 - Operasi murni di src/lib/oneSheetProject.ts + tes
   tests/oneSheetProject.test.mjs (16/16).
+
+## Waveform isi penuh + pilihan gaya (28 Des 2026 malam)
+
+- Waveform lane suara bawaan/voice over/musik, panel Audio, dan kartu
+  bahan tidak lagi batang garis-garis: bentuk gelombang isi penuh
+  gaya Audacity/Premiere (satu SVG per klip dari puncak asli yang
+  sama, amplop mengikuti puncak persis tanpa penghalusan).
+- Pilihan gaya di toolbar timeline (tersimpan localStorage
+  `lemo-one-sheet-wave-style`, default Isi penuh): Isi penuh, Garis
+  cermin, Batang, RMS+peak. RMS adalah perkiraan amplop energi dari
+  ember puncak (rata-rata bergerak x0,62), bukan RMS sampel asli,
+  karena data peaks tersimpan hanya puncak maks.
+- Resolusi ember dinaikkan (voice over/suara bawaan maks 1200,
+  musik 900, panel Audio 320) karena satu node SVG per klip.
