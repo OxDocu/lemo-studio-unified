@@ -440,13 +440,13 @@ export function OneSheetPage() {
 
   async function pickVideo() {
     setError('')
+    setNotice('')
     const path = await pickFile(VIDEO_FILTERS, { title: 'Pilih video bahan' })
     if (!path) return
     setBusy('video')
     try {
       const probe = await potongProbeVideo(path)
       setProject((current) => loadVideo(current, path, fileName(path), probe.durationSeconds))
-      setNotice(`Video ${fileName(path)} masuk jalur Video (${formatClock(probe.durationSeconds)}).`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
