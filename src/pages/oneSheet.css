@@ -722,3 +722,61 @@
 .one-sheet-track { contain: layout paint; }
 .one-sheet-filmstrip, .one-sheet-wave { contain: layout paint; }
 .one-sheet-playhead { will-change: left; }
+
+/* Preview lebih besar: panel samping ramping, panggung 9:16 memakai
+   seluruh ruang frame (lebar/tinggi mana yang lebih dulu habis),
+   timeline dirapatkan sedikit supaya tetap muat satu layar. */
+.page-content:has(> .one-sheet) { padding: 8px clamp(8px, 1vw, 16px) 10px; }
+.one-sheet { gap: 6px; }
+.one-sheet-toolbar { min-height: 36px; }
+.one-sheet-main {
+  grid-template-columns: clamp(224px, 13vw, 248px) minmax(0, 1fr) clamp(308px, 18vw, 340px);
+  height: max(520px, calc(100dvh - 392px));
+  min-height: 0;
+}
+.one-sheet-materials, .one-sheet-panels { padding: 10px; gap: 8px; }
+.one-sheet-preview { padding: 8px; gap: 6px; }
+.one-sheet-frame { container-type: size; }
+.one-sheet-stage {
+  width: min(100cqw, calc(100cqh * 9 / 16));
+  max-height: none;
+}
+.one-sheet-transport button { width: 34px; height: 34px; }
+.one-sheet-lanes { padding: 8px 10px; gap: 6px; }
+.one-sheet-timeline-tools button { min-height: 32px; }
+.one-sheet-label.ruler, .one-sheet-ruler { height: 20px; }
+.one-sheet-label.video, .one-sheet-track.video { height: 54px; }
+.one-sheet-label.native, .one-sheet-track.native { height: 34px; }
+.one-sheet-label.voiceover, .one-sheet-track.voiceover { height: 58px; }
+.one-sheet-label.caption, .one-sheet-track.caption { height: 32px; }
+.one-sheet-label.music, .one-sheet-track.music { height: 34px; }
+@media (max-width: 1250px) {
+  .one-sheet-main { grid-template-columns: 216px minmax(0, 1fr) 300px; }
+}
+@media (max-width: 980px) {
+  .one-sheet-main { grid-template-columns: 1fr; height: auto; }
+  .one-sheet-frame { min-height: 52vh; }
+}
+.one-sheet-material-tabs { flex-wrap: wrap; gap: 2px; }
+.one-sheet-material-tabs button { padding: 6px; font-size: 12.5px; }
+.one-sheet-preview { position: relative; }
+.one-sheet-transport {
+  position: absolute; left: 50%; bottom: 14px; z-index: 6;
+  transform: translateX(-50%);
+  padding: 4px 8px; border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 999px; background: rgba(12, 13, 16, 0.72);
+  backdrop-filter: blur(6px);
+}
+.one-sheet-transport button { width: 32px; height: 32px; border-radius: 50%; }
+.one-sheet-labels, .one-sheet-inner { gap: 4px; }
+.one-sheet-label.ruler, .one-sheet-ruler { height: 18px; }
+.one-sheet-label.video, .one-sheet-track.video { height: 48px; }
+.one-sheet-label.native, .one-sheet-track.native { height: 28px; }
+.one-sheet-label.voiceover, .one-sheet-track.voiceover { height: 50px; }
+.one-sheet-label.caption, .one-sheet-track.caption { height: 28px; }
+.one-sheet-label.music, .one-sheet-track.music { height: 28px; }
+.one-sheet-main { height: max(520px, calc(100dvh - 404px)); }
+.one-sheet-toolbar { min-height: 34px; }
+.one-sheet-title { padding-block: 6px; }
+.page-content:has(> .one-sheet) { padding-bottom: 2px; }
+.one-sheet-safe-basket em { top: 5px; bottom: auto; }
