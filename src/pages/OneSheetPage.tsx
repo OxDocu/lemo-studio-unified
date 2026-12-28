@@ -251,7 +251,6 @@ export function OneSheetPage() {
   const [playing, setPlaying] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
   const [materialTab, setMaterialTab] = useState<'bahan' | 'audio' | 'teks' | 'caption' | 'efek'>('bahan')
   const [settingsTab, setSettingsTab] = useState<'video' | 'audio' | 'caption' | 'transkrip'>('caption')
@@ -365,7 +364,6 @@ export function OneSheetPage() {
       })
     }
     setProject(next)
-    setNotice('Mock uji: metadata video + voice over asli, transkrip contoh.')
   }, [])
 
   useEffect(() => {
@@ -598,7 +596,6 @@ export function OneSheetPage() {
 
   async function pickVideo() {
     setError('')
-    setNotice('')
     const path = await pickFile(VIDEO_FILTERS, { title: 'Pilih video bahan' })
     if (!path) return
     setBusy('video')
@@ -629,10 +626,6 @@ export function OneSheetPage() {
           frameSeconds: analysis.frameSeconds,
         }),
       )
-      setNotice(
-        `Voice over ${fileName(path)} masuk (${formatClock(analysis.durationSeconds)}). ` +
-          'Buang hening + preset bersih di panel Audio, tanpa render per edit.',
-      )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -662,7 +655,6 @@ export function OneSheetPage() {
         text: '',
       })
       setProject((current) => loadMusic(current, clip))
-      setNotice(`Musik ${clip.sourceName} masuk jalur Musik (volume 18%).`)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -712,7 +704,7 @@ export function OneSheetPage() {
       },
     })
     setShowCoverPreview(true)
-    setNotice(`Cover memakai frame ${formatScrubTime(project.playheadSeconds)} dari klip pertama.`)
+    setError('')
   }
 
   async function pickCoverImage() {
@@ -730,7 +722,7 @@ export function OneSheetPage() {
       },
     })
     setShowCoverPreview(true)
-    setNotice(`Cover memakai gambar ${fileName(path)}.`)
+    setError('')
   }
 
   function openCover() {
@@ -750,11 +742,6 @@ export function OneSheetPage() {
       const audio = await oneSheetPrepareTranscriptAudio(project)
       const result = await clipperTranscribe(audio.audioPath)
       setProject((current) => setTranscript(current, result.segments))
-      setNotice(
-        `Transkrip selesai: ${result.segments.length} baris dari ` +
-          `${vo ? 'voice over hasil edit' : 'suara bawaan hasil potongan'}. ` +
-          'Edit sesudah ini memetakan caption mengikuti, atau menandai basi.',
-      )
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -802,11 +789,7 @@ export function OneSheetPage() {
           ? { ...project.captionStyle, useCaption: false }
           : project.captionStyle,
       }
-      const result = await oneSheetRender(renderProject)
-      setNotice(
-        `Render final selesai satu encode: ${result.fileName ?? result.outputPath} ` +
-          `(${formatClock(result.durationSeconds)}), masuk Hasil Produksi.`,
-      )
+      await oneSheetRender(renderProject)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -931,7 +914,7 @@ export function OneSheetPage() {
   /** Razor (C): potong klip video tepat di titik klik. */
   function bladeAt(time: number) {
     if (tracksRef.current.video.locked) {
-      setNotice('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
+      setError('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
       return
     }
     const segs = projectRef.current.videoSegments
@@ -939,9 +922,10 @@ export function OneSheetPage() {
     if (!at) return
     const next = splitSegmentAt(segs, at.index, time)
     if (!next) {
-      setNotice('Titik potong terlalu dekat tepi klip, klik sedikit lebih ke tengah.')
+      setError('Titik potong terlalu dekat tepi klip, klik sedikit lebih ke tengah.')
       return
     }
+    setError('')
     pushHistory()
     // Satu commit: edit lalu seek terpisah akan menimpa hasil potong
     // dengan state lama dari projectRef.
@@ -1105,7 +1089,7 @@ export function OneSheetPage() {
 
   function cutAtPlayhead() {
     if (tracksRef.current.video.locked) {
-      setNotice('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
+      setError('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
       return
     }
     const at = segmentAtTime(project.videoSegments, project.playheadSeconds)
@@ -1114,9 +1098,10 @@ export function OneSheetPage() {
       project.videoSegments, at.index, project.playheadSeconds,
     )
     if (!next) {
-      setNotice('Playhead terlalu dekat tepi klip atau di luar video, geser sedikit lalu potong lagi.')
+      setError('Playhead terlalu dekat tepi klip atau di luar video, geser sedikit lalu potong lagi.')
       return
     }
+    setError('')
     pushHistory()
     edit({ videoSegments: next })
   }
@@ -1130,9 +1115,10 @@ export function OneSheetPage() {
     const videoIds = idsOf('video')
     const nativeIds = idsOf('suara-bawaan')
     if ((videoIds.size > 0 || nativeIds.size > 0) && tracksRef.current.video.locked) {
-      setNotice('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
+      setError('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
       return
     }
+    setError('')
     pushHistory()
     const captionIds = idsOf('caption')
     const musicIds = idsOf('musik')
@@ -1151,11 +1137,12 @@ export function OneSheetPage() {
 
   function duplicateSelected() {
     if (tracksRef.current.video.locked) {
-      setNotice('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
+      setError('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
       return
     }
     const seg = project.videoSegments[selectedIndex]
     if (!seg) return
+    setError('')
     pushHistory()
     const copy = { ...seg, id: newSegmentId() }
     const next = [...project.videoSegments]
@@ -1181,11 +1168,12 @@ export function OneSheetPage() {
     event.preventDefault()
     event.stopPropagation()
     if (tracksRef.current.video.locked) {
-      setNotice('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
+      setError('Jalur V1 terkunci. Buka kuncinya di header jalur dulu.')
       return
     }
     const segment = projectRef.current.videoSegments[index]
     if (!segment || total <= 0) return
+    setError('')
     pushHistory()
     const startX = event.clientX
     const pxPerSecond = (viewportWidth * zoom) / total
@@ -1581,7 +1569,6 @@ export function OneSheetPage() {
       </div>
 
       {error && <div className="one-sheet-error" role="alert">{error}</div>}
-      {notice && <div className="one-sheet-notice">{notice}</div>}
       {project.transcriptStale && (
         <div className="one-sheet-error" data-testid="transcript-stale">
           Caption basi sesudah edit terakhir dan tidak bisa dipetakan aman.
