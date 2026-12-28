@@ -158,3 +158,9 @@ transkrip mengikuti hasil edit, render final satu encode.
 - Belum: proxy preview video asli, pembersihan cache disk temp filmstrip, pemecahan komponen OneSheetPage.
 
 - Batas preview dipertegas: panggung 9:16 selalu berbingkai 2px + sudut teal walau kosong, panduan zona aman tipis (tab atas 8%, rel kanan 14%, zona keranjang dari 65%) pointer-events none; caption/cover kini di dalam panggung jadi persennya terhadap frame hasil render.
+- Area preview diperbesar: panel bahan 224-248px dan pengaturan 308-340px
+  (sebelumnya 300/380px), tinggi area kerja mengikuti viewport dikurangi
+  toolbar+timeline, panggung 9:16 memakai seluruh ruang frame lewat
+  container query (bukan lagi batas 56vh/640px), transport melayang di bawah preview, lane
+  timeline dirapatkan (video 48, suara bawaan/musik/caption 28, voice
+  over 50) supaya tetap muat satu layar 1080p tanpa scroll.
