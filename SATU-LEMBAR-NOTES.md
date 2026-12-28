@@ -211,3 +211,28 @@ transkrip mengikuti hasil edit, render final satu encode.
   peaks video/musik 10/detik maks 3600 (cache peaks-v2), tiap
   batang puncak maks rentangnya (src/lib/waveform.ts), waveform
   VO dari segmen hasil edit, musik kini berwaveform + ikut meter.
+
+## Audio bisa dipotong di timeline (28 Des 2026 malam)
+- Razor (C) memotong klip pada lane yang diklik: V1 video, A1
+  suara bawaan, A2 voice over, A3 musik, V2 caption. S memotong
+  klip terpilih di playhead (tanpa pilihan = video).
+- Voice over: hasil buang hening otomatis dimaterialkan jadi klip
+  manual berkelompok id (ManualClip.id; potongan se-id = satu klip
+  timeline) tanpa mengubah suara; razor membelah kelompok, trim
+  tepi menggeser sisanya rapat, hapus membuang klip, duplikat
+  menyisipkan salinan sesudah asalnya. Caption mengikuti lewat
+  pemetaan potongan: kata terhapus hilang, sesudahnya bergeser,
+  duplikat kata ikut dua kali. Razor saja tidak membatalkan cache
+  WAV (signature menggabung segmen bersebelahan).
+- Musik: klip ExtraClip dibelah/di-trim/diduplikat sendiri;
+  preview memutar klip yang kena playhead, bukan cuma klip pertama.
+- Suara bawaan nempel video: razor/trim linked membelah/menggeser
+  klip videonya juga, hapus membisukan per klip saja (volume segmen
+  0, video tetap), duplikat menjadi klip suara lepas di A1
+  (project.nativeClips, garis putus) yang bisa dibelah/di-trim/
+  dihapus sendiri dan ikut render sebagai klip audio tambahan.
+- Caption: razor membelah baris + kata, trim membuang kata di luar
+  rentang, duplikat menggeser salinan sesudah asalnya.
+- Kunci jalur menolak potong/hapus/duplikat/trim di jalurnya.
+- Operasi murni di src/lib/oneSheetProject.ts + tes
+  tests/oneSheetProject.test.mjs (16/16).

@@ -545,6 +545,8 @@ export function resultTimeToWorking(
  * menggeser sisanya rapat (ripple), bukan meninggalkan celah.
  */
 export interface ManualClip {
+  /** Identitas klip timeline; potongan se-id = satu klip di timeline. */
+  id?: string
   sourceStart: number
   sourceEnd: number
   gain?: number

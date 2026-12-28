@@ -19,6 +19,7 @@
  */
 
 import {
+  clipDuration,
   clipsDuration,
   clipsToProcessSegments,
   compactLevels,
@@ -26,6 +27,7 @@ import {
   manualResultSeconds,
   mapSegmentsThrough,
   planKeepSegments,
+  splitClipsAt,
   type KeepSegment,
   type ManualClip,
   type ManualSegment,
@@ -45,7 +47,10 @@ import type { TranscriptSegment } from './transcript.ts'
 import {
   DEFAULT_NATIVE_AUDIO,
   extraClipEndAt,
+  extraClipSeconds,
   makeSegment,
+  segmentOffsets,
+  splitSegmentAt,
   timelineDuration,
   type EditorSegment,
   type ExtraClip,
@@ -134,6 +139,8 @@ export interface OneSheetProject {
   nativeAudio: NativeAudioSettings
   voiceOver: VoiceOverState | null
   musicClips: ExtraClip[]
+  /** Duplikat suara bawaan yang lepas dari klip video (lane A1). */
+  nativeClips: ExtraClip[]
   transcript: TranscriptSegment[]
   /** Signature proyek saat transkrip dibuat/dipetakan terakhir. */
   transcriptSignature: string
@@ -181,6 +188,7 @@ export function createOneSheetProject(title = ''): OneSheetProject {
     nativeAudio: { ...DEFAULT_NATIVE_AUDIO },
     voiceOver: null,
     musicClips: [],
+    nativeClips: [],
     transcript: [],
     transcriptSignature: '',
     transcriptPieces: [],
@@ -212,6 +220,23 @@ export interface VoiceOverPlan {
   removedSilenceSeconds: number
 }
 
+function automaticVoiceOverPlan(vo: VoiceOverState) {
+  const base = voiceOverBaseSegments(vo)
+  const working = manualResultSeconds(base)
+  const levels = compactLevels(vo.levelsDb, vo.frameSeconds, base)
+  const silences = detectSilences(levels, vo.frameSeconds, working, vo.silence.sensitivity)
+  return planKeepSegments({
+    durationSeconds: working,
+    trimStart: vo.silence.trimStart,
+    trimEnd: vo.silence.trimEnd || working,
+    silences,
+    removeSilence: vo.silence.removeSilence,
+    sensitivity: vo.silence.sensitivity,
+    splitAt: vo.silence.splitAt,
+    splitKeep: vo.silence.splitKeep,
+  })
+}
+
 export function voiceOverPlan(vo: VoiceOverState): VoiceOverPlan {
   const base = voiceOverBaseSegments(vo)
   const working = manualResultSeconds(base)
@@ -222,23 +247,73 @@ export function voiceOverPlan(vo: VoiceOverState): VoiceOverPlan {
       removedSilenceSeconds: Math.max(0, working - clipsDuration(vo.manualClips)),
     }
   }
-  const levels = compactLevels(vo.levelsDb, vo.frameSeconds, base)
-  const silences = detectSilences(levels, vo.frameSeconds, working, vo.silence.sensitivity)
-  const plan = planKeepSegments({
-    durationSeconds: working,
-    trimStart: vo.silence.trimStart,
-    trimEnd: vo.silence.trimEnd || working,
-    silences,
-    removeSilence: vo.silence.removeSilence,
-    sensitivity: vo.silence.sensitivity,
-    splitAt: vo.silence.splitAt,
-    splitKeep: vo.silence.splitKeep,
-  })
+  const plan = automaticVoiceOverPlan(vo)
   return {
     processSegments: mapSegmentsThrough(plan.segments, base),
     editedSeconds: plan.resultSeconds,
     removedSilenceSeconds: plan.removedSilenceSeconds,
   }
+}
+
+/**
+ * Klip hasil edit voice over saat ini dalam koordinat garis waktu
+ * kerja. Mode otomatis: potongan simpan buang hening, semuanya satu
+ * klip timeline (id sama). Mode manual: klip manual apa adanya.
+ * Mematerialkan hasil otomatis ke klip manual tidak mengubah suara
+ * hasil sama sekali, hanya membuatnya bisa dipotong di timeline.
+ */
+export function voiceOverEditedClips(vo: VoiceOverState): ManualClip[] {
+  if (vo.mode === 'manual') return vo.manualClips.map((clip) => ({ ...clip }))
+  return automaticVoiceOverPlan(vo).segments.map((segment) => ({
+    id: 'voiceover',
+    sourceStart: segment.start,
+    sourceEnd: segment.end,
+  }))
+}
+
+export interface VoiceOverTimelineClip {
+  id: string
+  /** Posisi di garis waktu proyek (termasuk penempatan + speed). */
+  startAtSeconds: number
+  endAtSeconds: number
+  /** Posisi di hasil edit voice over (sebelum penempatan/speed). */
+  editedStart: number
+  editedEnd: number
+  clips: ManualClip[]
+}
+
+/** Klip voice over seperti tampil di lane A2: potongan se-id = satu klip. */
+export function voiceOverTimelineClips(
+  project: OneSheetProject,
+): VoiceOverTimelineClip[] {
+  const vo = project.voiceOver
+  if (!vo) return []
+  const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
+  const offset = Math.max(0, vo.placement.startAtSeconds)
+  const out: VoiceOverTimelineClip[] = []
+  let cursor = 0
+  voiceOverEditedClips(vo).forEach((clip, index) => {
+    const length = clipDuration(clip)
+    if (length <= 0) return
+    const id = clip.id ?? `vo-${index}`
+    const last = out[out.length - 1]
+    if (last && last.id === id) {
+      last.clips.push(clip)
+      last.editedEnd = cursor + length
+      last.endAtSeconds = offset + last.editedEnd / speed
+    } else {
+      out.push({
+        id,
+        startAtSeconds: offset + cursor / speed,
+        endAtSeconds: offset + (cursor + length) / speed,
+        editedStart: cursor,
+        editedEnd: cursor + length,
+        clips: [clip],
+      })
+    }
+    cursor += length
+  })
+  return out
 }
 
 /** Akhir voice over di garis waktu (penempatan + hasil edit / speed). */
@@ -255,7 +330,7 @@ export function videoTimelineSeconds(project: OneSheetProject): number {
 
 /** Durasi garis waktu satu lembar: yang terpanjang menang. */
 export function oneSheetDuration(project: OneSheetProject): number {
-  const musicEnd = project.musicClips.reduce(
+  const musicEnd = [...project.musicClips, ...(project.nativeClips ?? [])].reduce(
     (max, clip) => Math.max(max, extraClipEndAt(clip)),
     0,
   )
@@ -282,9 +357,26 @@ function round(value: number): number {
 export function voiceOverSignature(project: OneSheetProject): string {
   const vo = project.voiceOver
   if (!vo) return ''
+  // Segmen bersebelahan persis digabung: razor di timeline saja
+  // tidak mengubah suara, jadi cache WAV mastering tetap kena.
+  const merged: ManualSegment[] = []
+  for (const segment of voiceOverPlan(vo).processSegments) {
+    const last = merged[merged.length - 1]
+    const sameTouch = last
+      && Math.abs(last.end - segment.start) < 1e-6
+      && (last.gain ?? 1) === (segment.gain ?? 1)
+      && !(last.fadeOutSeconds ?? 0)
+      && !(segment.fadeInSeconds ?? 0)
+    if (last && sameTouch) {
+      last.end = segment.end
+      if (segment.fadeOutSeconds) last.fadeOutSeconds = segment.fadeOutSeconds
+    } else {
+      merged.push({ ...segment })
+    }
+  }
   return JSON.stringify({
     sourcePath: vo.sourcePath,
-    processSegments: voiceOverPlan(vo).processSegments.map((s) => ({
+    processSegments: merged.map((s) => ({
       start: round(s.start),
       end: round(s.end),
       gain: s.gain ?? null,
@@ -313,6 +405,14 @@ export function oneSheetSignature(project: OneSheetProject): string {
       ? { signature: voiceOverSignature(project), placement: project.voiceOver.placement }
       : null,
     musicClips: project.musicClips.map((c) => ({
+      sourcePath: c.sourcePath,
+      startAtSeconds: round(c.startAtSeconds),
+      startSeconds: round(c.startSeconds),
+      endSeconds: round(c.endSeconds),
+      speed: c.speed,
+      volume: c.volume,
+    })),
+    nativeClips: (project.nativeClips ?? []).map((c) => ({
       sourcePath: c.sourcePath,
       startAtSeconds: round(c.startAtSeconds),
       startSeconds: round(c.startSeconds),
@@ -534,6 +634,464 @@ export function setTranscript(
     transcriptSignature: oneSheetSignature(project),
     transcriptStale: false,
   }
+}
+
+
+// --- Potong/trim/hapus/duplikat klip audio + caption di timeline ---
+//
+// Semua operasi lewat applyProjectEdit, jadi caption mengikuti edit
+// voice over/suara bawaan lewat pemetaan potongan waktu: kata yang
+// terhapus hilang, kata sesudahnya bergeser rapat, duplikat kata
+// ikut terdengar dua kali. Musik tidak memengaruhi caption.
+
+const MIN_CLIP_SECONDS = 0.1
+let clipCounter = 0
+function newClipId(prefix: string): string {
+  clipCounter += 1
+  return `${prefix}-${Date.now().toString(36)}-${clipCounter}`
+}
+
+/** Voice over sebagai klip manual ber-id, siap diedit di timeline. */
+function materializedVoiceOver(vo: VoiceOverState): VoiceOverState {
+  const clips = voiceOverEditedClips(vo).map((clip, index) => ({
+    ...clip,
+    id: clip.id ?? `vo-${index}`,
+  }))
+  return { ...vo, mode: 'manual', manualClips: clips }
+}
+
+/** Razor/S pada lane Voice Over: belah klip di waktu garis waktu. */
+export function splitVoiceOverAt(
+  project: OneSheetProject,
+  time: number,
+): OneSheetProject | null {
+  const vo = project.voiceOver
+  if (!vo) return null
+  const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
+  const editedAt = (time - Math.max(0, vo.placement.startAtSeconds)) * speed
+  const groups = voiceOverTimelineClips(project)
+  const group = groups.find(
+    (g) => editedAt > g.editedStart + MIN_CLIP_SECONDS
+      && editedAt < g.editedEnd - MIN_CLIP_SECONDS,
+  )
+  if (!group) return null
+  const materialized = materializedVoiceOver(vo)
+  const rightId = newClipId('vo')
+  let cursor = 0
+  const clips = splitClipsAt(materialized.manualClips, editedAt).map((clip) => {
+    const length = clipDuration(clip)
+    const start = cursor
+    cursor += length
+    if ((clip.id ?? '') !== group.id) return clip
+    return { ...clip, id: start >= editedAt - 1e-6 ? rightId : group.id }
+  })
+  return applyProjectEdit(project, {
+    voiceOver: { ...materialized, manualClips: clips },
+    selection: { kind: 'voiceover', id: rightId, range: null },
+  })
+}
+
+/** Trim tepi klip voice over; delta dalam detik garis waktu proyek. */
+export function trimVoiceOverClip(
+  project: OneSheetProject,
+  id: string,
+  edge: 'left' | 'right',
+  deltaTimelineSeconds: number,
+): OneSheetProject | null {
+  const vo = project.voiceOver
+  if (!vo) return null
+  const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
+  const delta = deltaTimelineSeconds * speed
+  const materialized = materializedVoiceOver(vo)
+  const indexes = materialized.manualClips
+    .map((clip, index) => ((clip.id ?? `vo-${index}`) === id ? index : -1))
+    .filter((index) => index >= 0)
+  if (indexes.length === 0) return null
+  const clips = materialized.manualClips.map((clip) => ({ ...clip }))
+  if (edge === 'left') {
+    const first = clips[indexes[0]]
+    first.sourceStart = Math.min(
+      first.sourceEnd - MIN_CLIP_SECONDS,
+      Math.max(0, first.sourceStart + delta),
+    )
+  } else {
+    const last = clips[indexes[indexes.length - 1]]
+    last.sourceEnd = Math.max(
+      last.sourceStart + MIN_CLIP_SECONDS,
+      Math.min(voiceOverWorkingSeconds(vo), last.sourceEnd + delta),
+    )
+  }
+  return applyProjectEdit(project, {
+    voiceOver: { ...materialized, manualClips: clips },
+    selection: { kind: 'voiceover', id, range: null },
+  })
+}
+
+/** Hapus klip voice over terpilih; sisanya bergeser rapat. */
+export function deleteVoiceOverClips(
+  project: OneSheetProject,
+  ids: Set<string>,
+): OneSheetProject {
+  const vo = project.voiceOver
+  if (!vo || ids.size === 0) return project
+  const materialized = materializedVoiceOver(vo)
+  const clips = materialized.manualClips.filter(
+    (clip, index) => !ids.has(clip.id ?? `vo-${index}`),
+  )
+  return applyProjectEdit(project, {
+    voiceOver: clips.length > 0 ? { ...materialized, manualClips: clips } : null,
+    selection: { kind: null, id: null, range: null },
+  })
+}
+
+/** Duplikat klip voice over tepat sesudah klip asalnya. */
+export function duplicateVoiceOverClip(
+  project: OneSheetProject,
+  id: string,
+): OneSheetProject | null {
+  const vo = project.voiceOver
+  if (!vo) return null
+  const materialized = materializedVoiceOver(vo)
+  const group = materialized.manualClips.filter(
+    (clip, index) => (clip.id ?? `vo-${index}`) === id,
+  )
+  if (group.length === 0) return null
+  const copyId = newClipId('vo')
+  const copies = group.map((clip) => ({ ...clip, id: copyId }))
+  const clips: ManualClip[] = []
+  let inserted = false
+  materialized.manualClips.forEach((clip, index) => {
+    clips.push(clip)
+    const isGroup = (clip.id ?? `vo-${index}`) === id
+    const next = materialized.manualClips[index + 1]
+    const nextIsGroup = next && (next.id ?? `vo-${index + 1}`) === id
+    if (isGroup && !nextIsGroup && !inserted) {
+      clips.push(...copies)
+      inserted = true
+    }
+  })
+  return applyProjectEdit(project, {
+    voiceOver: { ...materialized, manualClips: clips },
+    selection: { kind: 'voiceover', id: copyId, range: null },
+  })
+}
+
+function splitExtraClipAt(
+  clips: ExtraClip[],
+  time: number,
+): { clips: ExtraClip[]; rightId: string } | null {
+  const index = clips.findIndex((clip) => {
+    const start = clip.startAtSeconds
+    const end = start + extraClipSeconds(clip)
+    return time > start + MIN_CLIP_SECONDS && time < end - MIN_CLIP_SECONDS
+  })
+  if (index < 0) return null
+  const clip = clips[index]
+  const cutSource = clip.startSeconds + (time - clip.startAtSeconds) * clip.speed
+  const rightId = newClipId(clip.kind === 'musik' ? 'musik' : 'suara')
+  const left: ExtraClip = { ...clip, endSeconds: cutSource }
+  const right: ExtraClip = {
+    ...clip,
+    id: rightId,
+    startAtSeconds: time,
+    startSeconds: cutSource,
+  }
+  return {
+    clips: [...clips.slice(0, index), left, right, ...clips.slice(index + 1)],
+    rightId,
+  }
+}
+
+/** Razor/S pada lane Musik. */
+export function splitMusicAt(
+  project: OneSheetProject,
+  time: number,
+): OneSheetProject | null {
+  const split = splitExtraClipAt(project.musicClips, time)
+  if (!split) return null
+  return applyProjectEdit(project, {
+    musicClips: split.clips,
+    selection: { kind: 'musik', id: split.rightId, range: null },
+  })
+}
+
+/** Trim tepi klip musik/suara lepas; delta detik garis waktu. */
+export function trimExtraClip(
+  clip: ExtraClip,
+  edge: 'left' | 'right',
+  deltaTimelineSeconds: number,
+): ExtraClip {
+  const delta = deltaTimelineSeconds * clip.speed
+  if (edge === 'left') {
+    const startSeconds = Math.min(
+      clip.endSeconds - MIN_CLIP_SECONDS * clip.speed,
+      Math.max(0, clip.startSeconds + delta),
+    )
+    return {
+      ...clip,
+      startSeconds,
+      startAtSeconds: Math.max(
+        0,
+        clip.startAtSeconds + (startSeconds - clip.startSeconds) / clip.speed,
+      ),
+    }
+  }
+  return {
+    ...clip,
+    endSeconds: Math.max(
+      clip.startSeconds + MIN_CLIP_SECONDS * clip.speed,
+      Math.min(clip.sourceDuration || clip.endSeconds, clip.endSeconds + delta),
+    ),
+  }
+}
+
+export function trimMusicClip(
+  project: OneSheetProject,
+  id: string,
+  edge: 'left' | 'right',
+  deltaTimelineSeconds: number,
+): OneSheetProject | null {
+  if (!project.musicClips.some((clip) => clip.id === id)) return null
+  return applyProjectEdit(project, {
+    musicClips: project.musicClips.map((clip) =>
+      clip.id === id ? trimExtraClip(clip, edge, deltaTimelineSeconds) : clip),
+    selection: { kind: 'musik', id, range: null },
+  })
+}
+
+/** Duplikat klip musik tepat sesudah klip asalnya. */
+export function duplicateMusicClip(
+  project: OneSheetProject,
+  id: string,
+): OneSheetProject | null {
+  const index = project.musicClips.findIndex((clip) => clip.id === id)
+  if (index < 0) return null
+  const clip = project.musicClips[index]
+  const copy: ExtraClip = {
+    ...clip,
+    id: newClipId('musik'),
+    startAtSeconds: clip.startAtSeconds + extraClipSeconds(clip),
+  }
+  const clips = [...project.musicClips]
+  clips.splice(index + 1, 0, copy)
+  return applyProjectEdit(project, {
+    musicClips: clips,
+    selection: { kind: 'musik', id: copy.id, range: null },
+  })
+}
+
+/**
+ * Razor/S pada lane Suara bawaan. Klip suara yang masih nempel video
+ * dibelah bersama klip videonya (linked, seperti Premiere); klip
+ * suara lepas hasil duplikat dibelah sendiri.
+ */
+export function splitNativeAt(
+  project: OneSheetProject,
+  time: number,
+): OneSheetProject | null {
+  const detached = splitExtraClipAt(project.nativeClips ?? [], time)
+  if (detached) {
+    return applyProjectEdit(project, {
+      nativeClips: detached.clips,
+      selection: { kind: 'suara-bawaan', id: detached.rightId, range: null },
+    })
+  }
+  const offsets = segmentOffsets(project.videoSegments)
+  const index = project.videoSegments.findIndex((segment, i) => {
+    const seconds = (segment.endSeconds - segment.startSeconds) / segment.speed
+    return time > offsets[i] + MIN_CLIP_SECONDS
+      && time < offsets[i] + seconds - MIN_CLIP_SECONDS
+  })
+  if (index < 0) return null
+  const next = splitSegmentAt(project.videoSegments, index, time)
+  if (!next) return null
+  return applyProjectEdit(project, {
+    videoSegments: next,
+    selection: { kind: 'suara-bawaan', id: next[index + 1].id, range: null },
+  })
+}
+
+export function trimNativeClip(
+  project: OneSheetProject,
+  id: string,
+  edge: 'left' | 'right',
+  deltaTimelineSeconds: number,
+): OneSheetProject | null {
+  if (!(project.nativeClips ?? []).some((clip) => clip.id === id)) return null
+  return applyProjectEdit(project, {
+    nativeClips: (project.nativeClips ?? []).map((clip) =>
+      clip.id === id ? trimExtraClip(clip, edge, deltaTimelineSeconds) : clip),
+    selection: { kind: 'suara-bawaan', id, range: null },
+  })
+}
+
+/**
+ * Hapus klip suara bawaan terpilih: yang nempel video dibisukan per
+ * klip saja (video tetap), yang lepas dibuang dari lane.
+ */
+export function deleteNativeClips(
+  project: OneSheetProject,
+  ids: Set<string>,
+): OneSheetProject {
+  if (ids.size === 0) return project
+  return applyProjectEdit(project, {
+    videoSegments: project.videoSegments.map((segment) =>
+      ids.has(segment.id) ? { ...segment, volume: 0 } : segment),
+    nativeClips: (project.nativeClips ?? []).filter((clip) => !ids.has(clip.id)),
+    selection: { kind: null, id: null, range: null },
+  })
+}
+
+/**
+ * Duplikat klip suara bawaan sebagai klip suara lepas di lane A1,
+ * tepat sesudah klip asalnya; video tidak ikut terduplikat.
+ */
+export function duplicateNativeClip(
+  project: OneSheetProject,
+  id: string,
+): OneSheetProject | null {
+  const detached = (project.nativeClips ?? []).find((clip) => clip.id === id)
+  if (detached) {
+    const copy: ExtraClip = {
+      ...detached,
+      id: newClipId('suara'),
+      startAtSeconds: detached.startAtSeconds + extraClipSeconds(detached),
+    }
+    return applyProjectEdit(project, {
+      nativeClips: [...(project.nativeClips ?? []), copy],
+      selection: { kind: 'suara-bawaan', id: copy.id, range: null },
+    })
+  }
+  const index = project.videoSegments.findIndex((segment) => segment.id === id)
+  if (index < 0) return null
+  const segment = project.videoSegments[index]
+  const offsets = segmentOffsets(project.videoSegments)
+  const seconds = (segment.endSeconds - segment.startSeconds) / segment.speed
+  const copy: ExtraClip = {
+    id: newClipId('suara'),
+    trackId: 'jalur-suara-bawaan',
+    kind: 'musik',
+    sourcePath: segment.sourcePath,
+    sourceName: segment.sourceName,
+    sourceDuration: segment.sourceDuration,
+    startAtSeconds: offsets[index] + seconds,
+    startSeconds: segment.startSeconds,
+    endSeconds: segment.endSeconds,
+    speed: segment.speed,
+    volume: Math.min(1, project.nativeAudio.volume * segment.volume),
+    text: '',
+  }
+  return applyProjectEdit(project, {
+    nativeClips: [...(project.nativeClips ?? []), copy],
+    selection: { kind: 'suara-bawaan', id: copy.id, range: null },
+  })
+}
+
+/** Razor/S pada lane Caption: belah baris + kata-katanya di titik potong. */
+export function splitCaptionAt(
+  project: OneSheetProject,
+  time: number,
+): OneSheetProject | null {
+  const index = project.transcript.findIndex(
+    (line) => time > line.start + MIN_CLIP_SECONDS
+      && time < line.end - MIN_CLIP_SECONDS,
+  )
+  if (index < 0) return null
+  const line = project.transcript[index]
+  const leftWords = line.words.filter((word) => (word.start + word.end) / 2 < time)
+  const rightWords = line.words.filter((word) => (word.start + word.end) / 2 >= time)
+  const rightId = newClipId('caption')
+  const left = {
+    ...line,
+    end: time,
+    words: leftWords.map((word) => ({ ...word, end: Math.min(word.end, time) })),
+    text: leftWords.length > 0
+      ? leftWords.map((word) => word.word).join(' ')
+      : line.text,
+  }
+  const right = {
+    ...line,
+    id: rightId,
+    start: time,
+    words: rightWords.map((word) => ({ ...word, start: Math.max(word.start, time) })),
+    text: rightWords.length > 0
+      ? rightWords.map((word) => word.word).join(' ')
+      : line.text,
+  }
+  return applyProjectEdit(project, {
+    transcript: [
+      ...project.transcript.slice(0, index),
+      left,
+      right,
+      ...project.transcript.slice(index + 1),
+    ],
+    selection: { kind: 'caption', id: rightId, range: null },
+  })
+}
+
+/** Trim tepi baris caption; kata di luar rentang baru dibuang. */
+export function trimCaptionClip(
+  project: OneSheetProject,
+  id: string,
+  edge: 'left' | 'right',
+  deltaTimelineSeconds: number,
+): OneSheetProject | null {
+  const line = project.transcript.find((item) => item.id === id)
+  if (!line) return null
+  const start = edge === 'left'
+    ? Math.min(line.end - MIN_CLIP_SECONDS, Math.max(0, line.start + deltaTimelineSeconds))
+    : line.start
+  const end = edge === 'right'
+    ? Math.max(line.start + MIN_CLIP_SECONDS, line.end + deltaTimelineSeconds)
+    : line.end
+  const words = line.words
+    .filter((word) => word.end > start && word.start < end)
+    .map((word) => ({
+      ...word,
+      start: Math.max(word.start, start),
+      end: Math.min(word.end, end),
+    }))
+  return applyProjectEdit(project, {
+    transcript: project.transcript.map((item) =>
+      item.id === id
+        ? {
+            ...item,
+            start,
+            end,
+            words,
+            text: words.length > 0 ? words.map((word) => word.word).join(' ') : item.text,
+          }
+        : item),
+    selection: { kind: 'caption', id, range: null },
+  })
+}
+
+/** Duplikat baris caption tepat sesudah baris asalnya. */
+export function duplicateCaptionClip(
+  project: OneSheetProject,
+  id: string,
+): OneSheetProject | null {
+  const index = project.transcript.findIndex((line) => line.id === id)
+  if (index < 0) return null
+  const line = project.transcript[index]
+  const shift = line.end - line.start
+  const copy = {
+    ...line,
+    id: newClipId('caption'),
+    start: line.end,
+    end: line.end + shift,
+    words: line.words.map((word) => ({
+      ...word,
+      start: word.start + shift,
+      end: word.end + shift,
+    })),
+  }
+  const transcript = [...project.transcript]
+  transcript.splice(index + 1, 0, copy)
+  return applyProjectEdit(project, {
+    transcript,
+    selection: { kind: 'caption', id: copy.id, range: null },
+  })
 }
 
 /** Baris caption aktif pada playhead (satu playhead untuk semua). */

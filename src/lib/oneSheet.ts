@@ -80,7 +80,9 @@ export function oneSheetRender(
     request: {
       title: project.title,
       segments: backendSegments(project),
-      extraClips: project.musicClips.map(
+      // Musik + duplikat suara bawaan lepas sama-sama klip audio
+      // tambahan di backend (mix pada startAtSeconds-nya).
+      extraClips: [...project.musicClips, ...(project.nativeClips ?? [])].map(
         ({ trackId: _trackId, sourceDuration: _dur, ...clip }) => clip,
       ),
       nativeAudio: project.nativeAudio,
