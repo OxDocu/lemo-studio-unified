@@ -1183,3 +1183,59 @@
 /* Header lane ikut membesar: nama + tombol tetap terbaca di tengah. */
 .one-sheet-header { align-content: center; }
 .one-sheet-timeline.premiere .one-sheet-block em { font-size: calc(11px + (var(--tl-scale, 1) - 1) * 3px); }
+
+/* Waveform gaya Audacity: latar gelap mengikuti tema app, peak
+   biru terang, RMS biru tua di tengah, garis nol, skala dB kiri.
+   Ini yang bikin mirip Audacity — bukan gelombang hijau Premiere. */
+.one-sheet-audacity-wave {
+  position: relative; display: block; width: 100%; height: 100%;
+  background: #26292f;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06);
+  pointer-events: none;
+}
+.one-sheet-audacity-wave .one-sheet-filled-wave {
+  position: absolute; top: 0; bottom: 0; left: 25px;
+  width: calc(100% - 25px); height: 100%;
+}
+.one-sheet-filled-wave.style-audacity path.audacity-peak,
+.one-sheet-timeline.premiere .one-sheet-wave .one-sheet-filled-wave.style-audacity path.audacity-peak,
+.one-sheet-audio-wave .one-sheet-filled-wave.style-audacity path.audacity-peak,
+.one-sheet-mini-wave .one-sheet-filled-wave.style-audacity path.audacity-peak {
+  fill: #8ec9f5; stroke: #b9defb; stroke-width: 1; opacity: 1;
+}
+.one-sheet-filled-wave.style-audacity path.audacity-rms,
+.one-sheet-timeline.premiere .one-sheet-wave .one-sheet-filled-wave.style-audacity path.audacity-rms,
+.one-sheet-audio-wave .one-sheet-filled-wave.style-audacity path.audacity-rms,
+.one-sheet-mini-wave .one-sheet-filled-wave.style-audacity path.audacity-rms {
+  fill: #2456a6; stroke: #1b4486; stroke-width: 1; opacity: 1;
+}
+.one-sheet-filled-wave.style-audacity line {
+  stroke: rgba(255,255,255,0.4); stroke-width: 1;
+}
+.wave-db-scale {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 25px;
+  background: #1d1f24; border-right: 1px solid rgba(255,255,255,0.12);
+}
+.wave-db-scale span {
+  position: absolute; right: 4px; transform: translateY(-50%);
+  font-style: normal; font-size: 8px; line-height: 1;
+  color: #9aa3ad; font-variant-numeric: tabular-nums;
+}
+.wave-db-scale span::after {
+  content: ''; position: absolute; right: -4px; top: 50%;
+  width: 3px; height: 1px; background: rgba(255,255,255,0.35);
+}
+/* Klip audio berlatar Audacity penuh, bukan hijau Premiere. */
+.one-sheet-timeline.premiere .one-sheet-block:has(.one-sheet-audacity-wave) {
+  background: #26292f;
+}
+/* Kartu bahan kecil: tanpa skala dB, gelombang selebar kartu. */
+.one-sheet-mini-wave .wave-db-scale { display: none; }
+.one-sheet-mini-wave .one-sheet-audacity-wave .one-sheet-filled-wave {
+  left: 0; width: 100%;
+}
+
+/* Label nama klip jangan menimpa skala dB. */
+.one-sheet-timeline.premiere .one-sheet-block:has(.one-sheet-audacity-wave) em {
+  left: 29px;
+}

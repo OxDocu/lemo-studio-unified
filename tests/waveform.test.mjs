@@ -70,3 +70,12 @@ test('garis cermin dan RMS+peak dari puncak yang sama', () => {
   assert.ok(rms.every((v) => v > 0.5 && v < 1)) // energi di bawah puncak
   assert.deepEqual(waveformRmsPeaks([]), [])
 })
+
+import { AUDACITY_DB_TICKS } from '../src/lib/waveform.ts'
+
+test('skala dB Audacity di posisi amplitudo linear yang benar', () => {
+  assert.deepEqual(AUDACITY_DB_TICKS.map((t) => t.db), [0, -6, -12])
+  assert.equal(AUDACITY_DB_TICKS[0].amp, 1)
+  assert.ok(Math.abs(AUDACITY_DB_TICKS[1].amp - 0.501) < 0.001)
+  assert.ok(Math.abs(AUDACITY_DB_TICKS[2].amp - 0.251) < 0.001)
+})
