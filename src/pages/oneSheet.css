@@ -673,3 +673,8 @@
 }
 .one-sheet-cover-head strong { font-size: 17px; }
 .one-sheet-cover-card .one-sheet-cover-preview { width: 180px; margin: 0 auto; }
+
+/* Performa: batasi repaint timeline ke lane-nya sendiri. */
+.one-sheet-track { contain: layout paint; }
+.one-sheet-filmstrip, .one-sheet-wave { contain: layout paint; }
+.one-sheet-playhead { will-change: left; }
