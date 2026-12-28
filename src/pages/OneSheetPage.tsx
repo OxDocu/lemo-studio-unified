@@ -39,6 +39,11 @@ import { clipperTranscribe } from '../lib/clipper'
 import { pickFile } from '../lib/filePicker'
 import { oneSheetPrepareTranscriptAudio, oneSheetRender } from '../lib/oneSheet'
 import {
+  ONE_SHEET_FRAME_SECONDS,
+  ONE_SHEET_SHUTTLE_SECONDS,
+  resolveOneSheetTimelineKey,
+} from '../lib/oneSheetKeyboard'
+import {
   activeCaptionSegment,
   applyProjectEdit,
   createOneSheetProject,
@@ -947,29 +952,62 @@ export function OneSheetPage() {
     }
   }, [project.playheadSeconds, playing, total, zoom])
 
-  // Shortcut standar timeline: daftar sekali, aksi terbaru lewat ref,
-  // supaya tidak pasang-lepas listener tiap render playhead.
-  const keyActionsRef = useRef({ undo, redo, duplicateSelected, deleteSelected, fitTimeline })
-  keyActionsRef.current = { undo, redo, duplicateSelected, deleteSelected, fitTimeline }
+  // Shortcut standar timeline lengkap (Spasi/K putar-jeda, J/L,
+  // panah frame, Shift+panah 1 dtk, Home/End, S/C potong, Delete,
+  // Ctrl+D/Z/Y, +/- zoom, 0 pas layar): daftar sekali, aksi terbaru
+  // lewat ref, supaya tidak pasang-lepas listener tiap render
+  // playhead. Mengetik di input/textarea/select/contentEditable
+  // tidak diganggu sama sekali.
+  const seekRelative = (delta: number) =>
+    seek(projectRef.current.playheadSeconds + delta)
+  const zoomBy = (factor: number) =>
+    setZoom(zoom * factor, projectRef.current.playheadSeconds)
+  const keyActionsRef = useRef({
+    togglePlay, seek, seekRelative, cutAtPlayhead, deleteSelected,
+    duplicateSelected, undo, redo, zoomBy, fitTimeline,
+    total, coverPanelOpen, setCoverPanelOpen,
+  })
+  keyActionsRef.current = {
+    togglePlay, seek, seekRelative, cutAtPlayhead, deleteSelected,
+    duplicateSelected, undo, redo, zoomBy, fitTimeline,
+    total, coverPanelOpen, setCoverPanelOpen,
+  }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      const { undo, redo, duplicateSelected, deleteSelected, fitTimeline } = keyActionsRef.current
+      const actions = keyActionsRef.current
       const target = event.target as HTMLElement | null
-      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-        event.preventDefault()
-        if (event.shiftKey) redo()
-        else undo()
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') {
-        event.preventDefault()
-        redo()
-      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'd') {
-        event.preventDefault()
-        duplicateSelected()
-      } else if (event.key === 'Delete' || event.key === 'Backspace') {
-        deleteSelected()
-      } else if (event.key === '0') {
-        fitTimeline()
+      const isTyping = Boolean(target?.closest(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"]',
+      ))
+      if (isTyping) return
+      // Panel Cover terbuka: Esc menutup, shortcut timeline diam dulu.
+      if (actions.coverPanelOpen) {
+        if (event.key === 'Escape') actions.setCoverPanelOpen(false)
+        return
+      }
+      const action = resolveOneSheetTimelineKey(event, false)
+      if (!action) return
+      // Spasi di tombol terfokus harus putar-jeda, bukan mengklik
+      // tombol itu; panah/Home/End jangan ikut menggeser halaman.
+      event.preventDefault()
+      switch (action) {
+        case 'toggle-play': actions.togglePlay(); break
+        case 'seek-back-5': actions.seekRelative(-ONE_SHEET_SHUTTLE_SECONDS); break
+        case 'seek-forward-5': actions.seekRelative(ONE_SHEET_SHUTTLE_SECONDS); break
+        case 'frame-back': actions.seekRelative(-ONE_SHEET_FRAME_SECONDS); break
+        case 'frame-forward': actions.seekRelative(ONE_SHEET_FRAME_SECONDS); break
+        case 'second-back': actions.seekRelative(-1); break
+        case 'second-forward': actions.seekRelative(1); break
+        case 'seek-start': actions.seek(0); break
+        case 'seek-end': actions.seek(actions.total); break
+        case 'cut': actions.cutAtPlayhead(); break
+        case 'delete': actions.deleteSelected(); break
+        case 'duplicate': actions.duplicateSelected(); break
+        case 'undo': actions.undo(); break
+        case 'redo': actions.redo(); break
+        case 'zoom-in': actions.zoomBy(1.5); break
+        case 'zoom-out': actions.zoomBy(1 / 1.5); break
+        case 'fit': actions.fitTimeline(); break
       }
     }
     window.addEventListener('keydown', onKey)
@@ -1201,12 +1239,12 @@ export function OneSheetPage() {
           {voiceSrc && <audio ref={voiceRef} src={voiceSrc} preload="metadata" />}
           {musicSrc && <audio ref={musicRef} src={musicSrc} preload="metadata" />}
           <div className="one-sheet-transport">
-            <button type="button" title="Ke awal" onClick={() => seek(0)}>
+            <button type="button" title="Ke awal (Home)" onClick={() => seek(0)}>
               <SkipBack size={18} />
             </button>
             <button
               type="button"
-              title={playing ? 'Jeda' : 'Putar'}
+              title={playing ? 'Jeda (Spasi/K)' : 'Putar (Spasi/K)'}
               data-testid="transport-play"
               onClick={togglePlay}
             >
@@ -1215,7 +1253,7 @@ export function OneSheetPage() {
             <button type="button" title="Berhenti" onClick={() => stopPlayback(0)}>
               <Square size={16} />
             </button>
-            <button type="button" title="Ke akhir" onClick={() => seek(total)}>
+            <button type="button" title="Ke akhir (End)" onClick={() => seek(total)}>
               <SkipForward size={18} />
             </button>
             <span className="one-sheet-clock" data-testid="playhead-time">
@@ -1822,7 +1860,7 @@ export function OneSheetPage() {
 
       <section className="one-sheet-lanes" data-testid="lanes">
         <div className="one-sheet-timeline-tools">
-          <button type="button" title="Potong di playhead" data-testid="tl-cut" onClick={cutAtPlayhead}>
+          <button type="button" title="Potong di playhead (S/C)" data-testid="tl-cut" onClick={cutAtPlayhead}>
             <Scissors size={16} />
           </button>
           <button type="button" title="Hapus klip terpilih (Delete)" data-testid="tl-delete" onClick={deleteSelected} disabled={selectedIndex < 0}>
@@ -1839,7 +1877,7 @@ export function OneSheetPage() {
             <Redo2 size={16} />
           </button>
           <span className="one-sheet-tools-sep" />
-          <button type="button" title="Zoom keluar" data-testid="tl-zoom-out" onClick={() => setZoom(zoom / 1.5, project.playheadSeconds)}>
+          <button type="button" title="Zoom keluar (-)" data-testid="tl-zoom-out" onClick={() => setZoom(zoom / 1.5, project.playheadSeconds)}>
             <Minus size={16} />
           </button>
           <input
@@ -1847,7 +1885,7 @@ export function OneSheetPage() {
             data-testid="tl-zoom-slider" aria-label="Zoom timeline"
             onChange={(e) => setZoom(Number(e.target.value), project.playheadSeconds)}
           />
-          <button type="button" title="Zoom masuk (Ctrl+scroll di timeline)" data-testid="tl-zoom-in" onClick={() => setZoom(zoom * 1.5, project.playheadSeconds)}>
+          <button type="button" title="Zoom masuk (+ / Ctrl+scroll di timeline)" data-testid="tl-zoom-in" onClick={() => setZoom(zoom * 1.5, project.playheadSeconds)}>
             <Plus size={16} />
           </button>
           <span className="one-sheet-zoom-label" data-testid="zoom-label">

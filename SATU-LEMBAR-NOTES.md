@@ -164,3 +164,15 @@ transkrip mengikuti hasil edit, render final satu encode.
   container query (bukan lagi batas 56vh/640px), transport melayang di bawah preview, lane
   timeline dirapatkan (video 48, suara bawaan/musik/caption 28, voice
   over 50) supaya tetap muat satu layar 1080p tanpa scroll.
+
+## Keyboard timeline lengkap (28 Des 2026)
+- Spasi/K putar-jeda, J/L mundur-maju 5 dtk, panah kiri/kanan satu
+  frame (1/30 dtk), Shift+panah 1 dtk, Home/End ke awal/akhir,
+  S/C potong di playhead, Delete hapus klip terpilih, Ctrl+D
+  duplikat, Ctrl+Z urungkan, Ctrl+Y/Ctrl+Shift+Z ulangi, +/- zoom
+  timeline (berpusat playhead), 0 pas layar. Pemetaan murni di
+  `src/lib/oneSheetKeyboard.ts` + tes `tests/oneSheetKeyboard.test.mjs`.
+- Mengetik di input/textarea/select/contentEditable tidak diganggu;
+  Spasi di tombol terfokus putar-jeda (bukan mengklik tombol);
+  menahan Spasi/S/Delete tidak beruntun; panel Cover terbuka =
+  shortcut timeline diam, Esc menutup panel.
