@@ -122,19 +122,19 @@ import './oneSheet.css'
  * Semua dari puncak asli yang sama, jadi posisinya tidak berubah
  * antar gaya.
  */
-function FilledWave({ peaks, style = 'audacity' }: { peaks: number[]; style?: WaveformStyle }) {
+function FilledWave({ peaks, style = 'audacity', showDbScale = true }: { peaks: number[]; style?: WaveformStyle; showDbScale?: boolean }) {
   if (peaks.length === 0) return null
   if (style === 'audacity') {
     return (
-      <span className="one-sheet-audacity-wave" aria-hidden="true">
-        <span className="wave-db-scale">
+      <span className={`one-sheet-audacity-wave${showDbScale ? '' : ' no-db-scale'}`} aria-hidden="true">
+        {showDbScale && <span className="wave-db-scale">
           {AUDACITY_DB_TICKS.map(({ db, amp }) => (
             <span key={`atas-${db}`} style={{ top: `${((1 - amp) / 2) * 100}%` }}>{db}</span>
           ))}
           {AUDACITY_DB_TICKS.map(({ db, amp }) => (
             <span key={`bawah-${db}`} style={{ top: `${((1 + amp) / 2) * 100}%` }}>{db}</span>
           ))}
-        </span>
+        </span>}
         <svg
           className="one-sheet-filled-wave style-audacity"
           viewBox="0 0 1000 100"
@@ -185,6 +185,19 @@ const TIMELINE_SCALE_MAX = 2.4
 const TIMELINE_SCALE_DEFAULT = 1.3
 const clampTimelineScale = (value: number) =>
   Math.min(TIMELINE_SCALE_MAX, Math.max(TIMELINE_SCALE_MIN, value))
+function LaneDbScale() {
+  return (
+    <span className="one-sheet-lane-db-scale" data-testid="lane-db-scale" aria-hidden="true">
+      {AUDACITY_DB_TICKS.map(({ db, amp }) => (
+        <span key={`atas-${db}`} style={{ top: `${((1 - amp) / 2) * 100}%` }}>{db}</span>
+      ))}
+      {AUDACITY_DB_TICKS.map(({ db, amp }) => (
+        <span key={`bawah-${db}`} style={{ top: `${((1 + amp) / 2) * 100}%` }}>{db}</span>
+      ))}
+    </span>
+  )
+}
+
 const WAVE_STYLES: { id: WaveformStyle; label: string; title: string }[] = [
   { id: 'audacity', label: 'Audacity', title: 'Biru Audacity: peak terang, RMS biru tua di tengah, skala dB di kiri' },
   { id: 'isi', label: 'Isi penuh', title: 'Gelombang isi penuh satu warna' },
@@ -1272,6 +1285,13 @@ export function OneSheetPage() {
     return `${(time / total) * 100}%`
   }
 
+  const showAudioClipName = (firstWide: boolean, seconds: number) => {
+    const widthPx = seconds * ((viewportWidth * zoom) / Math.max(total, 0.001))
+    return (firstWide && widthPx >= 72) || widthPx >= 260
+  }
+  const firstWideIndex = (durations: number[]) => durations.findIndex(
+    (seconds) => seconds * ((viewportWidth * zoom) / Math.max(total, 0.001)) >= 72,
+  )
   function widthPercent(seconds: number): string {
     if (total <= 0) return '0%'
     return `${(seconds / total) * 100}%`
@@ -1841,6 +1861,10 @@ export function OneSheetPage() {
 
 
   const pxPerSecond = total > 0 ? (viewportWidth * zoom) / total : 0
+  const voFirstNameIndex = firstWideIndex(voTimelineClips.map((g) => g.endAtSeconds - g.startAtSeconds))
+  const nativeFirstNameIndex = firstWideIndex(project.videoSegments.map((seg) => (seg.endSeconds - seg.startSeconds) / seg.speed))
+  const detachedFirstNameIndex = firstWideIndex((project.nativeClips ?? []).map((c) => (c.endSeconds - c.startSeconds) / c.speed))
+  const musicFirstNameIndex = firstWideIndex(project.musicClips.map((c) => (c.endSeconds - c.startSeconds) / c.speed))
   const rulerStep = [1, 2, 5, 10, 15, 30, 60, 120].find(
     (step) => step * pxPerSecond >= 72,
   ) ?? 120
@@ -3080,6 +3104,7 @@ export function OneSheetPage() {
                 className={`one-sheet-track native${trackAudible('native') ? '' : ' track-muted'}${tracks.native.locked ? ' track-locked' : ''}`}
                 data-testid="lane-native" onPointerDown={laneSeek}
               >
+                {waveStyle === 'audacity' && <LaneDbScale />}
                 {project.videoSegments.map((segment, index) => {
                   const sampled = timelineMedia[index]?.bars ?? []
                   return (
@@ -3105,10 +3130,10 @@ export function OneSheetPage() {
                     >
                       {sampled.length > 0 && (
                         <span className="one-sheet-wave native-wave">
-                          <FilledWave style={waveStyle} peaks={sampled} />
+                          <FilledWave style={waveStyle} showDbScale={false} peaks={sampled} />
                         </span>
                       )}
-                      <em>{project.nativeAudio.muted || segment.volume === 0 ? 'bisu' : `${Math.round(project.nativeAudio.volume * segment.volume * 100)}%`}</em>
+                      {showAudioClipName(index === nativeFirstNameIndex, (segment.endSeconds - segment.startSeconds) / segment.speed) && <em>{project.nativeAudio.muted || segment.volume === 0 ? 'bisu' : `${Math.round(project.nativeAudio.volume * segment.volume * 100)}%`}</em>}
                       <span
                         className="one-sheet-trim-handle left"
                         data-testid={`native-trim-left-${index}`}
@@ -3124,7 +3149,7 @@ export function OneSheetPage() {
                     </button>
                   )
                 })}
-                {(project.nativeClips ?? []).map((clip) => (
+                {(project.nativeClips ?? []).map((clip, index) => (
                   <button
                     key={clip.id} type="button"
                     data-testid={`native-detached-${clip.id}`}
@@ -3145,10 +3170,10 @@ export function OneSheetPage() {
                   >
                     {(musicBars.get(clip.id)?.length ?? 0) > 0 && (
                       <span className="one-sheet-wave native-wave">
-                        <FilledWave style={waveStyle} peaks={musicBars.get(clip.id)!} />
+                        <FilledWave style={waveStyle} showDbScale={false} peaks={musicBars.get(clip.id)!} />
                       </span>
                     )}
-                    <em>{clip.sourceName}</em>
+                    {showAudioClipName(index === detachedFirstNameIndex, (clip.endSeconds - clip.startSeconds) / clip.speed) && <em>{clip.sourceName}</em>}
                     <span
                       className="one-sheet-trim-handle left"
                       data-testid={`native-detached-trim-left-${clip.id}`}
@@ -3169,7 +3194,8 @@ export function OneSheetPage() {
                 className={`one-sheet-track voiceover${trackAudible('voiceover') ? '' : ' track-muted'}${tracks.voiceover.locked ? ' track-locked' : ''}`}
                 data-testid="lane-voiceover" onPointerDown={laneSeek}
               >
-                {vo && voTimelineClips.map((group) => (
+                {waveStyle === 'audacity' && <LaneDbScale />}
+                {vo && voTimelineClips.map((group, index) => (
                   <button
                     key={group.id}
                     type="button"
@@ -3194,9 +3220,9 @@ export function OneSheetPage() {
                     }}
                   >
                     <span className="one-sheet-wave">
-                      <FilledWave style={waveStyle} peaks={voClipBars.get(group.id) ?? []} />
+                      <FilledWave style={waveStyle} showDbScale={false} peaks={voClipBars.get(group.id) ?? []} />
                     </span>
-                    <em>{vo.sourceName}</em>
+                    {showAudioClipName(index === voFirstNameIndex, group.endAtSeconds - group.startAtSeconds) && <em>{vo.sourceName}</em>}
                     <span
                       className="one-sheet-trim-handle left"
                       data-testid={`voiceover-trim-left-${group.id}`}
@@ -3219,7 +3245,8 @@ export function OneSheetPage() {
                 className={`one-sheet-track music${trackAudible('music') ? '' : ' track-muted'}${tracks.music.locked ? ' track-locked' : ''}`}
                 data-testid="lane-music" onPointerDown={laneSeek}
               >
-                {project.musicClips.map((clip) => (
+                {waveStyle === 'audacity' && <LaneDbScale />}
+                {project.musicClips.map((clip, index) => (
                   <button
                     key={clip.id} type="button"
                     data-testid={`music-clip-${clip.id}`}
@@ -3242,10 +3269,10 @@ export function OneSheetPage() {
                   >
                     {(musicBars.get(clip.id)?.length ?? 0) > 0 && (
                       <span className="one-sheet-wave music-wave">
-                        <FilledWave style={waveStyle} peaks={musicBars.get(clip.id)!} />
+                        <FilledWave style={waveStyle} showDbScale={false} peaks={musicBars.get(clip.id)!} />
                       </span>
                     )}
-                    <em>{clip.sourceName}</em>
+                    {showAudioClipName(index === musicFirstNameIndex, (clip.endSeconds - clip.startSeconds) / clip.speed) && <em>{clip.sourceName}</em>}
                     <span
                       className="one-sheet-trim-handle left"
                       data-testid={`music-trim-left-${clip.id}`}
