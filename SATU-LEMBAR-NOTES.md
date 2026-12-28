@@ -185,3 +185,24 @@ transkrip mengikuti hasil edit, render final satu encode.
   (rAF) tanpa setProject/render ulang halaman dan tanpa seek media
   tiap gerakan; sinkron pratinjau media maks tiap 150ms, state +
   media di-commit sekali pas pointer dilepas.
+
+## Timeline pola Premiere Pro (28 Des 2026 malam)
+- Header jalur V2 Caption, V1 Video, A1 Suara bawaan (audio
+  terhubung video), A2 Voice Over, A3 Musik, lengkap kunci,
+  mata (jalur video), M bisu + S solo (jalur audio). Bisu/solo
+  dan mata caption ikut render final; mata V1 hanya preview.
+  Kunci V1 menolak potong/razor/hapus/duplikat/trim.
+- Alat kiri: Selection (V), Razor (C, potong di titik klik),
+  Trim (T, seret tepi klip), Hand (H, seret geser timeline),
+  Zoom (Z, klik perbesar Alt+klik perkecil). S tetap potong di
+  playhead. Snapping magnet: playhead/tepi klip nempel ke tepi
+  klip/caption/voice over/musik dalam ~8px.
+- Sequence + timecode HH:MM:SS:FF 30fps, ruler timecode,
+  playhead biru, badge fx di klip berefek/kecepatan (klik buka
+  tab Video), meter audio kanan dari peaks asli voice over +
+  suara bawaan (musik belum punya peaks, tidak ikut meter).
+- Beda dari Premiere asli: tidak ada patch panel/source monitor,
+  jalur tetap lima (tidak bisa tambah jalur), klip tidak bisa
+  digeser bebas/bertumpuk (model berurutan tanpa celah, trim
+  bersifat ripple), trim hanya klip video, mata V1 tidak ikut
+  render, meter bukan level output asli melainkan peaks bahan.

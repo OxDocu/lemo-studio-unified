@@ -850,3 +850,187 @@
 .one-sheet-playhead.scrubbing .one-sheet-playhead-tooltip {
   opacity: 1;
 }
+
+/* Timeline pola Premiere Pro: alat kiri, header V2/V1/A1/A2/A3
+   kunci/mata/bisu/solo, timecode, meter audio kanan, playhead
+   biru, klip biru/hijau/cokelat, badge fx, trim + snapping. */
+.one-sheet-sequence {
+  display: inline-flex; align-items: baseline; gap: 10px;
+  color: #9a9da3; font-size: 12.5px; margin-right: 6px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 340px;
+}
+.one-sheet-sequence strong {
+  color: #e8eaed; font-size: 14px; font-weight: 600;
+  font-variant-numeric: tabular-nums; letter-spacing: 0.04em;
+}
+.one-sheet-timeline-tools button.active {
+  border-color: #2f9df6; color: #7cc4ff; background: #12314d;
+}
+.one-sheet-timeline.premiere {
+  grid-template-columns: 34px 176px minmax(0, 1fr) 34px;
+  gap: 6px;
+}
+.one-sheet-tools-col {
+  display: grid; gap: 4px; align-content: start;
+}
+.one-sheet-tools-spacer { height: 20px; }
+.one-sheet-tools-col button {
+  width: 34px; height: 30px; display: grid; place-items: center;
+  border: 1px solid #34363c; border-radius: 5px;
+  background: #1e1f24; color: #c9ccd2; cursor: pointer;
+}
+.one-sheet-tools-col button:hover { background: #2a2c33; }
+.one-sheet-tools-col button.active {
+  border-color: #2f9df6; color: #fff; background: #1d5f9e;
+}
+.one-sheet-headers { display: grid; gap: 4px; align-content: start; }
+.one-sheet-header {
+  display: flex; align-items: center; gap: 6px;
+  padding: 0 6px; border: 1px solid #2c2e34; border-radius: 4px;
+  background: #1e1f24; color: #c9ccd2; font-size: 12px;
+  white-space: nowrap; overflow: hidden;
+}
+.one-sheet-header.ruler { height: 20px; border: 0; background: transparent; }
+.one-sheet-header strong { color: #e8eaed; font-size: 12.5px; }
+.one-sheet-header-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+  color: #9a9da3;
+}
+.one-sheet-header-buttons { display: inline-flex; gap: 3px; }
+.one-sheet-header-buttons button {
+  width: 22px; height: 20px; display: grid; place-items: center;
+  border: 1px solid #3a3d44; border-radius: 3px;
+  background: #26282e; color: #c9ccd2; cursor: pointer;
+  font-size: 10.5px; font-weight: 700; padding: 0;
+}
+.one-sheet-header-buttons button:hover { background: #33363f; }
+.one-sheet-header-buttons button.active {
+  background: #1d5f9e; border-color: #2f9df6; color: #fff;
+}
+.one-sheet-header-buttons button.active.mute { background: #8a5a12; border-color: #d99a26; }
+.one-sheet-header-buttons button.active.solo { background: #7a6414; border-color: #e3c341; color: #fff8d6; }
+.one-sheet-header.locked { background: #26221c; }
+.one-sheet-header.caption, .one-sheet-track.caption { height: 28px; }
+.one-sheet-header.video, .one-sheet-track.video { height: 50px; }
+.one-sheet-header.native, .one-sheet-track.native { height: 30px; }
+.one-sheet-header.voiceover, .one-sheet-track.voiceover { height: 46px; }
+.one-sheet-header.music, .one-sheet-track.music { height: 30px; }
+.one-sheet-timeline.premiere .one-sheet-ruler {
+  height: 20px; border-radius: 3px; background-color: #101114;
+  background-image: repeating-linear-gradient(
+    to right, rgba(255,255,255,0.14) 0 1px, transparent 1px 12px
+  );
+  background-position: bottom left; background-size: 100% 6px;
+  background-repeat: no-repeat;
+}
+.one-sheet-timeline.premiere .one-sheet-tick {
+  top: 2px; font-size: 10.5px; color: #b9bdc6;
+  border-left-color: rgba(255,255,255,0.35);
+}
+.one-sheet-timeline.premiere .one-sheet-track {
+  border-radius: 3px; background: #141518;
+  box-shadow: inset 0 0 0 1px #23242a;
+}
+.one-sheet-timeline.premiere .one-sheet-block {
+  top: 1px; bottom: 1px; border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.45);
+}
+.one-sheet-timeline.premiere .one-sheet-block.video { background: #2b5ea7; }
+.one-sheet-timeline.premiere .one-sheet-block.video.selected {
+  outline: 2px solid #fff; outline-offset: -2px;
+}
+.one-sheet-timeline.premiere .one-sheet-block.video em {
+  left: 0; right: 0; top: 0; padding: 2px 6px;
+  background: rgba(18, 52, 96, 0.85); font-size: 11px;
+}
+.one-sheet-timeline.premiere .one-sheet-block.caption {
+  background: #6e5a1e; color: #ffe9b0; justify-content: flex-start;
+}
+.one-sheet-timeline.premiere .one-sheet-block.caption.active {
+  background: #8a6f24; outline: 1px solid #ffd76a;
+}
+.one-sheet-timeline.premiere .one-sheet-block.native { background: #1f5138; }
+.one-sheet-timeline.premiere .one-sheet-block.voiceover { background: #1f5138; }
+.one-sheet-timeline.premiere .one-sheet-block.music { background: #14532d; }
+.one-sheet-timeline.premiere .one-sheet-wave i {
+  background: rgba(167, 243, 208, 0.9);
+}
+.one-sheet-timeline.premiere .one-sheet-wave.native-wave i {
+  background: rgba(167, 243, 208, 0.85);
+}
+.one-sheet-track.track-muted .one-sheet-block { opacity: 0.38; filter: grayscale(0.7); }
+.one-sheet-track.track-hidden .one-sheet-block { opacity: 0.3; }
+.one-sheet-track.track-locked {
+  background-image: repeating-linear-gradient(
+    -45deg, rgba(255,255,255,0.03) 0 8px, transparent 8px 16px
+  );
+}
+.one-sheet-fx-badge {
+  position: absolute; right: 5px; bottom: 4px; z-index: 2;
+  padding: 1px 5px; border-radius: 3px;
+  background: rgba(10,10,12,0.78); color: #ffd76a;
+  font-size: 10.5px; font-style: italic; font-weight: 700;
+  cursor: pointer;
+}
+.one-sheet-trim-handle {
+  position: absolute; top: 0; bottom: 0; width: 9px; z-index: 3;
+  cursor: ew-resize; opacity: 0;
+  background: linear-gradient(to right, rgba(255,255,255,0.85), transparent);
+}
+.one-sheet-trim-handle.left { left: 0; }
+.one-sheet-trim-handle.right {
+  right: 0;
+  background: linear-gradient(to left, rgba(255,255,255,0.85), transparent);
+}
+.one-sheet-block.video:hover .one-sheet-trim-handle,
+.one-sheet-block.video.selected .one-sheet-trim-handle,
+.one-sheet-timeline.premiere[data-tool='trim'] .one-sheet-trim-handle {
+  opacity: 1;
+}
+.one-sheet-timeline.premiere[data-tool='blade'] .one-sheet-track.video { cursor: crosshair; }
+.one-sheet-timeline.premiere[data-tool='hand'] .one-sheet-track { cursor: grab; }
+.one-sheet-timeline.premiere[data-tool='zoom'] .one-sheet-track { cursor: zoom-in; }
+/* Playhead biru Premiere. */
+.one-sheet-timeline.premiere .one-sheet-playhead { background: #2f9df6; width: 2px; }
+.one-sheet-timeline.premiere .one-sheet-playhead-handle {
+  width: 15px; height: 17px; top: 0; border-radius: 0;
+  background: #2f9df6; box-shadow: none;
+  clip-path: polygon(0 0, 100% 0, 100% 55%, 50% 100%, 0 55%);
+}
+.one-sheet-timeline.premiere .one-sheet-playhead-handle::after { content: none; }
+.one-sheet-timeline.premiere .one-sheet-playhead:hover .one-sheet-playhead-handle,
+.one-sheet-timeline.premiere .one-sheet-playhead.scrubbing .one-sheet-playhead-handle {
+  background: #5db4ff;
+}
+/* Meter audio kanan. */
+.one-sheet-meter {
+  display: flex; gap: 3px; align-items: stretch;
+  padding: 20px 4px 14px; position: relative;
+  border: 1px solid #2c2e34; border-radius: 4px; background: #141518;
+}
+.one-sheet-meter-channel {
+  flex: 1; display: grid; gap: 1px; align-content: stretch;
+}
+.one-sheet-meter-channel i {
+  border-radius: 1px; background: #26282e; min-height: 3px;
+}
+.one-sheet-meter-channel i.lit.green { background: #35c759; }
+.one-sheet-meter-channel i.lit.yellow { background: #f5c518; }
+.one-sheet-meter-channel i.lit.red { background: #ef4444; }
+.one-sheet-meter small {
+  position: absolute; left: 0; right: 0; bottom: 1px;
+  text-align: center; color: #9a9da3; font-size: 9.5px;
+}
+@media (max-width: 980px) {
+  .one-sheet-timeline.premiere {
+    grid-template-columns: 34px 132px minmax(0, 1fr) 30px;
+  }
+  .one-sheet-header-name { display: none; }
+}
+/* Tombol Cover jangan menimpa pegangan trim kiri klip pertama. */
+.one-sheet-timeline.premiere .one-sheet-cover-button { margin-left: 14px; z-index: 2; }
+.one-sheet-trim-handle { z-index: 4; }
+/* Timeline Premiere lebih tinggi (header+meter): area atas
+   dikurangi sedikit supaya V2..A3 muat satu layar. */
+.one-sheet-main { height: max(500px, calc(100dvh - 448px)); }
