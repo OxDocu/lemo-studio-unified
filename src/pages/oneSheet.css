@@ -1155,3 +1155,31 @@
 }
 .one-sheet-timeline.premiere .one-sheet-wave-bars i { background: rgba(167, 243, 208, 0.9); }
 .one-sheet-audio-wave .one-sheet-wave-bars i { background: rgba(125, 211, 252, 0.9); }
+
+/* Timeline elastis gaya CapCut: pembatas di atas timeline diseret
+   naik/turun, semua lane membesar sebanding (--tl-scale), area
+   preview/bahan/pengaturan menyesuaikan (--tl-extra). */
+.one-sheet-main {
+  height: max(360px, calc(100dvh - 476px - var(--tl-extra, 0px)));
+}
+.one-sheet-timeline-divider {
+  height: 14px; margin: 2px 0 -4px; display: grid; place-items: center;
+  cursor: ns-resize; touch-action: none; border-radius: 7px;
+  outline: none;
+}
+.one-sheet-timeline-divider:hover,
+.one-sheet-timeline-divider:focus-visible { background: rgba(47, 157, 246, 0.14); }
+.one-sheet-divider-grip {
+  width: 72px; height: 5px; border-radius: 3px; background: #4b4f58;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08);
+}
+.one-sheet-timeline-divider:hover .one-sheet-divider-grip,
+.one-sheet-timeline-divider:focus-visible .one-sheet-divider-grip { background: #2f9df6; }
+.one-sheet-header.caption, .one-sheet-track.caption { height: calc(28px * var(--tl-scale, 1)); }
+.one-sheet-header.video, .one-sheet-track.video { height: calc(50px * var(--tl-scale, 1)); }
+.one-sheet-header.native, .one-sheet-track.native { height: calc(30px * var(--tl-scale, 1)); }
+.one-sheet-header.voiceover, .one-sheet-track.voiceover { height: calc(46px * var(--tl-scale, 1)); }
+.one-sheet-header.music, .one-sheet-track.music { height: calc(30px * var(--tl-scale, 1)); }
+/* Header lane ikut membesar: nama + tombol tetap terbaca di tengah. */
+.one-sheet-header { align-content: center; }
+.one-sheet-timeline.premiere .one-sheet-block em { font-size: calc(11px + (var(--tl-scale, 1) - 1) * 3px); }

@@ -151,6 +151,14 @@ function FilledWave({ peaks, style = 'isi' }: { peaks: number[]; style?: Wavefor
 }
 
 const WAVE_STYLE_KEY = 'lemo-one-sheet-wave-style'
+const TIMELINE_SCALE_KEY = 'lemo-one-sheet-timeline-scale'
+/** Tinggi dasar semua lane (tanpa penggaris): 28+50+30+46+30. */
+const TIMELINE_LANES_BASE = 184
+const TIMELINE_SCALE_MIN = 0.7
+const TIMELINE_SCALE_MAX = 2.4
+const TIMELINE_SCALE_DEFAULT = 1.3
+const clampTimelineScale = (value: number) =>
+  Math.min(TIMELINE_SCALE_MAX, Math.max(TIMELINE_SCALE_MIN, value))
 const WAVE_STYLES: { id: WaveformStyle; label: string; title: string }[] = [
   { id: 'isi', label: 'Isi penuh', title: 'Gelombang isi penuh gaya Audacity/Premiere' },
   { id: 'cermin', label: 'Garis cermin', title: 'Amplop atas-bawah sebagai garis saja' },
@@ -375,6 +383,55 @@ export function OneSheetPage() {
   const chooseWaveStyle = (style: WaveformStyle) => {
     setWaveStyle(style)
     try { window.localStorage.setItem(WAVE_STYLE_KEY, style) } catch { /* abaikan */ }
+  }
+  // Timeline elastis gaya CapCut: seret pembatas di atas timeline
+  // naik/turun, lane membesar/mengecil, preview menyesuaikan.
+  // Ukuran tersimpan; selama seret hanya variabel CSS yang digeser
+  // (tanpa render ulang halaman), state di-commit saat dilepas.
+  const oneSheetRef = useRef<HTMLDivElement | null>(null)
+  const [timelineScale, setTimelineScale] = useState<number>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(TIMELINE_SCALE_KEY))
+      return Number.isFinite(saved) && saved > 0
+        ? clampTimelineScale(saved) : TIMELINE_SCALE_DEFAULT
+    } catch { return TIMELINE_SCALE_DEFAULT }
+  })
+  const applyTimelineScale = (scale: number, commit: boolean) => {
+    const next = clampTimelineScale(scale)
+    const root = oneSheetRef.current
+    if (root) {
+      root.style.setProperty('--tl-scale', String(next))
+      root.style.setProperty('--tl-extra', `${(next - 1) * TIMELINE_LANES_BASE}px`)
+    }
+    if (commit) {
+      setTimelineScale(next)
+      try { window.localStorage.setItem(TIMELINE_SCALE_KEY, String(next)) } catch { /* abaikan */ }
+    }
+    return next
+  }
+  const startTimelineResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const startY = event.clientY
+    const startScale = timelineScale
+    let current = startScale
+    let raf = 0
+    const move = (e: PointerEvent) => {
+      current = clampTimelineScale(startScale + (startY - e.clientY) / TIMELINE_LANES_BASE)
+      if (!raf) {
+        raf = window.requestAnimationFrame(() => {
+          raf = 0
+          applyTimelineScale(current, false)
+        })
+      }
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      if (raf) window.cancelAnimationFrame(raf)
+      applyTimelineScale(current, true)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
   }
   const tracksRef = useRef(tracks)
   tracksRef.current = tracks
@@ -1845,7 +1902,13 @@ export function OneSheetPage() {
   })()
 
   return (
-    <div className="one-sheet" data-testid="one-sheet">
+    <div
+      className="one-sheet" data-testid="one-sheet" ref={oneSheetRef}
+      style={{
+        '--tl-scale': timelineScale,
+        '--tl-extra': `${(timelineScale - 1) * TIMELINE_LANES_BASE}px`,
+      } as React.CSSProperties}
+    >
       <div className="one-sheet-toolbar">
         <input
           className="one-sheet-title"
@@ -2647,6 +2710,23 @@ export function OneSheetPage() {
           </section>
           )}
         </aside>
+      </div>
+
+      <div
+        className="one-sheet-timeline-divider" data-testid="timeline-divider"
+        role="slider" tabIndex={0} aria-label="Tinggi timeline, seret naik atau turun"
+        aria-valuemin={Math.round(TIMELINE_SCALE_MIN * 100)}
+        aria-valuemax={Math.round(TIMELINE_SCALE_MAX * 100)}
+        aria-valuenow={Math.round(timelineScale * 100)}
+        title="Seret naik/turun: tinggi timeline (dobel klik = ukuran awal)"
+        onPointerDown={startTimelineResize}
+        onDoubleClick={() => applyTimelineScale(TIMELINE_SCALE_DEFAULT, true)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowUp') { e.preventDefault(); applyTimelineScale(timelineScale + 0.1, true) }
+          if (e.key === 'ArrowDown') { e.preventDefault(); applyTimelineScale(timelineScale - 0.1, true) }
+        }}
+      >
+        <span className="one-sheet-divider-grip" aria-hidden="true" />
       </div>
 
       <section className="one-sheet-lanes" data-testid="lanes">
