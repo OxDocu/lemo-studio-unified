@@ -976,12 +976,14 @@
   right: 0;
   background: linear-gradient(to left, rgba(255,255,255,0.85), transparent);
 }
-.one-sheet-block.video:hover .one-sheet-trim-handle,
-.one-sheet-block.video.selected .one-sheet-trim-handle,
+.one-sheet-block:hover .one-sheet-trim-handle,
+.one-sheet-block.selected .one-sheet-trim-handle,
 .one-sheet-timeline.premiere[data-tool='trim'] .one-sheet-trim-handle {
   opacity: 1;
 }
-.one-sheet-timeline.premiere[data-tool='blade'] .one-sheet-track.video { cursor: crosshair; }
+.one-sheet-block.native.detached { outline: 1px dashed rgba(255,255,255,0.45); outline-offset: -3px; }
+.one-sheet-block.native.detached.selected { outline: 2px solid #fff; outline-offset: -2px; }
+.one-sheet-timeline.premiere[data-tool='blade'] .one-sheet-track { cursor: crosshair; }
 .one-sheet-timeline.premiere[data-tool='hand'] .one-sheet-track { cursor: grab; }
 .one-sheet-timeline.premiere[data-tool='zoom'] .one-sheet-track { cursor: zoom-in; }
 /* Playhead biru Premiere. */

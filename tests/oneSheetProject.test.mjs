@@ -227,3 +227,174 @@ test('cover frame/gambar + teks mengubah signature hasil', () => {
   })
   assert.notEqual(oneSheetSignature(image), oneSheetSignature(p))
 })
+
+// --- Potong/trim/hapus/duplikat audio + caption di timeline ---
+
+import {
+  deleteNativeClips,
+  deleteVoiceOverClips,
+  duplicateCaptionClip,
+  duplicateMusicClip,
+  duplicateNativeClip,
+  duplicateVoiceOverClip,
+  splitCaptionAt,
+  splitMusicAt,
+  splitNativeAt,
+  splitVoiceOverAt,
+  trimCaptionClip,
+  trimMusicClip,
+  trimNativeClip,
+  trimVoiceOverClip,
+  voiceOverTimelineClips,
+} from '../src/lib/oneSheetProject.ts'
+
+function projectWithAll() {
+  let p = loadVoiceOver(createOneSheetProject(), voLoad())
+  // Tanpa buang hening: hasil edit VO = 10 dtk persis, gampang dihitung.
+  p = applyProjectEdit(p, {
+    voiceOver: {
+      ...p.voiceOver,
+      silence: { ...p.voiceOver.silence, removeSilence: false },
+    },
+  })
+  p = loadVideo(p, 'C:/v/kemei.mp4', 'kemei.mp4', 30)
+  p = loadMusic(p, {
+    id: 'm1', trackId: 'jalur-musik', kind: 'musik', sourcePath: 'm.mp3',
+    sourceName: 'm.mp3', sourceDuration: 40, startAtSeconds: 0,
+    startSeconds: 0, endSeconds: 40, speed: 1, volume: 0.18, text: '',
+  })
+  p = setTranscript(p, [
+    {
+      id: 's1', start: 1, end: 3, text: 'halo bro',
+      words: [
+        { word: 'halo', start: 1, end: 2 },
+        { word: 'bro', start: 2, end: 3 },
+      ],
+    },
+    {
+      id: 's2', start: 7, end: 8, text: 'kemei',
+      words: [{ word: 'kemei', start: 7, end: 8 }],
+    },
+  ])
+  return p
+}
+
+test('razor voice over: satu klip jadi dua, suara hasil tidak berubah', () => {
+  const p = projectWithAll()
+  const before = voiceOverPlan(p.voiceOver).processSegments
+  const cut = splitVoiceOverAt(p, 4)
+  assert.ok(cut)
+  const groups = voiceOverTimelineClips(cut)
+  assert.equal(groups.length, 2)
+  near(groups[0].endAtSeconds, 4)
+  near(groups[1].startAtSeconds, 4)
+  near(groups[1].endAtSeconds, 10)
+  // Suara sama persis (segmen bersebelahan), cache WAV tetap kena.
+  assert.deepEqual(
+    voiceOverPlan(cut.voiceOver).processSegments,
+    [{ start: 0, end: 4 }, { start: 4, end: 10 }],
+  )
+  assert.equal(voiceOverSignature(cut), voiceOverSignature(p))
+  assert.equal(before.length, 1)
+  assert.equal(cut.transcriptStale, false)
+  near(cut.transcript[1].words[0].start, 7)
+  // Terlalu dekat tepi / di luar klip = null, bukan potong diam-diam.
+  assert.equal(splitVoiceOverAt(p, 0.05), null)
+  assert.equal(splitVoiceOverAt(p, 20), null)
+})
+
+test('hapus klip voice over: caption sesudahnya bergeser rapat', () => {
+  let p = projectWithAll()
+  p = splitVoiceOverAt(p, 4)
+  const firstId = voiceOverTimelineClips(p)[0].id
+  p = deleteVoiceOverClips(p, new Set([firstId]))
+  const groups = voiceOverTimelineClips(p)
+  assert.equal(groups.length, 1)
+  near(groups[0].startAtSeconds, 0)
+  near(groups[0].endAtSeconds, 6)
+  // Kata di bagian terhapus hilang, kata sesudahnya maju 4 dtk.
+  assert.equal(p.transcriptStale, false)
+  assert.equal(p.transcript.length, 1)
+  near(p.transcript[0].words[0].start, 3)
+})
+
+test('duplikat + trim voice over: caption ikut terdengar dua kali', () => {
+  let p = projectWithAll()
+  p = splitVoiceOverAt(p, 4)
+  const firstId = voiceOverTimelineClips(p)[0].id
+  p = duplicateVoiceOverClip(p, firstId)
+  assert.ok(p)
+  assert.equal(voiceOverTimelineClips(p).length, 3)
+  near(voiceOverPlan(p.voiceOver).editedSeconds, 14)
+  // Kata "halo bro" muncul di klip asli dan duplikatnya.
+  const halo = p.transcript.flatMap((line) => line.words).filter((w) => w.word === 'halo')
+  assert.equal(halo.length, 2)
+  // Trim kanan klip pertama 1 dtk: total menyusut, caption tetap aman.
+  const trimmed = trimVoiceOverClip(p, firstId, 'right', -1)
+  assert.ok(trimmed)
+  near(voiceOverPlan(trimmed.voiceOver).editedSeconds, 13)
+  assert.equal(trimmed.transcriptStale, false)
+})
+
+test('razor/trim/duplikat musik: klip sendiri, caption tidak bergerak', () => {
+  let p = projectWithAll()
+  p = splitMusicAt(p, 10)
+  assert.ok(p)
+  assert.equal(p.musicClips.length, 2)
+  near(p.musicClips[0].endSeconds, 10)
+  near(p.musicClips[1].startAtSeconds, 10)
+  near(p.musicClips[1].startSeconds, 10)
+  const rightId = p.musicClips[1].id
+  p = trimMusicClip(p, rightId, 'left', 2)
+  near(p.musicClips[1].startAtSeconds, 12)
+  near(p.musicClips[1].startSeconds, 12)
+  p = duplicateMusicClip(p, p.musicClips[0].id)
+  assert.equal(p.musicClips.length, 3)
+  near(p.musicClips[1].startAtSeconds, 10)
+  near(p.transcript[1].words[0].start, 7)
+})
+
+test('suara bawaan: razor linked, hapus per klip, duplikat lepas', () => {
+  let p = projectWithAll()
+  p = splitNativeAt(p, 12)
+  assert.ok(p)
+  assert.equal(p.videoSegments.length, 2)
+  const firstId = p.videoSegments[0].id
+  const secondId = p.videoSegments[1].id
+  // Hapus suara klip pertama saja: video tetap, volume klip itu 0.
+  const muted = deleteNativeClips(p, new Set([firstId]))
+  assert.equal(muted.videoSegments.length, 2)
+  assert.equal(muted.videoSegments[0].volume, 0)
+  assert.equal(muted.videoSegments[1].volume, 1)
+  assert.equal(muted.nativeAudio.muted, false)
+  // Duplikat suara klip kedua: klip lepas di A1 sesudah asalnya.
+  const dup = duplicateNativeClip(p, secondId)
+  assert.ok(dup)
+  assert.equal(dup.videoSegments.length, 2)
+  assert.equal(dup.nativeClips.length, 1)
+  near(dup.nativeClips[0].startAtSeconds, 30)
+  near(dup.nativeClips[0].startSeconds, 12)
+  // Klip lepas bisa di-trim dan dibelah sendiri.
+  const trimmed = trimNativeClip(dup, dup.nativeClips[0].id, 'right', -6)
+  near(trimmed.nativeClips[0].endSeconds, 24)
+  const split = splitNativeAt(dup, 36)
+  assert.equal(split.nativeClips.length, 2)
+  assert.equal(split.videoSegments.length, 2)
+})
+
+test('caption: razor membelah kata, trim membuang kata luar, duplikat geser', () => {
+  let p = projectWithAll()
+  p = splitCaptionAt(p, 2)
+  assert.ok(p)
+  assert.equal(p.transcript.length, 3)
+  assert.equal(p.transcript[0].text, 'halo')
+  assert.equal(p.transcript[1].text, 'bro')
+  near(p.transcript[1].start, 2)
+  const trimmed = trimCaptionClip(p, p.transcript[1].id, 'left', 0.5)
+  near(trimmed.transcript[1].start, 2.5)
+  near(trimmed.transcript[1].words[0].start, 2.5)
+  const dup = duplicateCaptionClip(p, p.transcript[0].id)
+  assert.equal(dup.transcript.length, 4)
+  near(dup.transcript[1].start, 2)
+  near(dup.transcript[1].words[0].start, 2)
+})
