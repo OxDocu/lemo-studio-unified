@@ -404,17 +404,45 @@ export function AudioPage() {
    * seperti Audacity. Sidecar hanya untuk hasil final/kirim/ekspor.
    */
   function loadBuffer(path: string, cacheKey: string): Promise<AudioBuffer> {
-    const cached = bufferCacheRef.current.get(cacheKey)
-    if (cached) return cached
+    const cache = bufferCacheRef.current
+    const cached = cache.get(cacheKey)
+    if (cached) {
+      // Tandai paling baru dipakai (urutan Map = urutan sisip).
+      cache.delete(cacheKey)
+      cache.set(cacheKey, cached)
+      return cached
+    }
     const loading = (async () => {
       const response = await fetch(convertFileSrc(path))
       if (!response.ok) throw new Error('File suara gagal dibaca untuk diputar.')
       return audioContext().decodeAudioData(await response.arrayBuffer())
     })()
-    bufferCacheRef.current.set(cacheKey, loading)
-    loading.catch(() => bufferCacheRef.current.delete(cacheKey))
+    cache.set(cacheKey, loading)
+    loading.catch(() => cache.delete(cacheKey))
+    // Batas 2 buffer (sumber + hasil final): buffer ter-decode itu
+    // PCM mentah, voice over 45 dtk stereo 48 kHz saja ~17 MB.
+    // Tanpa batas, tiap ganti file dan tiap signature hasil final
+    // menumpuk buffer baru seumur halaman.
+    while (cache.size > 2) {
+      const oldest = cache.keys().next().value
+      if (oldest === undefined || oldest === cacheKey) break
+      cache.delete(oldest)
+    }
     return loading
   }
+
+  // Tutup halaman: hentikan sumber bunyi, buang cache buffer, dan
+  // tutup AudioContext supaya tidak ada yang tertahan di latar.
+  useEffect(() => () => {
+    for (const source of playbackSourcesRef.current) {
+      try { source.stop() } catch { /* sudah berhenti */ }
+      source.disconnect()
+    }
+    playbackSourcesRef.current = []
+    bufferCacheRef.current.clear()
+    void audioContextRef.current?.close().catch(() => {})
+    audioContextRef.current = null
+  }, [])
 
   function stopSources() {
     for (const source of playbackSourcesRef.current) {

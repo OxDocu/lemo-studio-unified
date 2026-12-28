@@ -306,10 +306,14 @@ export function OneSheetPage() {
       .then((list) => list.length && setAnimations(list))
       .catch(() => {})
     let unlisten: (() => void) | undefined
+    let disposed = false
     onPotongProgress((item) => setProgress(item.percent)).then((fn) => {
-      unlisten = fn
+      // Halaman bisa sudah ditutup sebelum listener terdaftar;
+      // tanpa ini listener-nya bocor seumur aplikasi.
+      if (disposed) fn()
+      else unlisten = fn
     }).catch(() => {})
-    return () => unlisten?.()
+    return () => { disposed = true; unlisten?.() }
   }, [])
 
   const previewSegment = useMemo(() => {
@@ -539,10 +543,13 @@ export function OneSheetPage() {
     }
     if (video && video.videoWidth > 0) {
       try {
+        // Pratinjau cover cukup 540px lebar: canvas resolusi penuh
+        // 1440x2560 + dataURL-nya menahan belasan MB di state.
+        const scale = Math.min(1, 540 / video.videoWidth)
         const canvas = document.createElement('canvas')
-        canvas.width = video.videoWidth
-        canvas.height = video.videoHeight
-        canvas.getContext('2d')?.drawImage(video, 0, 0)
+        canvas.width = Math.round(video.videoWidth * scale)
+        canvas.height = Math.round(video.videoHeight * scale)
+        canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height)
         setCoverPreviewUrl(canvas.toDataURL('image/jpeg', 0.85))
       } catch {
         setCoverPreviewUrl('')
@@ -702,7 +709,7 @@ export function OneSheetPage() {
   }
 
   function pushHistory() {
-    setHistory((h) => [...h.slice(-49), projectRef.current])
+    setHistory((h) => [...h.slice(-29), projectRef.current])
     setFuture([])
   }
 
@@ -710,7 +717,7 @@ export function OneSheetPage() {
     setHistory((h) => {
       const prev = h[h.length - 1]
       if (!prev) return h
-      setFuture((f) => [projectRef.current, ...f].slice(0, 50))
+      setFuture((f) => [projectRef.current, ...f].slice(0, 30))
       setProject({ ...prev, zoom: projectRef.current.zoom })
       return h.slice(0, -1)
     })
@@ -720,7 +727,7 @@ export function OneSheetPage() {
     setFuture((f) => {
       const next = f[0]
       if (!next) return f
-      setHistory((h) => [...h.slice(-49), projectRef.current])
+      setHistory((h) => [...h.slice(-29), projectRef.current])
       setProject({ ...next, zoom: projectRef.current.zoom })
       return f.slice(1)
     })
@@ -829,17 +836,81 @@ export function OneSheetPage() {
     })
   }, [vo, zoom])
 
+
+  // Filmstrip + waveform suara bawaan per klip, dihitung sekali per
+  // perubahan klip/aset/zoom (bukan tiap render playhead), dengan
+  // anggaran node GLOBAL dibagi antar klip. Sebelumnya batas 56 gambar
+  // + 420 batang berlaku PER klip: 20 klip hasil potong = 1.120 <img>
+  // + 8.400 node waveform yang dialokasi ulang 30x/detik saat memutar.
+  const timelineMedia = useMemo(() => {
+    const segments = project.videoSegments
+    const durations = segments.map(
+      (seg) => Math.max(0.01, (seg.endSeconds - seg.startSeconds) / seg.speed),
+    )
+    const totalDuration = durations.reduce((sum, d) => sum + d, 0) || 1
+    const frameBudget = Math.min(96, Math.max(segments.length, Math.round(18 * zoom)))
+    const barBudget = Math.min(560, Math.max(segments.length * 4, Math.round(160 * zoom)))
+    return segments.map((segment, index) => {
+      const share = durations[index] / totalDuration
+      const asset = assets[segment.sourcePath]
+      const frames = asset?.framePaths ?? []
+      const shown = frames.filter((_, i) => {
+        const t = asset && frames.length > 0
+          ? ((i + 0.5) / frames.length) * asset.durationSeconds : 0
+        return t >= segment.startSeconds && t < segment.endSeconds
+      })
+      const frameCount = Math.max(1, Math.round(frameBudget * share))
+      const filmstrip = shown.length > 0
+        ? Array.from({ length: frameCount }, (_, i) =>
+            shown[Math.min(shown.length - 1, Math.floor((i / frameCount) * shown.length))])
+        : []
+      const peaks = asset?.peaks ?? []
+      const assetDuration = asset?.durationSeconds ?? 0
+      const slice = peaks.length > 0 && assetDuration > 0
+        ? peaks.slice(
+            Math.floor((segment.startSeconds / assetDuration) * peaks.length),
+            Math.max(
+              Math.floor((segment.startSeconds / assetDuration) * peaks.length) + 1,
+              Math.ceil((segment.endSeconds / assetDuration) * peaks.length),
+            ),
+          )
+        : []
+      const barCount = Math.max(4, Math.round(barBudget * share))
+      const bars = slice.length > 0
+        ? Array.from({ length: barCount }, (_, i) =>
+            slice[Math.min(slice.length - 1, Math.floor((i / barCount) * slice.length))] ?? 0)
+        : []
+      return { filmstrip, bars }
+    })
+  }, [project.videoSegments, assets, zoom])
+
   // Filmstrip + waveform suara bawaan dari cache backend.
+  // Cache hanya untuk file yang masih dipakai proyek ini: ganti
+  // video/proyek membuang aset lama, dan permintaan yang sama tidak
+  // ditembak berulang selagi masih berjalan.
+  const assetsInFlightRef = useRef(new Set<string>())
+  const coverSourcePath = project.cover?.sourcePath
   useEffect(() => {
     if (!isTauri()) return
-    for (const seg of project.videoSegments) {
-      if (assets[seg.sourcePath]) continue
-      potongClipAssets(seg.sourcePath)
+    const needed = new Set(project.videoSegments.map((seg) => seg.sourcePath))
+    if (coverSourcePath) needed.add(coverSourcePath)
+    setAssets((current) => {
+      const stale = Object.keys(current).filter((path) => !needed.has(path))
+      if (stale.length === 0) return current
+      const next = { ...current }
+      for (const path of stale) delete next[path]
+      return next
+    })
+    for (const path of needed) {
+      if (assets[path] || assetsInFlightRef.current.has(path)) continue
+      assetsInFlightRef.current.add(path)
+      potongClipAssets(path)
         .then((loaded) =>
-          setAssets((c) => ({ ...c, [seg.sourcePath]: loaded })))
+          setAssets((c) => ({ ...c, [path]: loaded })))
         .catch(() => {})
+        .finally(() => assetsInFlightRef.current.delete(path))
     }
-  }, [project.videoSegments, assets])
+  }, [project.videoSegments, assets, coverSourcePath])
 
   // Lebar viewport timeline untuk penggaris + Ctrl+scroll zoom.
   useEffect(() => {
@@ -1083,7 +1154,7 @@ export function OneSheetPage() {
           <div className="one-sheet-frame">
             {videoSrc ? (
               <video
-                ref={videoRef} src={videoSrc} playsInline preload="auto"
+                ref={videoRef} src={videoSrc} playsInline preload="metadata"
                 data-testid="preview-video"
                 style={{
                   transform: `translate(${previewAdjust.positionXPercent}%, ${previewAdjust.positionYPercent}%) rotate(${previewAdjust.rotationDegrees}deg) scale(${(previewAdjust.flipHorizontal ? -1 : 1) * previewAdjust.scaleXPercent / 100}, ${(previewAdjust.flipVertical ? -1 : 1) * previewAdjust.scaleYPercent / 100})`,
@@ -1120,8 +1191,8 @@ export function OneSheetPage() {
               </div>
             )}
           </div>
-          {voiceSrc && <audio ref={voiceRef} src={voiceSrc} preload="auto" />}
-          {musicSrc && <audio ref={musicRef} src={musicSrc} preload="auto" />}
+          {voiceSrc && <audio ref={voiceRef} src={voiceSrc} preload="metadata" />}
+          {musicSrc && <audio ref={musicRef} src={musicSrc} preload="metadata" />}
           <div className="one-sheet-transport">
             <button type="button" title="Ke awal" onClick={() => seek(0)}>
               <SkipBack size={18} />
@@ -1805,13 +1876,7 @@ export function OneSheetPage() {
 
               <div className="one-sheet-track video" data-testid="lane-video" onPointerDown={laneSeek}>
                 {project.videoSegments.map((segment, index) => {
-                  const asset = assets[segment.sourcePath]
-                  const frames = asset?.framePaths ?? []
-                  const shown = frames.filter((_, i) => {
-                    const t = asset && frames.length > 0
-                      ? ((i + 0.5) / frames.length) * asset.durationSeconds : 0
-                    return t >= segment.startSeconds && t < segment.endSeconds
-                  })
+                  const shown = timelineMedia[index]?.filmstrip ?? []
                   const frameSrc = (path: string) =>
                     path.startsWith('http') || path.startsWith('blob:') || path.startsWith('/')
                       ? path
@@ -1849,13 +1914,7 @@ export function OneSheetPage() {
                     >
                       <span className="one-sheet-filmstrip" aria-hidden="true">
                         {shown.length > 0
-                          ? Array.from(
-                              { length: Math.min(56, Math.max(shown.length, Math.round(18 * zoom))) },
-                              (_, i) => shown[Math.min(
-                                shown.length - 1,
-                                Math.floor((i / Math.min(56, Math.max(shown.length, Math.round(18 * zoom)))) * shown.length),
-                              )],
-                            ).map((path, i) => (
+                          ? shown.map((path, i) => (
                               <img key={i} src={frameSrc(path)} alt="" draggable={false} loading="lazy" decoding="async" />
                             ))
                           : <span className="one-sheet-filmstrip-name">{segment.sourceName}</span>}
@@ -1881,22 +1940,7 @@ export function OneSheetPage() {
 
               <div className="one-sheet-track native" data-testid="lane-native" onPointerDown={laneSeek}>
                 {project.videoSegments.map((segment, index) => {
-                  const peaks = assets[segment.sourcePath]?.peaks ?? []
-                  const assetDuration = assets[segment.sourcePath]?.durationSeconds ?? 0
-                  const slice = peaks.length > 0 && assetDuration > 0
-                    ? peaks.slice(
-                        Math.floor((segment.startSeconds / assetDuration) * peaks.length),
-                        Math.max(
-                          Math.floor((segment.startSeconds / assetDuration) * peaks.length) + 1,
-                          Math.ceil((segment.endSeconds / assetDuration) * peaks.length),
-                        ),
-                      )
-                    : []
-                  const bars = Math.min(420, Math.round(160 * zoom))
-                  const sampled = slice.length > 0
-                    ? Array.from({ length: bars }, (_, i) =>
-                        slice[Math.min(slice.length - 1, Math.floor((i / bars) * slice.length))] ?? 0)
-                    : []
+                  const sampled = timelineMedia[index]?.bars ?? []
                   return (
                     <span
                       key={segment.id}

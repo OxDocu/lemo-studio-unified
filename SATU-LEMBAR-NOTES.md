@@ -149,3 +149,10 @@ transkrip mengikuti hasil edit, render final satu encode.
   Transform. Cover hanya muncul sebagai panel khusus saat tombol Cover
   di klip video pertama timeline diklik, bisa ditutup tombol X / klik
   latar.
+
+## Audit memori 28 Des 2026
+- Anggaran node filmstrip/waveform suara bawaan kini global (maks 96 gambar + 560 batang dibagi antar klip, di-memo), bukan per klip.
+- Cache aset timeline hanya file yang masih dipakai; permintaan aset sama tidak ditembak berulang.
+- Pratinjau cover dibatasi 540px, media preload metadata, riwayat urungkan 30, listener progres tidak bocor saat halaman ditutup cepat.
+- Bersihkan Audio: cache AudioBuffer dibatasi 2 (sumber + hasil final), halaman ditutup = sumber bunyi berhenti, cache dibuang, AudioContext ditutup.
+- Belum: proxy preview video asli, pembersihan cache disk temp filmstrip, pemecahan komponen OneSheetPage.
