@@ -409,8 +409,16 @@ export function OneSheetPage() {
     setPlaying(true)
     syncMedia(projectRef.current.playheadSeconds, true)
     let last = performance.now()
+    let lastPaint = 0
     const tick = (now: number) => {
       if (!playingRef.current) return
+      // Playhead state cukup ~30fps: render ulang seluruh halaman 60fps
+      // membuat edit terasa berat, media tetap jalan mulus sendiri.
+      if (now - lastPaint < 33) {
+        requestAnimationFrame(tick)
+        return
+      }
+      lastPaint = now
       const dt = (now - last) / 1000
       last = now
       const nextTime = projectRef.current.playheadSeconds + dt
@@ -811,7 +819,7 @@ export function OneSheetPage() {
 
   const waveformBars = useMemo(() => {
     if (!vo || vo.peaks.length === 0) return []
-    const bars = Math.min(1600, Math.round(220 * zoom))
+    const bars = Math.min(560, Math.round(220 * zoom))
     return Array.from({ length: bars }, (_, i) => {
       const index = Math.min(
         vo.peaks.length - 1,
@@ -855,7 +863,7 @@ export function OneSheetPage() {
       ro.disconnect()
       el.removeEventListener('wheel', onWheel)
     }
-  })
+  }, [zoom, total])
 
   // Playhead mengikuti: saat memutar, geser timeline bila playhead keluar layar.
   useEffect(() => {
@@ -868,9 +876,13 @@ export function OneSheetPage() {
     }
   }, [project.playheadSeconds, playing, total, zoom])
 
-  // Shortcut standar timeline.
+  // Shortcut standar timeline: daftar sekali, aksi terbaru lewat ref,
+  // supaya tidak pasang-lepas listener tiap render playhead.
+  const keyActionsRef = useRef({ undo, redo, duplicateSelected, deleteSelected, fitTimeline })
+  keyActionsRef.current = { undo, redo, duplicateSelected, deleteSelected, fitTimeline }
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      const { undo, redo, duplicateSelected, deleteSelected, fitTimeline } = keyActionsRef.current
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
@@ -891,7 +903,7 @@ export function OneSheetPage() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [])
 
 
   const pxPerSecond = total > 0 ? (viewportWidth * zoom) / total : 0
@@ -1838,13 +1850,13 @@ export function OneSheetPage() {
                       <span className="one-sheet-filmstrip" aria-hidden="true">
                         {shown.length > 0
                           ? Array.from(
-                              { length: Math.max(shown.length, Math.round(18 * zoom)) },
+                              { length: Math.min(56, Math.max(shown.length, Math.round(18 * zoom))) },
                               (_, i) => shown[Math.min(
                                 shown.length - 1,
-                                Math.floor((i / Math.max(shown.length, Math.round(18 * zoom))) * shown.length),
+                                Math.floor((i / Math.min(56, Math.max(shown.length, Math.round(18 * zoom)))) * shown.length),
                               )],
                             ).map((path, i) => (
-                              <img key={i} src={frameSrc(path)} alt="" draggable={false} />
+                              <img key={i} src={frameSrc(path)} alt="" draggable={false} loading="lazy" decoding="async" />
                             ))
                           : <span className="one-sheet-filmstrip-name">{segment.sourceName}</span>}
                       </span>
@@ -1880,7 +1892,7 @@ export function OneSheetPage() {
                         ),
                       )
                     : []
-                  const bars = Math.min(900, Math.round(160 * zoom))
+                  const bars = Math.min(420, Math.round(160 * zoom))
                   const sampled = slice.length > 0
                     ? Array.from({ length: bars }, (_, i) =>
                         slice[Math.min(slice.length - 1, Math.floor((i / bars) * slice.length))] ?? 0)
