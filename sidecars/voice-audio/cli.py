@@ -184,13 +184,13 @@ def analyze(request):
         chunk = mono[start:start + frame]
         rms = float(np.sqrt(np.mean(np.square(chunk)))) if chunk.size else 0.0
         levels.append(round(20.0 * math.log10(rms), 2) if rms > 0 else -90.0)
-    # Puncak waveform maks 360 batang.
-    bars = min(360, max(1, len(levels)))
+    # Puncak waveform per frame 50 ms, sejajar persis levelsDb:
+    # batang ke-i = puncak maks detik [i*0,05, (i+1)*0,05) file asli,
+    # jadi waveform akurat dan selaras tanda hening di semua zoom.
     peaks = []
-    for index in range(bars):
-        begin = int(index * mono.shape[0] / bars)
-        end = max(begin + 1, int((index + 1) * mono.shape[0] / bars))
-        peaks.append(round(float(np.max(np.abs(mono[begin:end]))), 4))
+    for start in range(0, mono.shape[0], frame):
+        chunk = mono[start:start + frame]
+        peaks.append(round(float(np.max(np.abs(chunk))), 4) if chunk.size else 0.0)
     return {
         "ok": True,
         "inputPath": str(input_path.resolve()),
