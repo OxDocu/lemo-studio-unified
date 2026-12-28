@@ -621,7 +621,7 @@ pub fn clip_assets(path: &str, cache_root: &Path) -> Result<ClipAssets, String> 
     }
     let dir: PathBuf = cache_root.join(cache_key(source));
     std::fs::create_dir_all(&dir).map_err(|e| format!("Folder cache garis waktu gagal dibuat: {e}"))?;
-    let peaks_path = dir.join("peaks.json");
+    let peaks_path = dir.join("peaks-v2.json");
     let frame_count = ((info.duration_seconds / 2.0).ceil() as usize).clamp(4, 24);
     let mut frame_paths: Vec<String> = (0..frame_count)
         .map(|i| dir.join(format!("frame-{i:02}.jpg")).to_string_lossy().into_owned()).collect();
@@ -646,14 +646,18 @@ pub fn clip_assets(path: &str, cache_root: &Path) -> Result<ClipAssets, String> 
         } else {
             frame_paths.retain(|f| Path::new(f).is_file());
         }
-        // Waveform: decode mono 8 kHz, puncak per ember (240 ember).
+        // Waveform: decode mono 8 kHz, 10 puncak per detik (maks
+        // 3600) supaya selaras klip/trim/zoom, bukan 240 untuk
+        // seluruh file. Cache peaks-v2 membuang peaks lama yang kasar.
         let peaks = if info.has_audio {
             let output = Command::new(&ffmpeg).args([
                 "-hide_banner", "-v", "error", "-i", path,
                 "-vn", "-ac", "1", "-ar", "8000", "-f", "s16le", "-",
             ]).output().map_err(|e| format!("Gagal membaca waveform: {e}"))?;
             if output.status.success() {
-                compute_peaks(&output.stdout, 240)
+                let buckets = ((info.duration_seconds * 10.0).ceil() as usize)
+                    .clamp(10, 3600);
+                compute_peaks(&output.stdout, buckets)
             } else { Vec::new() }
         } else { Vec::new() };
         let _ = std::fs::write(&peaks_path, serde_json::to_string(&peaks).unwrap_or_default());
@@ -670,17 +674,18 @@ pub fn clip_assets(path: &str, cache_root: &Path) -> Result<ClipAssets, String> 
 pub fn compute_peaks(pcm_s16le: &[u8], buckets: usize) -> Vec<f64> {
     let samples = pcm_s16le.len() / 2;
     if samples == 0 || buckets == 0 { return Vec::new(); }
-    let per = (samples as f64 / buckets as f64).ceil().max(1.0) as usize;
-    let mut peaks = Vec::new();
-    let mut index = 0;
-    while index < samples {
+    // Ember persis rata: ember i = sampel [i*samples/buckets,
+    // (i+1)*samples/buckets), jadi posisi puncak tidak bergeser.
+    let mut peaks = Vec::with_capacity(buckets);
+    for bucket in 0..buckets {
+        let begin = bucket * samples / buckets;
+        let end = ((bucket + 1) * samples / buckets).max(begin + 1).min(samples);
         let mut peak = 0.0_f64;
-        for sample in index..(index + per).min(samples) {
+        for sample in begin..end {
             let value = i16::from_le_bytes([pcm_s16le[sample * 2], pcm_s16le[sample * 2 + 1]]);
             peak = peak.max((value as f64 / 32768.0).abs());
         }
         peaks.push((peak * 1000.0).round() / 1000.0);
-        index += per;
     }
     peaks
 }

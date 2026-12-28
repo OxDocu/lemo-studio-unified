@@ -35,6 +35,10 @@ import {
 } from 'lucide-react'
 import { analyzeAudio } from '../lib/audio'
 import {
+  waveformBarsFromSegments,
+  waveformBarsSlice,
+} from '../lib/waveform'
+import {
   clipsDuration,
   compactLevels,
   deleteClipsRange,
@@ -112,7 +116,7 @@ interface OneSheetMock {
     frameSeconds: number
   }
   transcript: { id: string; start: number; end: number; text: string }[]
-  music?: { path: string; name: string; duration: number; volume?: number }
+  music?: { path: string; name: string; duration: number; volume?: number; peaks?: number[] }
 }
 
 declare global {
@@ -353,15 +357,24 @@ export function OneSheetPage() {
       })),
     )
     setMockUrls({ video: mock.video.url, voiceOver: mock.voiceOver.url })
-    if (mock.video.frames || mock.video.peaks) {
-      setAssets({
+    if (mock.video.frames || mock.video.peaks || mock.music?.peaks) {
+      const mockAssets: Record<string, PotongClipAssets> = {
         [mock.video.path]: {
           durationSeconds: mock.video.duration,
           hasAudio: true,
           framePaths: mock.video.frames ?? [],
           peaks: mock.video.peaks ?? [],
         },
-      })
+      }
+      if (mock.music?.peaks) {
+        mockAssets[mock.music.path] = {
+          durationSeconds: mock.music.duration,
+          hasAudio: true,
+          framePaths: [],
+          peaks: mock.music.peaks,
+        }
+      }
+      setAssets(mockAssets)
     }
     setProject(next)
   }, [])
@@ -1278,17 +1291,15 @@ export function OneSheetPage() {
     )
   }, [vo])
 
+  // Waveform voice over dari segmen HASIL edit (buang hening/manual),
+  // tiap batang puncak maks rentangnya: selaras klip di timeline.
   const waveformBars = useMemo(() => {
-    if (!vo || vo.peaks.length === 0) return []
+    if (!vo || vo.peaks.length === 0 || !voPlan) return []
     const bars = Math.min(560, Math.round(220 * zoom))
-    return Array.from({ length: bars }, (_, i) => {
-      const index = Math.min(
-        vo.peaks.length - 1,
-        Math.floor((i / bars) * vo.peaks.length),
-      )
-      return vo.peaks[index] ?? 0
-    })
-  }, [vo, zoom])
+    return waveformBarsFromSegments(
+      vo.peaks, vo.sourceDuration, voPlan.processSegments, bars,
+    )
+  }, [vo, voPlan, zoom])
 
 
   // Filmstrip + waveform suara bawaan per klip, dihitung sekali per
@@ -1320,23 +1331,32 @@ export function OneSheetPage() {
         : []
       const peaks = asset?.peaks ?? []
       const assetDuration = asset?.durationSeconds ?? 0
-      const slice = peaks.length > 0 && assetDuration > 0
-        ? peaks.slice(
-            Math.floor((segment.startSeconds / assetDuration) * peaks.length),
-            Math.max(
-              Math.floor((segment.startSeconds / assetDuration) * peaks.length) + 1,
-              Math.ceil((segment.endSeconds / assetDuration) * peaks.length),
-            ),
-          )
-        : []
       const barCount = Math.max(4, Math.round(barBudget * share))
-      const bars = slice.length > 0
-        ? Array.from({ length: barCount }, (_, i) =>
-            slice[Math.min(slice.length - 1, Math.floor((i / barCount) * slice.length))] ?? 0)
+      const bars = peaks.length > 0 && assetDuration > 0
+        ? waveformBarsSlice(
+            peaks, assetDuration,
+            segment.startSeconds, segment.endSeconds, barCount,
+          )
         : []
       return { filmstrip, bars }
     })
   }, [project.videoSegments, assets, zoom])
+
+  // Waveform musik per klip dari peaks asli file-nya, dipotong
+  // persis rentang klip (start-end sumber).
+  const musicBars = useMemo(() => {
+    const map = new Map<string, number[]>()
+    for (const clip of project.musicClips) {
+      const asset = assets[clip.sourcePath]
+      if (!asset || asset.peaks.length === 0 || asset.durationSeconds <= 0) continue
+      const bars = Math.min(360, Math.max(24, Math.round(120 * zoom)))
+      map.set(clip.id, waveformBarsSlice(
+        asset.peaks, asset.durationSeconds,
+        clip.startSeconds, clip.endSeconds, bars,
+      ))
+    }
+    return map
+  }, [project.musicClips, assets, zoom])
 
   // Filmstrip + waveform suara bawaan dari cache backend.
   // Cache hanya untuk file yang masih dipakai proyek ini: ganti
@@ -1347,6 +1367,7 @@ export function OneSheetPage() {
   useEffect(() => {
     if (!isTauri()) return
     const needed = new Set(project.videoSegments.map((seg) => seg.sourcePath))
+    for (const clip of project.musicClips) needed.add(clip.sourcePath)
     if (coverSourcePath) needed.add(coverSourcePath)
     setAssets((current) => {
       const stale = Object.keys(current).filter((path) => !needed.has(path))
@@ -1364,7 +1385,7 @@ export function OneSheetPage() {
         .catch(() => {})
         .finally(() => assetsInFlightRef.current.delete(path))
     }
-  }, [project.videoSegments, assets, coverSourcePath])
+  }, [project.videoSegments, project.musicClips, assets, coverSourcePath])
 
   // Lebar viewport timeline untuk penggaris + Ctrl+scroll zoom.
   useEffect(() => {
@@ -1509,18 +1530,43 @@ export function OneSheetPage() {
     : ''
   const coverVisible = Boolean(cover && (showCoverPreview || project.playheadSeconds < 0.04))
 
-  // Meter audio kanan timeline: level dari peaks asli voice over +
-  // suara bawaan di posisi playhead (musik tidak punya peaks, tidak
-  // ikut meter). Hanya bergerak saat memutar, seperti Premiere.
+  // Meter audio kanan timeline: level dari peaks asli voice over,
+  // suara bawaan, dan musik di posisi playhead (dipetakan lewat
+  // segmen hasil edit). Hanya bergerak saat memutar, seperti Premiere.
   const meterLevel = (() => {
     if (!playing) return 0
     let level = 0
-    if (vo && vo.peaks.length > 0 && trackAudible('voiceover')) {
-      const local = project.playheadSeconds - vo.placement.startAtSeconds
-      const ratio = local / Math.max(0.01, voiceOverWorkingSeconds(vo))
-      if (ratio >= 0 && ratio < 1) {
-        const peak = vo.peaks[Math.floor(ratio * vo.peaks.length)] ?? 0
-        level = Math.max(level, peak * Math.min(1, vo.placement.volume))
+    if (vo && vo.peaks.length > 0 && voPlan && trackAudible('voiceover')) {
+      const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
+      const local = (project.playheadSeconds - vo.placement.startAtSeconds) * speed
+      let cursor = 0
+      for (const seg of voPlan.processSegments) {
+        const length = Math.max(0, seg.end - seg.start)
+        if (local >= cursor && local < cursor + length) {
+          const sourceTime = seg.start + (local - cursor)
+          const peak = vo.peaks[Math.min(
+            vo.peaks.length - 1,
+            Math.max(0, Math.floor((sourceTime / vo.sourceDuration) * vo.peaks.length)),
+          )] ?? 0
+          level = Math.max(level, peak * Math.min(1, vo.placement.volume))
+          break
+        }
+        cursor += length
+      }
+    }
+    if (trackAudible('music')) {
+      for (const clip of project.musicClips) {
+        const clipSeconds = (clip.endSeconds - clip.startSeconds) / clip.speed
+        const local = project.playheadSeconds - clip.startAtSeconds
+        if (local < 0 || local >= clipSeconds) continue
+        const asset = assets[clip.sourcePath]
+        if (!asset || asset.peaks.length === 0 || asset.durationSeconds <= 0) continue
+        const sourceTime = clip.startSeconds + local * clip.speed
+        const peak = asset.peaks[Math.min(
+          asset.peaks.length - 1,
+          Math.max(0, Math.floor((sourceTime / asset.durationSeconds) * asset.peaks.length)),
+        )] ?? 0
+        level = Math.max(level, peak * clip.volume)
       }
     }
     const at = segmentAtTime(project.videoSegments, project.playheadSeconds)
@@ -1640,7 +1686,7 @@ export function OneSheetPage() {
               >
                 <span className="one-sheet-material-thumb audio">
                   <span className="one-sheet-mini-wave" aria-hidden="true">
-                    {vo.peaks.filter((_, i) => i % Math.max(1, Math.floor(vo.peaks.length / 36)) === 0).slice(0, 36).map((peak, i) => (
+                    {waveformBarsSlice(vo.peaks, vo.sourceDuration, 0, vo.sourceDuration, 36).map((peak, i) => (
                       <i key={i} style={{ height: `${Math.max(10, peak * 100)}%` }} />
                     ))}
                   </span>
@@ -1955,27 +2001,23 @@ export function OneSheetPage() {
                         ? Math.max(0.01, clipsDuration(vo.manualClips))
                         : Math.max(0.01, voiceOverWorkingSeconds(vo))
                       const bars = 160
-                      const peakAt = (sourceSeconds: number) => {
-                        if (vo.peaks.length === 0 || vo.sourceDuration <= 0) return 0
-                        const index = Math.min(
-                          vo.peaks.length - 1,
-                          Math.max(0, Math.floor((sourceSeconds / vo.sourceDuration) * vo.peaks.length)),
-                        )
-                        return vo.peaks[index] ?? 0
-                      }
-                      const waveBars = Array.from({ length: bars }, (_, i) => {
-                        const at = ((i + 0.5) / bars) * waveDuration
-                        if (vo.mode !== 'manual') return peakAt(at)
-                        let cursor = 0
-                        for (const clip of vo.manualClips) {
-                          const length = Math.max(0, clip.sourceEnd - clip.sourceStart)
-                          if (at >= cursor && at < cursor + length) {
-                            return clip.silence ? 0 : peakAt(clip.sourceStart + (at - cursor))
-                          }
-                          cursor += length
-                        }
-                        return 0
-                      })
+                      const waveBars = vo.mode === 'manual'
+                        ? waveformBarsFromSegments(
+                            vo.peaks, vo.sourceDuration,
+                            vo.manualClips.map((clip) => ({
+                              start: clip.sourceStart,
+                              end: clip.sourceEnd,
+                              gain: clip.gain,
+                              silence: clip.silence,
+                            })),
+                            bars,
+                          )
+                        : waveformBarsFromSegments(
+                            vo.peaks, vo.sourceDuration,
+                            vo.committedSegments
+                              ?? [{ start: 0, end: vo.sourceDuration }],
+                            bars,
+                          )
                       const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
                       const range = project.selection.kind === 'voiceover'
                         ? project.selection.range : null
@@ -2715,15 +2757,6 @@ export function OneSheetPage() {
                         <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
                       ))}
                     </span>
-                    {vo.silence.removeSilence && silences.map((silence, i) => (
-                      <span
-                        key={i} className="one-sheet-silence"
-                        style={{
-                          left: `${(silence.start / Math.max(0.01, voiceOverWorkingSeconds(vo))) * 100}%`,
-                          width: `${((silence.end - silence.start) / Math.max(0.01, voiceOverWorkingSeconds(vo))) * 100}%`,
-                        }}
-                      />
-                    ))}
                     <em>{vo.sourceName}</em>
                   </button>
                 )}
@@ -2756,6 +2789,13 @@ export function OneSheetPage() {
                       ),
                     }}
                   >
+                    {(musicBars.get(clip.id)?.length ?? 0) > 0 && (
+                      <span className="one-sheet-wave music-wave">
+                        {musicBars.get(clip.id)!.map((peak, i) => (
+                          <i key={i} style={{ height: `${Math.max(8, peak * 100)}%` }} />
+                        ))}
+                      </span>
+                    )}
                     <em>{clip.sourceName}</em>
                   </button>
                 ))}

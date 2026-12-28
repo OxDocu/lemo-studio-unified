@@ -206,3 +206,8 @@ transkrip mengikuti hasil edit, render final satu encode.
   digeser bebas/bertumpuk (model berurutan tanpa celah, trim
   bersifat ripple), trim hanya klip video, mata V1 tidak ikut
   render, meter bukan level output asli melainkan peaks bahan.
+- Waveform akurat: peaks voice over per frame 50 ms sejajar
+  levelsDb (kemei.aac 891 puncak, beda maks 0,0001 vs ffmpeg),
+  peaks video/musik 10/detik maks 3600 (cache peaks-v2), tiap
+  batang puncak maks rentangnya (src/lib/waveform.ts), waveform
+  VO dari segmen hasil edit, musik kini berwaveform + ikut meter.
