@@ -35,6 +35,7 @@ import {
 } from 'lucide-react'
 import { analyzeAudio } from '../lib/audio'
 import {
+  AUDACITY_DB_TICKS,
   waveformBarsFromSegments,
   waveformBarsSlice,
   waveformFilledPath,
@@ -115,12 +116,37 @@ import {
 import './oneSheet.css'
 
 /**
- * Waveform gaya Audacity/Premiere dengan pilihan bentuk:
- * isi penuh (default), garis cermin, batang, RMS+peak. Semua dari
- * puncak asli yang sama, jadi posisinya tidak berubah antar gaya.
+ * Waveform dengan pilihan bentuk: Audacity (default — latar gelap
+ * tema app, peak biru terang, RMS biru tua di tengah, garis nol,
+ * skala dB di kiri), isi penuh, garis cermin, batang, RMS+peak.
+ * Semua dari puncak asli yang sama, jadi posisinya tidak berubah
+ * antar gaya.
  */
-function FilledWave({ peaks, style = 'isi' }: { peaks: number[]; style?: WaveformStyle }) {
+function FilledWave({ peaks, style = 'audacity' }: { peaks: number[]; style?: WaveformStyle }) {
   if (peaks.length === 0) return null
+  if (style === 'audacity') {
+    return (
+      <span className="one-sheet-audacity-wave" aria-hidden="true">
+        <span className="wave-db-scale">
+          {AUDACITY_DB_TICKS.map(({ db, amp }) => (
+            <span key={`atas-${db}`} style={{ top: `${((1 - amp) / 2) * 100}%` }}>{db}</span>
+          ))}
+          {AUDACITY_DB_TICKS.map(({ db, amp }) => (
+            <span key={`bawah-${db}`} style={{ top: `${((1 + amp) / 2) * 100}%` }}>{db}</span>
+          ))}
+        </span>
+        <svg
+          className="one-sheet-filled-wave style-audacity"
+          viewBox="0 0 1000 100"
+          preserveAspectRatio="none"
+        >
+          <path className="audacity-peak" d={waveformFilledPath(peaks)} />
+          <path className="audacity-rms" d={waveformFilledPath(waveformRmsPeaks(peaks))} />
+          <line x1="0" y1="50" x2="1000" y2="50" />
+        </svg>
+      </span>
+    )
+  }
   if (style === 'batang') {
     return (
       <span className="one-sheet-wave-bars" aria-hidden="true">
@@ -160,7 +186,8 @@ const TIMELINE_SCALE_DEFAULT = 1.3
 const clampTimelineScale = (value: number) =>
   Math.min(TIMELINE_SCALE_MAX, Math.max(TIMELINE_SCALE_MIN, value))
 const WAVE_STYLES: { id: WaveformStyle; label: string; title: string }[] = [
-  { id: 'isi', label: 'Isi penuh', title: 'Gelombang isi penuh gaya Audacity/Premiere' },
+  { id: 'audacity', label: 'Audacity', title: 'Biru Audacity: peak terang, RMS biru tua di tengah, skala dB di kiri' },
+  { id: 'isi', label: 'Isi penuh', title: 'Gelombang isi penuh satu warna' },
   { id: 'cermin', label: 'Garis cermin', title: 'Amplop atas-bawah sebagai garis saja' },
   { id: 'batang', label: 'Batang', title: 'Batang garis seperti sebelumnya' },
   { id: 'rms', label: 'RMS+peak', title: 'Isi terang = puncak, isi gelap di tengah = perkiraan energi (RMS)' },
@@ -376,9 +403,12 @@ export function OneSheetPage() {
   const [waveStyle, setWaveStyle] = useState<WaveformStyle>(() => {
     try {
       const saved = window.localStorage.getItem(WAVE_STYLE_KEY)
-      return WAVE_STYLES.some((item) => item.id === saved)
-        ? (saved as WaveformStyle) : 'isi'
-    } catch { return 'isi' }
+      // 'isi' adalah default lama, bukan pilihan sadar: naikkan ke
+      // Audacity. Pilihan lain yang pernah diganti tetap dihormati.
+      return saved && saved !== 'isi'
+        && WAVE_STYLES.some((item) => item.id === saved)
+        ? (saved as WaveformStyle) : 'audacity'
+    } catch { return 'audacity' }
   })
   const chooseWaveStyle = (style: WaveformStyle) => {
     setWaveStyle(style)

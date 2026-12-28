@@ -250,3 +250,12 @@ transkrip mengikuti hasil edit, render final satu encode.
   karena data peaks tersimpan hanya puncak maks.
 - Resolusi ember dinaikkan (voice over/suara bawaan maks 1200,
   musik 900, panel Audio 320) karena satu node SVG per klip.
+
+## Waveform gaya Audacity (28 Des 2026 malam)
+- Pilihan Waveform baru **Audacity** dan jadi default (pilihan tersimpan
+  default lama `isi` otomatis naik ke Audacity; pilihan lain dihormati):
+  latar gelap mengikuti tema app, peak biru terang `#8ec9f5`, RMS biru
+  tua `#2456a6` di tengah, garis nol, skala dB kiri (0/-6/-12 di posisi
+  amplitudo linear benar, cermin atas-bawah). Berlaku semua lane audio,
+  panel Audio, kartu bahan (tanpa skala dB). Peaks tetap puncak asli yang
+  sama; RMS masih perkiraan amplop energi dari ember puncak.

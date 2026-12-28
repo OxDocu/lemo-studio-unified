@@ -124,7 +124,16 @@ export function waveformFilledPath(
   return [...top, ...bottom, 'Z'].join(' ')
 }
 
-export type WaveformStyle = 'isi' | 'cermin' | 'batang' | 'rms'
+export type WaveformStyle = 'audacity' | 'isi' | 'cermin' | 'batang' | 'rms'
+
+/**
+ * Skala dB vertikal gaya Audacity: label dB di posisi amplitudo
+ * linear yang benar (0 dB = amplitudo 1 di tepi, -6 dB ≈ 0,5,
+ * -12 dB ≈ 0,25), dicerminkan di bawah garis nol.
+ */
+export const AUDACITY_DB_TICKS: { db: number; amp: number }[] = [0, -6, -12].map(
+  (db) => ({ db, amp: 10 ** (db / 20) }),
+)
 
 /** Garis cermin: amplop atas + bawah sebagai garis, tanpa isi. */
 export function waveformMirrorPath(peaks: number[], width = 1000, height = 100): string {
