@@ -201,7 +201,7 @@ const pieceDuration = (piece: CampaignPiece) => Math.max(0, piece.end - piece.st
  * Kombinasi Hook + Isi/Ending + CTA opsional.
  * Target durasi > 0: Hook dan CTA dipakai utuh, Isi/Ending dipangkas
  * (atau dipakai semampunya) supaya total mendekati target; kombinasi
- * terdekat ke target tampil duluan.
+ * kombinasi skor tertinggi tampil duluan.
  */
 export function buildCombinations(
   pieces: CampaignPiece[],
@@ -240,12 +240,32 @@ export function buildCombinations(
       }
     }
   }
-  if (targetDuration > 0) {
-    out.sort((a, b) =>
-      Math.abs(a.plannedDuration - targetDuration) - Math.abs(b.plannedDuration - targetDuration)
-      || (b.hook.score + b.isi.score) - (a.hook.score + a.isi.score))
+  // Kombinasi skor tertinggi (Hook+Isi/Ending+CTA) diambil duluan;
+  // kedekatan ke target durasi jadi penentu seri. Pasangan Hook+Isi yang
+  // sama tidak diulang selama masih ada pasangan lain, biar 5 video final
+  // tidak isinya itu-itu saja beda CTA.
+  const comboScore = (combo: CampaignCombination) =>
+    combo.hook.score + combo.isi.score + (combo.cta?.score ?? 0)
+  out.sort((a, b) =>
+    comboScore(b) - comboScore(a)
+    || (targetDuration > 0
+      ? Math.abs(a.plannedDuration - targetDuration) - Math.abs(b.plannedDuration - targetDuration)
+      : 0))
+  const limit = Math.max(1, maxFinals)
+  const picked: CampaignCombination[] = []
+  const usedPairs = new Set<string>()
+  for (const combo of out) {
+    if (picked.length >= limit) break
+    const pair = `${combo.hook.id}__${combo.isi.id}`
+    if (usedPairs.has(pair)) continue
+    usedPairs.add(pair)
+    picked.push(combo)
   }
-  return out.slice(0, Math.max(1, maxFinals))
+  for (const combo of out) {
+    if (picked.length >= limit) break
+    if (!picked.includes(combo)) picked.push(combo)
+  }
+  return picked
 }
 
 export function combinationDuration(combo: CampaignCombination): number {
@@ -366,6 +386,24 @@ export function sortForReview(pieces: CampaignPiece[]): CampaignPiece[] {
     if (da !== db) return da - db
     return b.score - a.score
   })
+}
+
+/**
+ * Setujui massal potongan yang masih menunggu review.
+ * minScore 0 = setujui semua yang menunggu; 80 = hanya skor >= 80.
+ * Keputusan lama tidak ditimpa: yang sudah Dibuang tetap dibuang dan
+ * yang sudah Disetujui tetap disetujui. Tanda duplikat tidak dihapus —
+ * duplicatePieceIds dihitung dari teks/skor, bukan status, jadi potongan
+ * mirip yang ikut disetujui tetap tampil berlabel MIRIP/DUPLIKAT dan
+ * masih bisa dibuang manual sesudahnya. Hasilnya masuk state pieces
+ * yang tersimpan otomatis (localStorage) oleh panel.
+ */
+export function approvePieces(pieces: CampaignPiece[], minScore = 0): CampaignPiece[] {
+  return pieces.map((piece) => (
+    piece.status === 'pending' && piece.score >= minScore
+      ? { ...piece, status: 'approved' as const }
+      : piece
+  ))
 }
 
 /** Rencana resume: file yang sudah punya potongan dilewati, transkrip tersimpan dipakai lagi. */
