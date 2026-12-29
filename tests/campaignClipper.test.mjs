@@ -8,6 +8,8 @@ import {
   combinationCaptions,
   duplicatePieceIds,
   localMarks,
+  piecePreviewRelative,
+  piecePreviewWindow,
   piecesFromMarks,
   resumePlan,
   sanitizeSavedStatus,
@@ -93,4 +95,15 @@ test('resume: file berpotongan dilewati, transkrip tersimpan dipakai lagi', () =
   const status = sanitizeSavedStatus({ a: 'Whisper mentranskrip…', b: '3 potongan ditandai AI' })
   assert.match(status.a, /Terputus/)
   assert.equal(status.b, '3 potongan ditandai AI')
+})
+
+test('preview potongan main di jendela start-end, durasi potongan bukan video utuh', () => {
+  const cta = { id: 'c', sourcePath: '/v.mp4', sourceName: 'v.mp4', role: 'cta', start: 48, end: 52, text: '', reason: '', score: 55, status: 'pending', captions: [] }
+  assert.deepEqual(piecePreviewWindow(cta), { start: 48, end: 52, duration: 4 })
+  assert.equal(piecePreviewRelative(cta, 48), 0)
+  assert.equal(piecePreviewRelative(cta, 50), 2)
+  assert.equal(piecePreviewRelative(cta, 60), 4)
+  const cut = { ...cta, cutPath: '/review/cta.mp4' }
+  assert.deepEqual(piecePreviewWindow(cut), { start: 0, end: 4, duration: 4 })
+  assert.equal(piecePreviewRelative(cut, 3), 3)
 })
