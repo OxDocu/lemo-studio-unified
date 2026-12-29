@@ -17,6 +17,12 @@ import {
   type AiProviderSettings,
   type ApiKeyStatus,
 } from '../lib/aiProviders'
+import {
+  getWhisperModel,
+  saveWhisperModel,
+  whisperModelOptions,
+  type WhisperModel,
+} from '../lib/whisperSettings'
 import { listVideoGenerationProviders } from '../lib/videoGenerationStore'
 import type { VideoProviderDescriptor } from '../types/videoGeneration'
 
@@ -33,6 +39,8 @@ export function SettingsPage() {
   const [newKey, setNewKey] = useState('')
   const [aiMessage, setAiMessage] = useState<string | null>(null)
   const [testing, setTesting] = useState<string | null>(null)
+  const [whisperModel, setWhisperModel] = useState<WhisperModel>(() => getWhisperModel())
+  const [whisperMessage, setWhisperMessage] = useState<string | null>(null)
   const rendererPathStatus = enginePath.trim() ? 'Path saved' : 'Needs setup'
 
   useEffect(() => {
@@ -207,6 +215,32 @@ export function SettingsPage() {
           <p className="ai-fallback">Urutan: 1 Gemini rotasi key → 2 Groq → 3 generator lokal. Suara AI dan baca foto produk tetap Gemini.</p>
           {aiMessage && <span role="status" className="ai-message">{aiMessage}</span>}
           <div className="settings-card-note"><ShieldCheck size={15} /> Key tersimpan hanya di perangkat ini, ditampilkan tersamar, tidak ikut ter-push.</div>
+        </section>
+
+        <section className="settings-card">
+          <div className="settings-card-heading">
+            <span className="settings-icon"><Cpu size={18} /></span>
+            <div><h2>Whisper lokal — transkrip suara</h2><p>Model lebih besar lebih akurat, prosesnya lebih lama. Dipakai Campaign Clipper, Teks Otomatis, dan Cari Momen Viral.</p></div>
+          </div>
+          <label className="form-field render-setting-field">
+            <span>Model Whisper</span>
+            <select
+              value={whisperModel}
+              onChange={(event) => {
+                const model = event.target.value as WhisperModel
+                setWhisperModel(model)
+                saveWhisperModel(model)
+                setWhisperMessage(`Model Whisper ${model} disimpan. Transkrip pertama dengan model ini mengunduh modelnya sekali, sesudah itu jalan offline. Di Campaign Clipper klik Transkrip ulang semua biar bahan lama ikut model baru — review Setuju/Buang tidak hilang.`)
+              }}
+            >
+              {whisperModelOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            <small>{whisperModelOptions.find((option) => option.value === whisperModel)?.note}</small>
+          </label>
+          {whisperMessage && <span role="status" className="ai-message">{whisperMessage}</span>}
+          <div className="settings-card-note"><ShieldCheck size={15} /> Transkrip jalan di komputermu sendiri, suara tidak dikirim ke mana-mana.</div>
         </section>
 
         <section className="settings-card render-settings-card">

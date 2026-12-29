@@ -6,13 +6,15 @@ clip:
   context_before: 5
   max_clips: 5
 whisper:
-  model: base
+  # small jauh lebih akurat dari base untuk audio live/campaign;
+  # pilihan di Pengaturan app (base/small/medium) menimpa nilai ini.
+  model: small
   language: id
   beam_size: 5
   vad_filter: true
-  initial_prompt: 'Video tutorial bahasa Indonesia. Istilah umum: AI, ChatGPT, TikTok,
-    YouTube, affiliate, monetisasi, bisnis online, konten kreator, viral, algoritma,
-    engagement, clickbait, hooks, call to action.'
+  initial_prompt: 'Transkrip video bahasa Indonesia, orang berbicara santai.
+    Istilah umum: TikTok, Shopee, affiliate, keranjang kuning, checkout, diskon,
+    harga, ribu, guys, banget, nggak, udah, pakai, nyaman, viral, konten kreator.'
 output:
   width: 1080
   height: 1920

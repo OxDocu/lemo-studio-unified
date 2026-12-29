@@ -11,7 +11,7 @@ Commands:
   probe  -> {"ok": true, "ready": bool, "python": "...",
              "dependencies": {"faster_whisper": true/false, ...},
              "tools": {"ffmpeg": path|null, "ffprobe": path|null},
-             "whisperModel": "base", "modelCached": bool,
+             "whisperModel": "small", "modelCached": bool,
              "missing": [...]}
             Never imports the heavy engine, so it works (and reports
             honestly) before requirements are installed.
@@ -25,7 +25,7 @@ Commands:
                       "successClips": n, "totalClips": n}
   transcribe -> reads {"inputPath": "...", "initialPrompt": "...",
              "language": "id"} and responds {"ok": true, "language": "id",
-             "model": "base", "durationSeconds": n,
+             "model": "small", "durationSeconds": n,
              "words": [{"word": "...", "start": s, "end": s,
                         "probability": p}]}
             Word-level faster-whisper timing for one audio file (the
@@ -73,10 +73,10 @@ def _configured_whisper_model():
                     break
                 stripped = line.strip()
                 if stripped.startswith("model:"):
-                    return stripped.split(":", 1)[1].strip().strip("'\"") or "base"
+                    return stripped.split(":", 1)[1].strip().strip("'\"") or "small"
     except OSError:
         pass
-    return "base"
+    return "small"
 
 
 def _model_cached(model):
@@ -85,14 +85,59 @@ def _model_cached(model):
     return any(cache.glob(f"models--*faster-whisper-{model}*")) if cache.is_dir() else False
 
 
-def probe_response():
+WHISPER_MODELS = ("base", "small", "medium")
+
+
+def _requested_model(request):
+    model = str((request or {}).get("model") or "").strip()
+    if model and model not in WHISPER_MODELS:
+        raise ValueError(f"Model Whisper {model!r} tidak dikenal. Pilihan: {list(WHISPER_MODELS)}")
+    return model or _configured_whisper_model()
+
+
+def _configured_initial_prompt():
+    """Read whisper.initial_prompt (possibly wrapped) without PyYAML."""
+    config = HERE / "config.yaml"
+    try:
+        lines = config.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    in_whisper = False
+    collecting = False
+    parts = []
+    for line in lines:
+        if line.startswith("whisper:"):
+            in_whisper = True
+            continue
+        if in_whisper and line and not line.startswith((" ", "\t")):
+            break
+        if not in_whisper:
+            continue
+        stripped = line.strip()
+        if collecting:
+            if stripped and ":" in stripped and not line.startswith("    "):
+                break
+            parts.append(stripped.rstrip("'"))
+            if stripped.endswith("'"):
+                break
+            continue
+        if stripped.startswith("initial_prompt:"):
+            value = stripped.split(":", 1)[1].strip().lstrip("'")
+            parts.append(value.rstrip("'"))
+            collecting = not value.endswith("'")
+            if not collecting:
+                break
+    return " ".join(part for part in parts if part).strip()[:800]
+
+
+def probe_response(request=None):
     dependencies = {
         name: importlib.util.find_spec(name) is not None for name in DEPENDENCIES
     }
     tools = {name: shutil.which(name) for name in ("ffmpeg", "ffprobe")}
     missing = [DEPENDENCIES[name] for name, ok in dependencies.items() if not ok]
     missing += [name for name, path in tools.items() if not path]
-    model = _configured_whisper_model()
+    model = _requested_model(request)
     return {
         "ok": True,
         "ready": not missing,
@@ -114,19 +159,29 @@ def transcribe(request):
             "WHISPER_NOT_INSTALLED: faster-whisper belum terpasang. "
             "Pasang dependensi Potong Jadi Shorts (sidecars/clip-pro/requirements.txt) dulu."
         )
-    model_name = _configured_whisper_model()
+    model_name = _requested_model(request)
     if not _model_cached(model_name):
-        raise RuntimeError(
-            f"WHISPER_MODEL_NOT_CACHED: model Whisper '{model_name}' belum terunduh "
-            "di perangkat ini. Jalankan Potong Jadi Shorts sekali untuk mengunduhnya, "
-            "atau pakai estimasi proporsional."
+        # Model pilihan pengguna diunduh sekali saat pertama dipakai;
+        # sesudah itu tersimpan lokal dan transkrip jalan offline.
+        print(
+            f"Mengunduh model Whisper '{model_name}' sekali saja, "
+            "transkrip pertama jadi lebih lama...",
+            file=sys.stderr,
         )
     language = str(request.get("language") or "id").strip() or "id"
-    initial_prompt = str(request.get("initialPrompt") or "").strip()[:800] or None
+    initial_prompt = (str(request.get("initialPrompt") or "").strip()[:800]
+                      or _configured_initial_prompt() or None)
 
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    try:
+        model = WhisperModel(model_name, device="cpu", compute_type="int8")
+    except Exception as exc:
+        raise RuntimeError(
+            f"WHISPER_MODEL_UNAVAILABLE: model Whisper '{model_name}' gagal "
+            f"dimuat/diunduh ({exc}). Periksa internet untuk unduhan pertama, "
+            "atau pilih model yang lebih kecil di Pengaturan."
+        ) from exc
     segments, info = model.transcribe(
         str(input_path),
         language=language,
@@ -310,7 +365,8 @@ def main(argv):
     command = argv[1] if len(argv) > 1 else ""
     try:
         if command == "probe":
-            response = probe_response()
+            raw = sys.stdin.read().strip()
+            response = probe_response(json.loads(raw) if raw else None)
         elif command == "clip":
             response = clip(json.load(sys.stdin))
         elif command == "transcribe":

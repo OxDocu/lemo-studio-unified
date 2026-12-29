@@ -27,6 +27,7 @@ import {
   type CampaignRole,
 } from '../lib/campaignClipper'
 import { clipperTranscribe } from '../lib/clipper'
+import { buildCampaignInitialPrompt, getWhisperModel } from '../lib/whisperSettings'
 import { pickFiles, pickFolder } from '../lib/filePicker'
 import {
   classifyCampaignTranscript,
@@ -313,8 +314,16 @@ export function CampaignClipperPanel() {
 
   async function transcribeSource(path: string) {
     setActiveSource(path)
-    setStatus((s) => ({ ...s, [path]: 'Whisper mentranskrip…' }))
-    const result = await clipperTranscribe(path)
+    const model = getWhisperModel()
+    setStatus((s) => ({ ...s, [path]: `Whisper ${model} mentranskrip…` }))
+    const result = await clipperTranscribe(path, 'id', {
+      model,
+      // Prompt istilah campaign/produk/nama file biar nama seperti
+      // Patris/Rosalind/moccasin tidak salah dengar.
+      initialPrompt: buildCampaignInitialPrompt({
+        campaignName, hashtags, tag, sourcePath: path,
+      }),
+    })
     setTranscriptAiFixed((prev) => {
       if (!prev[path]) return prev
       const next = { ...prev }
@@ -326,7 +335,7 @@ export function CampaignClipperPanel() {
     setStatus((s) => ({
       ...s,
       [path]: result.segments.length
-        ? `Transkrip mentah ${result.segments.length} segmen — koreksi dulu, baru tandai`
+        ? `Transkrip Whisper ${result.model} ${result.segments.length} segmen — koreksi dulu, baru tandai`
         : 'Tidak ada omongan terdeteksi',
     }))
     return result.segments
@@ -432,6 +441,71 @@ export function CampaignClipperPanel() {
     notify(failed ? 'fail' : 'ok', failed
       ? `Benerin transkrip selesai: ${ok} berhasil, ${failed} gagal dari ${total} file. Yang gagal bisa diklik lagi, yang beres tidak diulang.`
       : `Benerin transkrip selesai: ${ok} file beres, ${changedFiles} file ada koreksi kata. Lanjut review Tahap 1.`)
+  })
+
+  /**
+   * Transkrip ulang SEMUA file dengan model Whisper pilihan Pengaturan
+   * + prompt istilah campaign. Hasil tiap file langsung disimpan,
+   * potongan ditandai ulang, keputusan Setuju/Buang lama dipertahankan
+   * (potongan yang rentangnya sama tetap memakai file mentahnya).
+   * Hook wajib tidak ditranskrip. Yang gagal mempertahankan hasil lama.
+   */
+  const handleRetranscribeAll = () => guard('retranscribe-all', async () => {
+    const model = getWhisperModel()
+    const entries = sourceFiles.filter((path) => !isMandatoryHook(path))
+    if (!entries.length) throw new Error('Belum ada footage. Pilih folder footage dulu.')
+    const total = entries.length
+    let ok = 0
+    let failed = 0
+    let workingPieces = pieces
+    setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: 0, ok: 0, failed: 0, current: fileName(entries[0]), state: 'running' })
+    for (let i = 0; i < entries.length; i++) {
+      const path = entries[i]
+      setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: i, ok, failed, current: fileName(path), state: 'running' })
+      try {
+        const segs = await transcribeSource(path)
+        setTranscripts((prev) => ({ ...prev, [path]: segs }))
+        // Transkrip baru belum dibenerin AI: tombol benerin semua hidup lagi.
+        setTranscriptAiFixed((prev) => {
+          if (!prev[path]) return prev
+          const next = { ...prev }
+          delete next[path]
+          return next
+        })
+        let note = `${segs.length} segmen`
+        if (segs.length) {
+          try {
+            const marks = hasGeminiApiKey()
+              ? await classifyCampaignTranscript(segs, campaignName)
+              : localMarks(segs)
+            const fresh = preservePieceDecisions(
+              workingPieces.filter((piece) => piece.sourcePath === path),
+              piecesFromMarks(path, segs, marks),
+            )
+            workingPieces = [...workingPieces.filter((piece) => piece.sourcePath !== path), ...fresh]
+            note += `, ditandai ulang jadi ${fresh.length} potongan`
+          } catch (markCause) {
+            workingPieces = refreshPieceTextFromSegments(workingPieces, path, segs)
+            note += `, tandai ulang gagal (${markCause instanceof Error ? markCause.message : String(markCause)}), teks potongan diperbarui`
+          }
+          setPieces(workingPieces)
+        }
+        setStatus((prev) => ({ ...prev, [path]: `Transkrip ulang Whisper ${model}: ${note}. Review lama dipertahankan.` }))
+        ok += 1
+        notify('ok', `Transkrip ulang beres ${i + 1}/${total}: ${fileName(path)} — ${note}`)
+      } catch (cause) {
+        failed += 1
+        const message = cause instanceof Error ? cause.message : String(cause)
+        setStatus((prev) => ({ ...prev, [path]: `Gagal transkrip ulang, hasil lama dipertahankan: ${message}` }))
+        notify('fail', `Gagal transkrip ulang ${i + 1}/${total}: ${fileName(path)} — ${message}`)
+      }
+      setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: i + 1, ok, failed, current: fileName(path), state: 'running' })
+    }
+    setReviewIndex(0)
+    setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: total, ok, failed, current: '', state: failed && !ok ? 'failed' : 'done' })
+    notify(failed ? 'fail' : 'ok', failed
+      ? `Transkrip ulang selesai: ${ok} berhasil, ${failed} gagal dari ${total} file. Yang gagal hasil lamanya tetap ada, review tidak hilang.`
+      : `Transkrip ulang selesai: ${ok} file pakai Whisper ${model}. Lanjut Benerin transkrip semua pakai AI, lalu review Tahap 1.`)
   })
 
   function acceptProposals(ids?: string[]) {
@@ -696,9 +770,16 @@ export function CampaignClipperPanel() {
                 ? 'Transkrip semua sudah dibenerin AI'
                 : `Benerin transkrip semua pakai AI (${unfixedTranscriptCount} file)`}
           </button>
+          <button type="button" className="button" onClick={handleRetranscribeAll}
+            disabled={!!busy || !sourceFiles.length}
+            title="Transkrip ulang semua footage dengan model Whisper pilihan Pengaturan + prompt istilah campaign. Keputusan Setuju/Buang dipertahankan.">
+            <Sparkles size={15} /> {busy === 'retranscribe-all'
+              ? `Whisper ${getWhisperModel()} mentranskrip ulang…`
+              : `Transkrip ulang semua (Whisper ${getWhisperModel()})`}
+          </button>
         </div>
         <p className="clipper-hint">
-          Alur transkrip-dulu: Whisper mentranskrip, klik Benerin transkrip semua pakai AI buat koreksi kata semua file, lalu AI tandai ulang Hook/Isi/CTA. Waktu kata tidak digeser.
+          Alur transkrip-dulu: Whisper {getWhisperModel()} mentranskrip dengan prompt istilah campaign/produk (ganti model di Pengaturan), klik Benerin transkrip semua pakai AI buat koreksi kata semua file, lalu AI tandai ulang Hook/Isi/CTA. Waktu kata tidak digeser. Bahan lama yang transkripnya ngaco: klik Transkrip ulang semua, review Setuju/Buang tidak hilang.
           File bernama hook/wajib dipakai utuh, tidak dipotong AI.
           State tersimpan otomatis: tutup app / git pull aman, buka lagi lanjut dari sini tanpa mengulang.
         </p>
