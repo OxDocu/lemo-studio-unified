@@ -552,18 +552,22 @@ export interface RenderVariation {
   hookText: string
   hookTopPercent: number
   hookColor: string
+  /** Kotak warna ala Canva di belakang teks hook; lebarnya mengikuti kalimat. */
+  hookBoxColor: string
+  /** Warna teks di dalam kotak hook (kontras dengan kotaknya). */
+  hookTextColor: string
   label: string
 }
 
 const variationPresets: Omit<RenderVariation, 'preset' | 'hookText'>[] = [
-  { zoom: 1, cropX: 0, cropY: 0, brightness: 0, contrast: 1, saturation: 1, hue: 0, captionBottomPercent: 22, captionColor: '#ffffff', hookTopPercent: 6, hookColor: '#ffffff', label: 'asli' },
-  { zoom: 1.06, cropX: -0.03, cropY: -0.02, brightness: 0.015, contrast: 1.03, saturation: 1.06, hue: -2, captionBottomPercent: 26, captionColor: '#fff7cc', hookTopPercent: 8, hookColor: '#fde68a', label: 'zoom kiri hangat' },
-  { zoom: 1.04, cropX: 0.03, cropY: -0.01, brightness: -0.01, contrast: 1.05, saturation: 0.96, hue: 2, captionBottomPercent: 24, captionColor: '#ffffff', hookTopPercent: 5, hookColor: '#ffffff', label: 'zoom kanan sejuk' },
-  { zoom: 1.08, cropX: 0, cropY: -0.03, brightness: 0.02, contrast: 1.02, saturation: 1.1, hue: 0, captionBottomPercent: 28, captionColor: '#dbeafe', hookTopPercent: 9, hookColor: '#bfdbfe', label: 'zoom dekat cerah' },
-  { zoom: 1.03, cropX: -0.02, cropY: 0.02, brightness: 0, contrast: 1.06, saturation: 1.03, hue: 3, captionBottomPercent: 23, captionColor: '#ffffff', hookTopPercent: 7, hookColor: '#ffffff', label: 'kontras naik' },
-  { zoom: 1.05, cropX: 0.02, cropY: 0.01, brightness: 0.01, contrast: 0.99, saturation: 1.12, hue: -3, captionBottomPercent: 27, captionColor: '#ffe4e6', hookTopPercent: 6, hookColor: '#fecdd3', label: 'warna hidup' },
-  { zoom: 1.02, cropX: 0, cropY: 0.03, brightness: -0.015, contrast: 1.04, saturation: 0.93, hue: 1, captionBottomPercent: 25, captionColor: '#ecfccb', hookTopPercent: 10, hookColor: '#d9f99d', label: 'lembut' },
-  { zoom: 1.07, cropX: -0.04, cropY: 0, brightness: 0.005, contrast: 1.03, saturation: 1.05, hue: -1, captionBottomPercent: 29, captionColor: '#ffffff', hookTopPercent: 5, hookColor: '#fde68a', label: 'zoom kiri caption tinggi' },
+  { zoom: 1, cropX: 0, cropY: 0, brightness: 0, contrast: 1, saturation: 1, hue: 0, captionBottomPercent: 22, captionColor: '#ffffff', hookTopPercent: 6, hookColor: '#ffffff', hookBoxColor: '#ffd21f', hookTextColor: '#111111', label: 'asli' },
+  { zoom: 1.06, cropX: -0.03, cropY: -0.02, brightness: 0.015, contrast: 1.03, saturation: 1.06, hue: -2, captionBottomPercent: 26, captionColor: '#fff7cc', hookTopPercent: 8, hookColor: '#fde68a', hookBoxColor: '#ffffff', hookTextColor: '#111111', label: 'zoom kiri hangat' },
+  { zoom: 1.04, cropX: 0.03, cropY: -0.01, brightness: -0.01, contrast: 1.05, saturation: 0.96, hue: 2, captionBottomPercent: 24, captionColor: '#ffffff', hookTopPercent: 5, hookColor: '#ffffff', hookBoxColor: '#111111', hookTextColor: '#ffb020', label: 'zoom kanan sejuk' },
+  { zoom: 1.08, cropX: 0, cropY: -0.03, brightness: 0.02, contrast: 1.02, saturation: 1.1, hue: 0, captionBottomPercent: 28, captionColor: '#dbeafe', hookTopPercent: 9, hookColor: '#bfdbfe', hookBoxColor: '#ff7a1a', hookTextColor: '#ffffff', label: 'zoom dekat cerah' },
+  { zoom: 1.03, cropX: -0.02, cropY: 0.02, brightness: 0, contrast: 1.06, saturation: 1.03, hue: 3, captionBottomPercent: 23, captionColor: '#ffffff', hookTopPercent: 7, hookColor: '#ffffff', hookBoxColor: '#ffd6e7', hookTextColor: '#111111', label: 'kontras naik' },
+  { zoom: 1.05, cropX: 0.02, cropY: 0.01, brightness: 0.01, contrast: 0.99, saturation: 1.12, hue: -3, captionBottomPercent: 27, captionColor: '#ffe4e6', hookTopPercent: 6, hookColor: '#fecdd3', hookBoxColor: '#b8f1cc', hookTextColor: '#0b3d24', label: 'warna hidup' },
+  { zoom: 1.02, cropX: 0, cropY: 0.03, brightness: -0.015, contrast: 1.04, saturation: 0.93, hue: 1, captionBottomPercent: 25, captionColor: '#ecfccb', hookTopPercent: 10, hookColor: '#d9f99d', hookBoxColor: '#bcd8ff', hookTextColor: '#0b2a5b', label: 'lembut' },
+  { zoom: 1.07, cropX: -0.04, cropY: 0, brightness: 0.005, contrast: 1.03, saturation: 1.05, hue: -1, captionBottomPercent: 29, captionColor: '#ffffff', hookTopPercent: 5, hookColor: '#fde68a', hookBoxColor: '#ff4d4d', hookTextColor: '#ffffff', label: 'zoom kiri caption tinggi' },
 ]
 
 const hookTemplates = [
@@ -606,8 +610,30 @@ export function hookTextSeconds(combo: CampaignCombination): number {
   return Math.min(3, Math.max(2, combo.plan[0]?.duration ?? 3))
 }
 
+/** Pecah teks hook jadi baris pendek; tiap baris dapat kotaknya sendiri selebar kalimatnya. */
+export function hookBoxLines(text: string, maxChars = 22): string[] {
+  const words = text.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean)
+  const lines: string[] = []
+  for (const word of words) {
+    const last = lines[lines.length - 1]
+    if (last && last.length + 1 + word.length <= maxChars) lines[lines.length - 1] = `${last} ${word}`
+    else lines.push(word)
+  }
+  return lines.slice(0, 3)
+}
+
+/** Variasi tersimpan lama belum punya warna kotak; isi dari presetnya. */
+export function normalizeVariation(variation: RenderVariation): RenderVariation {
+  const preset = variationPresets[Math.abs(variation.preset ?? 0) % variationPresets.length]
+  return {
+    ...variation,
+    hookBoxColor: variation.hookBoxColor || preset.hookBoxColor,
+    hookTextColor: variation.hookTextColor || preset.hookTextColor,
+  }
+}
+
 export function variationSummary(variation: RenderVariation): string {
-  return `Variasi ${variation.preset + 1} (${variation.label}): zoom ${Math.round(variation.zoom * 100)}%, caption ${variation.captionBottomPercent}% dari bawah, hook “${variation.hookText}”`
+  return `Variasi ${variation.preset + 1} (${variation.label}): zoom ${Math.round(variation.zoom * 100)}%, caption ${variation.captionBottomPercent}% dari bawah, kotak hook ${variation.hookBoxColor ?? ''}, hook “${variation.hookText}”`
 }
 
 export function buildDescription(input: {

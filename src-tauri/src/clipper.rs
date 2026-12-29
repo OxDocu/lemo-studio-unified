@@ -825,6 +825,11 @@ pub struct CampaignRenderVariation {
     pub hook_top_percent: f64,
     #[serde(default)]
     pub hook_color: String,
+    /// Kotak warna ala Canva di belakang teks hook (lebar mengikuti kalimat).
+    #[serde(default)]
+    pub hook_box_color: String,
+    #[serde(default)]
+    pub hook_text_color: String,
     #[serde(default)]
     pub label: String,
 }
@@ -852,6 +857,31 @@ impl CampaignRenderVariation {
         v.hook_text = v.hook_text.chars().take(72).collect();
         v
     }
+}
+
+fn ass_color_or(hex: &str, fallback: &str) -> String {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+        format!("&H00{}{}{}", &h[4..6], &h[2..4], &h[0..2]).to_uppercase()
+    } else {
+        fallback.to_string()
+    }
+}
+
+/// Pecah teks hook jadi baris pendek; tiap baris kotaknya selebar kalimatnya.
+fn hook_box_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(last) if last.chars().count() + 1 + word.chars().count() <= 22 => {
+                last.push(' ');
+                last.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines.truncate(3);
+    lines
 }
 
 /// #rrggbb -> warna ASS &H00BBGGRR; tidak valid = putih.
@@ -888,13 +918,19 @@ fn build_ass(
     let hook_margin_v = v.as_ref()
         .map(|v| (v.hook_top_percent / 100.0 * 1920.0).round() as i64)
         .unwrap_or(115);
-    let hook_color = v.as_ref().map(|v| ass_color(&v.hook_color))
-        .unwrap_or_else(|| "&H00FFFFFF".to_string());
+    // Teks hook dalam kotak warna ala Canva: BorderStyle 3 = kotak
+    // buram di belakang teks, lebarnya mengikuti tiap baris kalimat.
+    let hook_text_color = v.as_ref()
+        .map(|v| ass_color_or(&v.hook_text_color, "&H00111111"))
+        .unwrap_or_else(|| "&H00111111".to_string());
+    let hook_box_color = v.as_ref()
+        .map(|v| ass_color_or(&v.hook_box_color, "&H001FD2FF"))
+        .unwrap_or_else(|| "&H001FD2FF".to_string());
     let mut ass = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
          Style: Caption,Arial,64,{caption_color},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,1,2,60,60,{caption_margin_v},1\n\
-         Style: Hook,Arial,56,{hook_color},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,1,8,60,60,{hook_margin_v},1\n\n\
+         Style: Hook,Arial,58,{hook_text_color},&H000000FF,{hook_box_color},{hook_box_color},-1,0,0,0,100,100,0,0,3,16,0,8,60,60,{hook_margin_v},1\n\n\
          [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     );
     // Teks hook overlay 3 detik pertama, beda tiap klip final.
@@ -906,7 +942,7 @@ fn build_ass(
                     "Dialogue: 1,{},{},Hook,,0,0,0,,{}\n",
                     ass_time(0.0),
                     ass_time(hook_text_seconds.clamp(2.0, 3.0)),
-                    hook
+                    hook_box_lines(&hook).join("\\N")
                 ));
             }
         }
@@ -1027,4 +1063,32 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
         "descriptionPath": description_path.to_string_lossy(),
         "coverPath": if cover_ok { cover_path.to_string_lossy().to_string() } else { String::new() },
     }))
+}
+
+
+#[cfg(test)]
+mod campaign_hook_box_tests {
+    use super::{build_ass, hook_box_lines, CampaignRenderVariation};
+
+    #[test]
+    fn hook_lines_follow_sentence_length() {
+        assert_eq!(hook_box_lines("Stop jangan beli heels sebelum lihat ini"),
+            vec!["Stop jangan beli heels", "sebelum lihat ini"]);
+        assert_eq!(hook_box_lines("Heels nyaman!"), vec!["Heels nyaman!"]);
+        assert!(hook_box_lines("").is_empty());
+    }
+
+    #[test]
+    fn hook_style_is_color_box() {
+        let variation: CampaignRenderVariation = serde_json::from_value(serde_json::json!({
+            "hookText": "Stop jangan beli heels sebelum lihat ini",
+            "hookBoxColor": "#ffd21f",
+            "hookTextColor": "#111111",
+        })).expect("variation deserializes");
+        let ass = build_ass(&[], Some(&variation), true, 3.0);
+        // BorderStyle 3 (kotak buram), BackColour kuning ASS &H001FD2FF.
+        assert!(ass.contains(",3,16,0,8,"), "{ass}");
+        assert!(ass.contains("&H001FD2FF"), "{ass}");
+        assert!(ass.contains("Stop jangan beli heels\\Nsebelum lihat ini"), "{ass}");
+    }
 }
