@@ -16,7 +16,11 @@ import {
   combinationCaptions,
   combinationDuration,
   duplicatePieceIds,
+  hookTextSeconds,
   localMarks,
+  neutralVariation,
+  renderVariationFor,
+  variationSummary,
   piecePreviewRelative,
   piecePreviewWindow,
   piecesFromMarks,
@@ -28,6 +32,7 @@ import {
   sortForReview,
   type CampaignPiece,
   type CampaignRole,
+  type RenderVariation,
 } from '../lib/campaignClipper'
 import { clipperTranscribe } from '../lib/clipper'
 import { buildCampaignInitialPrompt, getWhisperModel } from '../lib/whisperSettings'
@@ -70,9 +75,11 @@ interface Saved {
   activeSource?: string
   proposals?: Record<string, string>
   reviewIndex?: number
-  renderQueue?: { id: string; label: string; state: string; outputPath?: string; description?: string }[]
+  renderQueue?: { id: string; label: string; state: string; outputPath?: string; description?: string; variation?: string; coverPath?: string }[]
   transcriptAiFixed?: Record<string, { corrections: number; fixedAt: string }>
   maxFinalsDefault5?: boolean
+  variationsEnabled?: boolean
+  renderVariations?: Record<string, RenderVariation>
 }
 
 function loadSaved(): Partial<Saved> {
@@ -113,6 +120,9 @@ export function CampaignClipperPanel() {
   // sesudah itu pilihan pengguna tersimpan seperti biasa.
   const [maxFinals, setMaxFinals] = useState(saved.maxFinalsDefault5 ? (saved.maxFinals ?? 5) : 5)
   const [targetDuration, setTargetDuration] = useState(saved.targetDuration ?? 30)
+  // Variasi render anti konten berulang: bawaan hidup, tersimpan per klip final.
+  const [variationsEnabled, setVariationsEnabled] = useState(saved.variationsEnabled ?? true)
+  const [renderVariations] = useState<Record<string, RenderVariation>>(saved.renderVariations ?? {})
   const [pieces, setPieces] = useState<CampaignPiece[]>(saved.pieces ?? [])
   const [activeSource, setActiveSource] = useState(saved.activeSource ?? '')
   const [transcripts, setTranscripts] = useState<Record<string, TranscriptSegment[]>>(saved.transcripts ?? {})
@@ -138,7 +148,7 @@ export function CampaignClipperPanel() {
   const [cancelRequested, setCancelRequested] = useState(false)
   const cancelRef = useRef(false)
   const [notices, setNotices] = useState<CampaignNotice[]>([])
-  const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>(
+  const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string; variation?: string; coverPath?: string }[]>(
     (saved.renderQueue ?? []).map((row) => row.state === 'Merender…' || row.state === 'Menunggu'
       ? { ...row, state: 'Terputus saat app ditutup — render ulang' }
       : row),
@@ -154,10 +164,16 @@ export function CampaignClipperPanel() {
     setTranscripts((prev) => (prev[activeSource] === segments ? prev : { ...prev, [activeSource]: segments }))
   }, [activeSource, segments])
 
+  // Bawaan hanya 5 video final: skor tinggi, footage/produk menyebar.
+  const combinations = useMemo(
+    () => buildCombinations(pieces, includeCta, maxFinals, targetDuration),
+    [pieces, includeCta, maxFinals, targetDuration],
+  )
+
   useEffect(() => {
     const data: Saved = {
       campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions, maxFinals, targetDuration, pieces,
-      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.filter((combo) => !renderVariations[combo.id]).map((combo) => [combo.id, renderVariationFor(combo, combinations.indexOf(combo))])) } : renderVariations,
     }
     try {
       localStorage.setItem(storageKey, JSON.stringify(data))
@@ -175,17 +191,21 @@ export function CampaignClipperPanel() {
       } catch { /* tetap penuh: lanjut di memori */ }
     }
   }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions, maxFinals, targetDuration, pieces,
-    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed])
+    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, variationsEnabled, renderVariations, combinations])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
   const currentPiece = reviewPieces[Math.min(reviewIndex, Math.max(0, reviewPieces.length - 1))]
-  // Bawaan hanya 5 video final: skor tinggi, footage/produk menyebar.
-  const combinations = useMemo(
-    () => buildCombinations(pieces, includeCta, maxFinals, targetDuration),
-    [pieces, includeCta, maxFinals, targetDuration],
-  )
   const currentCombo = combinations[Math.min(comboIndex, Math.max(0, combinations.length - 1))]
+  // Variasi tiap klip final: yang sudah tersimpan dipakai lagi persis,
+  // yang baru dapat preset berikutnya. Preview dan render memakai ini.
+  const variationFor = (combo: typeof combinations[number], index: number): RenderVariation =>
+    variationsEnabled
+      ? (renderVariations[combo.id] ?? renderVariationFor(combo, index))
+      : neutralVariation(combo)
+  const currentVariation = currentCombo
+    ? variationFor(currentCombo, Math.min(comboIndex, Math.max(0, combinations.length - 1)))
+    : null
   const comboParts = currentCombo
     ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
     : []
@@ -896,6 +916,7 @@ export function CampaignClipperPanel() {
       label: `${campaignName || 'campaign'}-${String(i + 1).padStart(2, '0')}`,
       state: 'Menunggu',
       description: buildDescription({ campaignName, combo, hashtags, tag }),
+      variation: variationSummary(variationFor(combo, i)),
     }))
     setRenderQueue(queue)
     let renderOk = 0
@@ -921,9 +942,12 @@ export function CampaignClipperPanel() {
           pieceDurations: combo.plan.map((row) => row.duration),
           captions: combinationCaptions(combo, showCaptions),
           description: queue[i].description,
+          variation: variationFor(combo, i),
+          showHookText: showCaptions,
+          hookTextSeconds: hookTextSeconds(combo),
         })
         renderOk += 1
-        setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Selesai', outputPath: result.outputPath } : row)))
+        setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Selesai', outputPath: result.outputPath, coverPath: result.coverPath || undefined } : row)))
         notify('ok', `Render selesai ${i + 1}/${combinations.length}: ${queue[i].label}`)
       } catch (cause) {
         renderFailed += 1
@@ -1324,6 +1348,18 @@ export function CampaignClipperPanel() {
           <label className="form-field"><span>Caption kita (preview + render final)</span>
             {captionSwitch}
           </label>
+          <label className="form-field"><span>Variasi render anti konten berulang</span>
+            <span className="campaign-caption-switch-wrap"
+              title="Tiap klip final crop/zoom, warna, posisi caption, dan teks hook-nya beda dikit yang masuk akal. Tersimpan per klip, preview mengikuti render.">
+              <button type="button" role="switch" aria-checked={variationsEnabled}
+                aria-label="Variasi render"
+                className={`campaign-caption-switch${variationsEnabled ? ' on' : ''}`}
+                onClick={() => setVariationsEnabled((v) => !v)}>
+                <span className="campaign-caption-switch-knob" />
+              </button>
+              Variasi render: {variationsEnabled ? 'Hidup' : 'Mati'}
+            </span>
+          </label>
         </div>
         <div className="path-field">
           <input value={outputDir} onChange={(e) => setOutputDir(e.target.value)}
@@ -1336,7 +1372,9 @@ export function CampaignClipperPanel() {
         <p className="clipper-hint">
           {approvedCount} potongan disetujui · {combinations.length} video final (maksimal {maxFinals}). Video yang sudah lengkap Hook + Isi/Ending{includeCta ? ' + CTA' : ''} jadi klip utuh dipendekin, tidak disambung video lain; yang kurang bagian baru digabung lintas video skor tinggi menyebar footage/produk. Skornya ikut menilai produk yang sama, Hook 3 detik pertama, dan suara/gambar bersih.
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
-          {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'} Deskripsi + hashtag/tag wajib jadi file .txt.
+          {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'}
+          {variationsEnabled ? ' Variasi render hidup: tiap klip final crop/zoom, warna, posisi caption, dan teks hook 3 detik pertamanya beda dikit (tersimpan, preview mengikuti) biar tidak kelihatan konten berulang.' : ' Variasi render mati: semua klip final tampil apa adanya.'}
+          {' '}Cover otomatis: teks hook/judul tampil 2–3 detik pertama dan frame cover JPG dibuat per klip final di folder hasil. Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
         <div className="campaign-grid">
           <div className="campaign-list">
@@ -1350,6 +1388,7 @@ export function CampaignClipperPanel() {
                   {combo.cta ? ` · CTA: ${combo.cta.sourceName} (${combo.plan[2].duration.toFixed(1)}d)` : ' · tanpa CTA'}
                 </span>
                 <span>{buildDescription({ campaignName, combo, hashtags, tag })}</span>
+                <span className="campaign-meta">{variationSummary(variationFor(combo, index))}</span>
               </button>
             ))}
             {!combinations.length && <p className="clipper-hint">Setujui minimal 1 Hook dan 1 Isi/Ending yang sudah dipotong mentah.</p>}
@@ -1358,6 +1397,10 @@ export function CampaignClipperPanel() {
             <div className="campaign-stage">
               {comboParts[comboPart] && (
                 <video key={`${currentCombo?.id}-${comboPart}-${proxyByPiece[comboParts[comboPart].id] ?? 'proxy'}`} ref={comboVideoRef}
+                  style={currentVariation ? {
+                    transform: `scale(${currentVariation.zoom}) translate(${currentVariation.cropX * 100}%, ${currentVariation.cropY * 100}%)`,
+                    filter: `brightness(${1 + currentVariation.brightness}) contrast(${currentVariation.contrast}) saturate(${currentVariation.saturation}) hue-rotate(${currentVariation.hue}deg)`,
+                  } : undefined}
                   src={previewSrc(proxyByPiece[comboParts[comboPart].id])} controls playsInline preload="metadata"
                   onTimeUpdate={(e) => setComboTime(e.currentTarget.currentTime)}
                   onEnded={() => { setComboTime(0); setComboPart((p) => Math.min(p + 1, comboParts.length - 1)) }} />
@@ -1369,8 +1412,17 @@ export function CampaignClipperPanel() {
                   <span>Proxy ringan dibuat dulu biar preview gabungan bisa diputar.</span>
                 </div>
               )}
+              {showCaptions && currentCombo && currentVariation?.hookText && (currentCombo.plan.slice(0, comboPart).reduce((sum, row) => sum + row.duration, 0) + comboTime) < hookTextSeconds(currentCombo) && (
+                <div className="campaign-hook-text"
+                  style={{ top: `${currentVariation.hookTopPercent}%`, color: currentVariation.hookColor }}>
+                  {currentVariation.hookText}
+                </div>
+              )}
               {showCaptions && activeCaption(comboParts[comboPart], comboTime) && (
-                <div className="campaign-caption">{activeCaption(comboParts[comboPart], comboTime)}</div>
+                <div className="campaign-caption"
+                  style={currentVariation ? { bottom: `${currentVariation.captionBottomPercent}%`, color: currentVariation.captionColor } : undefined}>
+                  {activeCaption(comboParts[comboPart], comboTime)}
+                </div>
               )}
             </div>
             {currentCombo && (
@@ -1399,6 +1451,13 @@ export function CampaignClipperPanel() {
                 <strong>{row.label}</strong>
                 <span className="campaign-meta">{row.state}{row.outputPath ? ` · ${row.outputPath}` : ''}</span>
                 <span>{row.description}</span>
+                {row.variation && <span className="campaign-meta">{row.variation}</span>}
+                {row.coverPath && (
+                  <span className="campaign-cover-row">
+                    <img className="campaign-cover-thumb" src={previewSrc(row.coverPath)} alt={`Cover ${row.label}`} />
+                    <span className="campaign-meta">Cover JPG: {row.coverPath}</span>
+                  </span>
+                )}
               </div>
             ))}
           </div>

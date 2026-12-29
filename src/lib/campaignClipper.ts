@@ -509,6 +509,91 @@ export function combinationCaptions(combo: CampaignCombination, showCaptions = t
   return out
 }
 
+/**
+ * Variasi render per klip final untuk mengurangi kesan konten berulang:
+ * crop/zoom, warna, posisi caption, dan teks hook berbeda tiap klip,
+ * tetapi tetap masuk akal (zoom maks 8%, warna geser dikit, caption
+ * tetap di atas zona keranjang). Deterministik dari urutan klip dan
+ * tersimpan per id kombinasi, jadi preview = render dan tidak berubah
+ * sesudah tutup app / git pull.
+ */
+export interface RenderVariation {
+  preset: number
+  /** Zoom crop 1.00-1.08. */
+  zoom: number
+  /** Geser crop horizontal/vertikal, pecahan lebar/tinggi (-0.04..0.04). */
+  cropX: number
+  cropY: number
+  brightness: number
+  contrast: number
+  saturation: number
+  /** Geser hue derajat (-3..3). */
+  hue: number
+  /** Posisi caption dari bawah layar (%), di atas zona keranjang. */
+  captionBottomPercent: number
+  captionColor: string
+  /** Teks hook overlay 3 detik pertama, dari transkrip hook sendiri. */
+  hookText: string
+  hookTopPercent: number
+  hookColor: string
+  label: string
+}
+
+const variationPresets: Omit<RenderVariation, 'preset' | 'hookText'>[] = [
+  { zoom: 1, cropX: 0, cropY: 0, brightness: 0, contrast: 1, saturation: 1, hue: 0, captionBottomPercent: 22, captionColor: '#ffffff', hookTopPercent: 6, hookColor: '#ffffff', label: 'asli' },
+  { zoom: 1.06, cropX: -0.03, cropY: -0.02, brightness: 0.015, contrast: 1.03, saturation: 1.06, hue: -2, captionBottomPercent: 26, captionColor: '#fff7cc', hookTopPercent: 8, hookColor: '#fde68a', label: 'zoom kiri hangat' },
+  { zoom: 1.04, cropX: 0.03, cropY: -0.01, brightness: -0.01, contrast: 1.05, saturation: 0.96, hue: 2, captionBottomPercent: 24, captionColor: '#ffffff', hookTopPercent: 5, hookColor: '#ffffff', label: 'zoom kanan sejuk' },
+  { zoom: 1.08, cropX: 0, cropY: -0.03, brightness: 0.02, contrast: 1.02, saturation: 1.1, hue: 0, captionBottomPercent: 28, captionColor: '#dbeafe', hookTopPercent: 9, hookColor: '#bfdbfe', label: 'zoom dekat cerah' },
+  { zoom: 1.03, cropX: -0.02, cropY: 0.02, brightness: 0, contrast: 1.06, saturation: 1.03, hue: 3, captionBottomPercent: 23, captionColor: '#ffffff', hookTopPercent: 7, hookColor: '#ffffff', label: 'kontras naik' },
+  { zoom: 1.05, cropX: 0.02, cropY: 0.01, brightness: 0.01, contrast: 0.99, saturation: 1.12, hue: -3, captionBottomPercent: 27, captionColor: '#ffe4e6', hookTopPercent: 6, hookColor: '#fecdd3', label: 'warna hidup' },
+  { zoom: 1.02, cropX: 0, cropY: 0.03, brightness: -0.015, contrast: 1.04, saturation: 0.93, hue: 1, captionBottomPercent: 25, captionColor: '#ecfccb', hookTopPercent: 10, hookColor: '#d9f99d', label: 'lembut' },
+  { zoom: 1.07, cropX: -0.04, cropY: 0, brightness: 0.005, contrast: 1.03, saturation: 1.05, hue: -1, captionBottomPercent: 29, captionColor: '#ffffff', hookTopPercent: 5, hookColor: '#fde68a', label: 'zoom kiri caption tinggi' },
+]
+
+const hookTemplates = [
+  (short: string) => short,
+  (short: string) => `Lihat ini: ${short.charAt(0).toLowerCase()}${short.slice(1)}`,
+  (short: string) => `${short.replace(/[.!]+$/, '')} — coba cek`,
+  (short: string) => `Jangan skip: ${short.charAt(0).toLowerCase()}${short.slice(1)}`,
+  (short: string) => `Cek dulu: ${short.charAt(0).toLowerCase()}${short.slice(1)}`,
+  (short: string) => `${short.replace(/[.!]+$/, '')}!`,
+  (short: string) => `Yang ini: ${short.charAt(0).toLowerCase()}${short.slice(1)}`,
+  (short: string) => short.toUpperCase(),
+]
+
+/** Teks hook pendek dari transkrip hook sendiri (maks 8 kata, tanpa klaim baru). */
+export function hookOverlayText(hook: CampaignPiece, preset: number): string {
+  const words = hook.text.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean)
+  if (!words.length) return ''
+  const short = words.slice(0, 8).join(' ')
+  const template = hookTemplates[Math.abs(preset) % hookTemplates.length]
+  return template(short).slice(0, 72)
+}
+
+/** Variasi klip final ke-index (0-based); klip berurutan selalu beda preset. */
+export function renderVariationFor(combo: CampaignCombination, index: number): RenderVariation {
+  const preset = Math.abs(index) % variationPresets.length
+  return {
+    ...variationPresets[preset],
+    preset,
+    hookText: hookOverlayText(combo.hook, preset),
+  }
+}
+
+/** Variasi netral bila saklar variasi dimatikan. */
+export function neutralVariation(combo: CampaignCombination): RenderVariation {
+  return { ...variationPresets[0], preset: 0, hookText: hookOverlayText(combo.hook, 0) }
+}
+
+/** Teks hook/judul cover tampil 2-3 detik pertama klip final. */
+export function hookTextSeconds(combo: CampaignCombination): number {
+  return Math.min(3, Math.max(2, combo.plan[0]?.duration ?? 3))
+}
+
+export function variationSummary(variation: RenderVariation): string {
+  return `Variasi ${variation.preset + 1} (${variation.label}): zoom ${Math.round(variation.zoom * 100)}%, caption ${variation.captionBottomPercent}% dari bawah, hook “${variation.hookText}”`
+}
+
 export function buildDescription(input: {
   campaignName: string
   combo: CampaignCombination
@@ -560,7 +645,10 @@ export function campaignRenderOne(request: {
   pieceDurations?: number[]
   captions: { start: number; end: number; text: string }[]
   description: string
-}): Promise<{ ok: boolean; outputPath: string; descriptionPath: string }> {
+  variation?: RenderVariation
+  showHookText?: boolean
+  hookTextSeconds?: number
+}): Promise<{ ok: boolean; outputPath: string; descriptionPath: string; coverPath?: string }> {
   return invoke('campaign_render_one', { request })
 }
 

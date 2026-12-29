@@ -359,3 +359,47 @@ test('skor produk sama, Hook 3 detik, suara/gambar bersih', async () => {
   assert.equal(combos[0].hook.id, 'hA')
   assert.ok(combinationScore(combos[0]) > 82 + 82)
 })
+
+test('variasi render: tiap klip final beda crop/warna/caption/hook, tetap masuk akal', async () => {
+  const { renderVariationFor, neutralVariation, hookOverlayText, variationSummary } =
+    await import('../src/lib/campaignClipper.ts')
+  const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+    .map((p) => ({ ...p, status: 'approved', cutPath: `/review/${p.role}.mp4` }))
+  const combo = buildCombinations(pieces, true, 5, 30)[0]
+  const variations = [0, 1, 2, 3, 4].map((i) => renderVariationFor(combo, i))
+  // Preset berurutan selalu beda: zoom, posisi caption, teks hook.
+  assert.equal(new Set(variations.map((v) => v.preset)).size, 5)
+  assert.ok(new Set(variations.map((v) => v.zoom)).size >= 4)
+  assert.equal(new Set(variations.map((v) => v.captionBottomPercent)).size, 5)
+  assert.equal(new Set(variations.map((v) => v.hookText)).size, 5)
+  // Tetap masuk akal: zoom kecil, warna geser dikit, caption di atas zona keranjang.
+  for (const v of variations) {
+    assert.ok(v.zoom >= 1 && v.zoom <= 1.08)
+    assert.ok(Math.abs(v.cropX) <= 0.04 && Math.abs(v.cropY) <= 0.04)
+    assert.ok(Math.abs(v.brightness) <= 0.03)
+    assert.ok(v.contrast >= 0.95 && v.contrast <= 1.08)
+    assert.ok(v.saturation >= 0.9 && v.saturation <= 1.15)
+    assert.ok(Math.abs(v.hue) <= 3)
+    assert.ok(v.captionBottomPercent >= 21 && v.captionBottomPercent <= 31)
+    assert.ok(v.hookText.length <= 72)
+  }
+  // Teks hook dari transkrip hook sendiri, tanpa klaim baru.
+  assert.match(hookOverlayText(combo.hook, 0), /Stop jangan beli heels/)
+  assert.match(variations[1].hookText, /^Lihat ini:/)
+  // Deterministik (tersimpan per klip, preview = render) dan netral bila mati.
+  assert.deepEqual(renderVariationFor(combo, 2), variations[2])
+  assert.equal(neutralVariation(combo).zoom, 1)
+  assert.match(variationSummary(variations[1]), /zoom 106%/)
+})
+
+test('cover otomatis: teks hook/judul tampil 2-3 detik pertama', async () => {
+  const { hookTextSeconds } = await import('../src/lib/campaignClipper.ts')
+  const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+    .map((p) => ({ ...p, status: 'approved', cutPath: `/review/${p.role}.mp4` }))
+  const combo = buildCombinations(pieces, true, 5, 30)[0]
+  // Hook 3 detik -> teks cover 3 detik.
+  assert.equal(hookTextSeconds(combo), 3)
+  // Hook pendek tetap minimal 2 detik, hook panjang maksimal 3 detik.
+  assert.equal(hookTextSeconds({ ...combo, plan: [{ piece: combo.hook, duration: 1 }] }), 2)
+  assert.equal(hookTextSeconds({ ...combo, plan: [{ piece: combo.hook, duration: 9 }] }), 3)
+})

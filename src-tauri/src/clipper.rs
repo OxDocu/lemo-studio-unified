@@ -785,6 +785,83 @@ pub struct CampaignRenderRequest {
     pub captions: Vec<CampaignCaption>,
     #[serde(default)]
     pub description: String,
+    /// Variasi render per klip final (crop/zoom, warna, posisi caption,
+    /// teks hook) untuk mengurangi kesan konten berulang.
+    #[serde(default)]
+    pub variation: Option<CampaignRenderVariation>,
+    #[serde(default)]
+    pub show_hook_text: bool,
+    /// Teks hook/judul cover tampil 2-3 detik pertama.
+    #[serde(default = "default_hook_seconds")]
+    pub hook_text_seconds: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignRenderVariation {
+    #[serde(default)]
+    pub preset: u32,
+    #[serde(default = "default_zoom")]
+    pub zoom: f64,
+    #[serde(default)]
+    pub crop_x: f64,
+    #[serde(default)]
+    pub crop_y: f64,
+    #[serde(default)]
+    pub brightness: f64,
+    #[serde(default = "default_one")]
+    pub contrast: f64,
+    #[serde(default = "default_one")]
+    pub saturation: f64,
+    #[serde(default)]
+    pub hue: f64,
+    #[serde(default = "default_caption_bottom")]
+    pub caption_bottom_percent: f64,
+    #[serde(default)]
+    pub caption_color: String,
+    #[serde(default)]
+    pub hook_text: String,
+    #[serde(default = "default_hook_top")]
+    pub hook_top_percent: f64,
+    #[serde(default)]
+    pub hook_color: String,
+    #[serde(default)]
+    pub label: String,
+}
+
+fn default_zoom() -> f64 { 1.0 }
+fn default_one() -> f64 { 1.0 }
+fn default_caption_bottom() -> f64 { 22.0 }
+fn default_hook_top() -> f64 { 6.0 }
+fn default_hook_seconds() -> f64 { 3.0 }
+
+impl CampaignRenderVariation {
+    /// Semua nilai dijepit ke rentang masuk akal di backend, jadi
+    /// variasi tidak bisa membuat crop/warna/caption jadi lebay.
+    fn clamped(&self) -> Self {
+        let mut v = self.clone();
+        v.zoom = v.zoom.clamp(1.0, 1.08);
+        v.crop_x = v.crop_x.clamp(-0.04, 0.04);
+        v.crop_y = v.crop_y.clamp(-0.04, 0.04);
+        v.brightness = v.brightness.clamp(-0.03, 0.03);
+        v.contrast = v.contrast.clamp(0.95, 1.08);
+        v.saturation = v.saturation.clamp(0.9, 1.15);
+        v.hue = v.hue.clamp(-3.0, 3.0);
+        v.caption_bottom_percent = v.caption_bottom_percent.clamp(21.0, 31.0);
+        v.hook_top_percent = v.hook_top_percent.clamp(4.0, 12.0);
+        v.hook_text = v.hook_text.chars().take(72).collect();
+        v
+    }
+}
+
+/// #rrggbb -> warna ASS &H00BBGGRR; tidak valid = putih.
+fn ass_color(hex: &str) -> String {
+    let h = hex.trim().trim_start_matches('#');
+    if h.len() == 6 && h.chars().all(|c| c.is_ascii_hexdigit()) {
+        format!("&H00{}{}{}", &h[4..6], &h[2..4], &h[0..2]).to_uppercase()
+    } else {
+        "&H00FFFFFF".to_string()
+    }
 }
 
 fn ass_time(seconds: f64) -> String {
@@ -795,13 +872,45 @@ fn ass_time(seconds: f64) -> String {
     format!("{h}:{m:02}:{sec:05.2}")
 }
 
-fn build_ass(captions: &[CampaignCaption]) -> String {
-    let mut ass = String::from(
+fn build_ass(
+    captions: &[CampaignCaption],
+    variation: Option<&CampaignRenderVariation>,
+    show_hook_text: bool,
+    hook_text_seconds: f64,
+) -> String {
+    let v = variation.map(|v| v.clamped());
+    // Posisi caption ikut variasi, tetap di atas zona keranjang.
+    let caption_margin_v = v.as_ref()
+        .map(|v| (v.caption_bottom_percent / 100.0 * 1920.0).round() as i64)
+        .unwrap_or(420);
+    let caption_color = v.as_ref().map(|v| ass_color(&v.caption_color))
+        .unwrap_or_else(|| "&H00FFFFFF".to_string());
+    let hook_margin_v = v.as_ref()
+        .map(|v| (v.hook_top_percent / 100.0 * 1920.0).round() as i64)
+        .unwrap_or(115);
+    let hook_color = v.as_ref().map(|v| ass_color(&v.hook_color))
+        .unwrap_or_else(|| "&H00FFFFFF".to_string());
+    let mut ass = format!(
         "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n\
          [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
-         Style: Caption,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,1,2,60,60,420,1\n\n\
-         [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+         Style: Caption,Arial,64,{caption_color},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,1,2,60,60,{caption_margin_v},1\n\
+         Style: Hook,Arial,56,{hook_color},&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,1,8,60,60,{hook_margin_v},1\n\n\
+         [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     );
+    // Teks hook overlay 3 detik pertama, beda tiap klip final.
+    if show_hook_text {
+        if let Some(v) = &v {
+            let hook = v.hook_text.trim().replace(['\n', '\r'], " ").replace('{', "(").replace('}', ")");
+            if !hook.is_empty() {
+                ass.push_str(&format!(
+                    "Dialogue: 1,{},{},Hook,,0,0,0,,{}\n",
+                    ass_time(0.0),
+                    ass_time(hook_text_seconds.clamp(2.0, 3.0)),
+                    hook
+                ));
+            }
+        }
+    }
     for caption in captions {
         if caption.text.trim().is_empty() || caption.end <= caption.start {
             continue;
@@ -838,7 +947,7 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
     let stem = safe_name(&request.file_name);
     let output = out_dir.join(format!("{stem}.mp4"));
     let ass_path = out_dir.join(format!(".{stem}.ass"));
-    std::fs::write(&ass_path, build_ass(&request.captions))
+    std::fs::write(&ass_path, build_ass(&request.captions, request.variation.as_ref(), request.show_hook_text, request.hook_text_seconds))
         .map_err(|e| format!("Caption gagal ditulis: {e}"))?;
 
     let mut cmd = std::process::Command::new(ffmpeg_bin());
@@ -854,8 +963,22 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
         let dur = request.piece_durations.get(i).copied().filter(|d| *d > 0.1);
         let trim_v = dur.map(|d| format!("trim=duration={d:.3},setpts=PTS-STARTPTS,")).unwrap_or_default();
         let trim_a = dur.map(|d| format!("atrim=duration={d:.3},asetpts=PTS-STARTPTS,")).unwrap_or_default();
+        // Variasi crop/zoom + warna per klip final (dijepit masuk akal).
+        let v = request.variation.as_ref().map(|v| v.clamped());
+        let (zoom, crop_x, crop_y) = v.as_ref()
+            .map(|v| (v.zoom, v.crop_x, v.crop_y)).unwrap_or((1.0, 0.0, 0.0));
+        let scaled_w = ((1080.0 * zoom / 2.0).round() as i64 * 2).max(1080);
+        let scaled_h = ((1920.0 * zoom / 2.0).round() as i64 * 2).max(1920);
+        let crop_px_x = (((scaled_w - 1080) as f64 / 2.0) + crop_x * 1080.0)
+            .round().clamp(0.0, (scaled_w - 1080) as f64) as i64;
+        let crop_px_y = (((scaled_h - 1920) as f64 / 2.0) + crop_y * 1920.0)
+            .round().clamp(0.0, (scaled_h - 1920) as f64) as i64;
+        let color = v.as_ref().map(|v| format!(
+            ",eq=brightness={:.3}:contrast={:.3}:saturation={:.3},hue=h={:.2}",
+            v.brightness, v.contrast, v.saturation, v.hue
+        )).unwrap_or_default();
         filter.push_str(&format!(
-            "[{i}:v]{trim_v}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v{i}];[{i}:a]{trim_a}aresample=48000[a{i}];"
+            "[{i}:v]{trim_v}scale={scaled_w}:{scaled_h}:force_original_aspect_ratio=increase,crop=1080:1920:{crop_px_x}:{crop_px_y},setsar=1,fps=30{color}[v{i}];[{i}:a]{trim_a}aresample=48000[a{i}];"
         ));
     }
     for i in 0..n {
@@ -880,6 +1003,20 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
     if !status.success() || !output.is_file() {
         return Err("Render klip final gagal. Periksa FFmpeg dan potongannya.".to_string());
     }
+    // Cover otomatis: frame detik pertama klip final (teks hook/judul
+    // sudah terbakar di situ) jadi JPG di samping MP4-nya.
+    let cover_path = out_dir.join(format!("{stem}-cover.jpg"));
+    let cover_status = std::process::Command::new(ffmpeg_bin())
+        .args(["-y", "-ss", "1.0", "-i"])
+        .arg(&output)
+        .args(["-frames:v", "1", "-q:v", "3"])
+        .arg(&cover_path)
+        .stderr(Stdio::null()).stdout(Stdio::null())
+        .status();
+    let cover_ok = cover_status.map(|st| st.success()).unwrap_or(false) && cover_path.is_file();
+    if cover_ok {
+        let _ = app.asset_protocol_scope().allow_file(&cover_path);
+    }
     let description_path = out_dir.join(format!("{stem}.txt"));
     std::fs::write(&description_path, &request.description)
         .map_err(|e| format!("Deskripsi gagal ditulis: {e}"))?;
@@ -888,5 +1025,6 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
         "ok": true,
         "outputPath": output.to_string_lossy(),
         "descriptionPath": description_path.to_string_lossy(),
+        "coverPath": if cover_ok { cover_path.to_string_lossy().to_string() } else { String::new() },
     }))
 }
