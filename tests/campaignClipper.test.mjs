@@ -212,3 +212,13 @@ test('5 video final saja: kombinasi skor tertinggi, pasangan Hook+Isi tidak diul
   const pairs = combos.map((c) => `${c.hook.id}__${c.isi.id}`)
   assert.equal(new Set(pairs).size, pairs.length)
 })
+
+test('saklar caption mati: caption final kosong, hidup/bawaan tetap ada', () => {
+  const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+    .map((p) => ({ ...p, status: 'approved', cutPath: `/review/${p.role}.mp4` }))
+  const combos = buildCombinations(pieces, true, 5, 30)
+  assert.equal(combos.length, 1)
+  assert.ok(combinationCaptions(combos[0]).length > 0)
+  assert.ok(combinationCaptions(combos[0], true).length > 0)
+  assert.deepEqual(combinationCaptions(combos[0], false), [])
+})

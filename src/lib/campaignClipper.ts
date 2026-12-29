@@ -273,7 +273,10 @@ export function combinationDuration(combo: CampaignCombination): number {
 }
 
 /** Caption final: digeser mengikuti rencana durasi, yang lewat pangkasan dibuang. */
-export function combinationCaptions(combo: CampaignCombination) {
+export function combinationCaptions(combo: CampaignCombination, showCaptions = true) {
+  // Saklar caption mati: render final tanpa caption kita (video sumber
+  // yang sudah ada teks bawaannya tidak jadi dobel).
+  if (!showCaptions) return []
   const out: { start: number; end: number; text: string }[] = []
   let offset = 0
   for (const row of combo.plan) {
