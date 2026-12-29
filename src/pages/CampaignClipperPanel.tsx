@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
-import { Bell, Check, Copy, FolderOpen, Pause, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { Bell, Check, Copy, Download, FolderOpen, Pause, Play, Scissors, Sparkles, TriangleAlert, Upload, X } from 'lucide-react'
 import {
   activeCaption,
   approvePieces,
@@ -36,9 +36,13 @@ import {
   hasGeminiApiKey,
 } from '../lib/geminiDirector'
 import {
+  applyImportedTranscripts,
   applyTranscriptCorrectionsPreservingTimes,
+  buildCampaignTranscriptExport,
+  campaignTranscriptsToText,
   diffWords,
   formatTimestamp,
+  parseCampaignTranscriptImport,
   withCorrectedText,
   type TranscriptSegment,
 } from '../lib/transcript'
@@ -138,6 +142,7 @@ export function CampaignClipperPanel() {
   const reviewVideoRef = useRef<HTMLVideoElement | null>(null)
   const pendingReviewPlayRef = useRef(false)
   const comboVideoRef = useRef<HTMLVideoElement | null>(null)
+  const importTranscriptRef = useRef<HTMLInputElement | null>(null)
 
   // Transkrip aktif (termasuk edit manual/koreksi AI) ikut tersimpan per file.
   useEffect(() => {
@@ -451,6 +456,103 @@ export function CampaignClipperPanel() {
     notify(failed ? 'fail' : 'ok', failed
       ? `Benerin transkrip selesai: ${ok} berhasil, ${failed} gagal dari ${total} file. Yang gagal bisa diklik lagi, yang beres tidak diulang.`
       : `Benerin transkrip selesai: ${ok} file beres, ${changedFiles} file ada koreksi kata. Lanjut review Tahap 1.`)
+  })
+
+
+  /** Ekspor semua transkrip tersimpan buat dikoreksi di luar app. */
+  function handleExportTranscripts(kind: 'json' | 'txt') {
+    const transcriptMap: Record<string, TranscriptSegment[]> = { ...transcripts }
+    if (activeSource && segments.length) transcriptMap[activeSource] = segments
+    const data = buildCampaignTranscriptExport({
+      campaignName, hashtags, tag, sourceFiles, transcripts: transcriptMap,
+    })
+    if (!data.files.length) {
+      setError('Belum ada transkrip tersimpan buat diekspor. Proses semua / transkrip file dulu.')
+      return
+    }
+    const slug = (campaignName || 'campaign').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'campaign'
+    const content = kind === 'json' ? JSON.stringify(data, null, 2) : campaignTranscriptsToText(data)
+    const url = URL.createObjectURL(new Blob([content], {
+      type: kind === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8',
+    }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `transkrip-${slug}.${kind}`
+    link.click()
+    URL.revokeObjectURL(url)
+    notify('ok', `Transkrip ${data.files.length} file diekspor (${kind.toUpperCase()}). Koreksi teksnya saja, lalu Impor koreksi transkrip.`)
+  }
+
+  /**
+   * Impor koreksi transkrip dari file JSON/TXT hasil ekspor: hanya teks
+   * yang diambil, waktu segmen/kata asli tidak digeser. Sesudah masuk,
+   * potongan file yang berubah ditandai ulang Hook/Isi/CTA (AI bila ada
+   * key, cadangan lokal bila kuota habis) dan semuanya tersimpan otomatis.
+   */
+  const handleImportTranscripts = (file: File) => guard('import-transcripts', async () => {
+    const imported = parseCampaignTranscriptImport(await file.text())
+    const transcriptMap: Record<string, TranscriptSegment[]> = { ...transcripts }
+    if (activeSource && segments.length) transcriptMap[activeSource] = segments
+    const result = applyImportedTranscripts(transcriptMap, imported, sourceFiles)
+    if (!result.matched.length) {
+      throw new Error(`Tidak ada file impor yang cocok dengan footage campaign ini: ${result.unmatched.join(', ')}. Cek sourcePath/nama file-nya jangan diubah.`)
+    }
+    setTranscripts(result.transcripts)
+    const active = result.matched.find((row) => row.path === activeSource)
+    if (active) {
+      setSegments(active.segments)
+      setProposals({})
+    }
+    setTranscriptAiFixed((prev) => {
+      const next = { ...prev }
+      for (const row of result.matched) {
+        next[row.path] = { corrections: row.changedSegments, fixedAt: new Date().toISOString() }
+      }
+      return next
+    })
+    const changed = result.matched.filter((row) => row.changedSegments > 0)
+    let workingPieces = pieces
+    let retagged = 0
+    let localFallback = 0
+    const total = changed.length
+    if (total) {
+      setProgress({ label: 'Menandai ulang transkrip impor', total, done: 0, ok: 0, failed: 0, current: fileName(changed[0].path), state: 'running' })
+    }
+    for (let i = 0; i < changed.length; i++) {
+      const row = changed[i]
+      setProgress({ label: 'Menandai ulang transkrip impor', total, done: i, ok: retagged, failed: 0, current: fileName(row.path), state: 'running' })
+      setStatus((prev) => ({ ...prev, [row.path]: `Transkrip koreksi diimpor (${row.changedSegments} segmen berubah), menandai ulang Hook/Isi/CTA…` }))
+      if (isMandatoryHook(row.path) || !workingPieces.some((piece) => piece.sourcePath === row.path)) {
+        workingPieces = refreshPieceTextFromSegments(workingPieces, row.path, row.segments)
+      } else {
+        let marks
+        try {
+          if (!hasGeminiApiKey()) throw new Error('API key AI belum diisi')
+          marks = await classifyCampaignTranscript(row.segments, campaignName)
+        } catch {
+          marks = localMarks(row.segments)
+          localFallback += 1
+        }
+        const fresh = preservePieceDecisions(
+          workingPieces.filter((piece) => piece.sourcePath === row.path),
+          piecesFromMarks(row.path, row.segments, marks),
+        )
+        workingPieces = [...workingPieces.filter((piece) => piece.sourcePath !== row.path), ...fresh]
+      }
+      setPieces(workingPieces)
+      retagged += 1
+      setStatus((prev) => ({ ...prev, [row.path]: `Transkrip koreksi diimpor: ${row.changedSegments} segmen berubah, waktu tidak digeser, potongan ditandai ulang. Review lama dipertahankan.` }))
+      setProgress({ label: 'Menandai ulang transkrip impor', total, done: i + 1, ok: retagged, failed: 0, current: fileName(row.path), state: 'running' })
+    }
+    if (total) {
+      setReviewIndex(0)
+      setProgress({ label: 'Menandai ulang transkrip impor', total, done: total, ok: retagged, failed: 0, current: '', state: 'done' })
+    }
+    const changedSegments = changed.reduce((sum, row) => sum + row.changedSegments, 0)
+    notify(result.unmatched.length ? 'info' : 'ok',
+      `Impor transkrip beres: ${result.matched.length} file cocok, ${changed.length} file berubah (${changedSegments} segmen), waktu tidak digeser, tersimpan otomatis.`
+      + (localFallback ? ` ${localFallback} file ditandai lokal (estimasi) karena AI tidak tersedia/kuota habis.` : '')
+      + (result.unmatched.length ? ` Tidak cocok dan dilewati: ${result.unmatched.join(', ')}.` : ''))
   })
 
   /**
@@ -816,9 +918,31 @@ export function CampaignClipperPanel() {
               ? `Whisper ${getWhisperModel()} mentranskrip ulang…`
               : `Transkrip ulang semua (Whisper ${getWhisperModel()})`}
           </button>
+          <button type="button" className="button" onClick={() => handleExportTranscripts('json')}
+            disabled={!!busy || !storedTranscriptPaths.length}
+            title="Unduh semua transkrip tersimpan sebagai JSON berisi waktu per segmen/kata, buat dikoreksi di luar app lalu diimpor lagi.">
+            <Download size={15} /> Ekspor transkrip JSON ({storedTranscriptPaths.length} file)
+          </button>
+          <button type="button" className="button" onClick={() => handleExportTranscripts('txt')}
+            disabled={!!busy || !storedTranscriptPaths.length}
+            title="Unduh semua transkrip tersimpan sebagai TXT terbaca manusia dengan penanda waktu, buat dikoreksi di luar app lalu diimpor lagi.">
+            <Download size={15} /> Ekspor transkrip TXT
+          </button>
+          <button type="button" className="button" onClick={() => importTranscriptRef.current?.click()}
+            disabled={!!busy || !sourceFiles.length}
+            title="Impor file JSON/TXT hasil ekspor yang teksnya sudah dikoreksi. Waktu segmen/kata asli tidak digeser, potongan ditandai ulang, tersimpan otomatis.">
+            <Upload size={15} /> {busy === 'import-transcripts' ? 'Mengimpor transkrip…' : 'Impor koreksi transkrip'}
+          </button>
+          <input ref={importTranscriptRef} type="file" accept=".json,.txt,application/json,text/plain" hidden
+            aria-label="Pilih file koreksi transkrip JSON atau TXT"
+            onChange={(e) => {
+              const file = e.target.files?.[0]
+              e.target.value = ''
+              if (file) void handleImportTranscripts(file)
+            }} />
         </div>
         <p className="clipper-hint">
-          Alur transkrip-dulu: Whisper {getWhisperModel()} mentranskrip dengan prompt istilah campaign/produk (ganti model di Pengaturan), klik Benerin transkrip semua pakai AI buat koreksi kata semua file, lalu AI tandai ulang Hook/Isi/CTA. Waktu kata tidak digeser. Bahan lama yang transkripnya ngaco: klik Transkrip ulang semua, review Setuju/Buang tidak hilang.
+          Alur transkrip-dulu: Whisper {getWhisperModel()} mentranskrip dengan prompt istilah campaign/produk (ganti model di Pengaturan), klik Benerin transkrip semua pakai AI buat koreksi kata semua file, lalu AI tandai ulang Hook/Isi/CTA. Waktu kata tidak digeser. Bahan lama yang transkripnya ngaco: klik Transkrip ulang semua, review Setuju/Buang tidak hilang. Transkrip juga bisa diekspor JSON/TXT, dikoreksi di luar app, lalu diimpor lagi — waktu tidak digeser dan potongan ditandai ulang.
           File bernama hook/wajib dipakai utuh, tidak dipotong AI.
           State tersimpan otomatis: tutup app / git pull aman, buka lagi lanjut dari sini tanpa mengulang.
         </p>

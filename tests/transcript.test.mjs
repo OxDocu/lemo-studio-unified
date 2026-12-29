@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyTranscriptCorrectionsPreservingTimes, diffWords, remapSegmentWords, withCorrectedText } from '../src/lib/transcript.ts'
+import { applyImportedTranscripts, applyTranscriptCorrectionsPreservingTimes, buildCampaignTranscriptExport, campaignTranscriptsToText, diffWords, parseCampaignTranscriptImport, remapSegmentWords, withCorrectedText } from '../src/lib/transcript.ts'
 
 test('diff menandai kata salah dan koreksinya', () => {
   const parts = diffWords('sten holder buat vidio kol', 'stand holder buat video call')
@@ -79,4 +79,55 @@ test('koreksi AI massal tidak menggeser waktu segmen dan kata', () => {
   ])
   const originalBounds = new Set(segments[0].words.flatMap((w) => [w.start, w.end]))
   assert.ok(merged[0].words.every((w) => originalBounds.has(w.start) && originalBounds.has(w.end)))
+})
+
+test('ekspor JSON/TXT semua transkrip lalu impor koreksi tanpa geser waktu', () => {
+  const sourceFiles = ['F:\\bahan\\clara.mp4', 'F:\\bahan\\lenora.mov']
+  const transcripts = {
+    [sourceFiles[0]]: [{
+      id: 's1', start: 4, end: 8, text: 'warnas mokkoin di topok',
+      words: [
+        { word: 'warnas', start: 4, end: 4.8 },
+        { word: 'mokkoin', start: 4.8, end: 5.7 },
+        { word: 'di', start: 5.7, end: 6 },
+        { word: 'topok', start: 6, end: 6.9 },
+      ],
+    }],
+    [sourceFiles[1]]: [{ id: 's1', start: 0, end: 3, text: 'heels ini empuk', words: [] }],
+  }
+  const data = buildCampaignTranscriptExport({
+    campaignName: 'Patris heels wanita', hashtags: '#patris', tag: '@patrisofficialstore',
+    sourceFiles, transcripts, exportedAt: '2026-12-30T00:00:00.000Z',
+  })
+  assert.equal(data.files.length, 2)
+  assert.equal(data.files[0].segments[0].words[1].start, 4.8)
+  const txt = campaignTranscriptsToText(data)
+  assert.match(txt, /=== FILE: clara\.mp4 ===/)
+  assert.match(txt, /\[00:04\.000 --> 00:08\.000\] \[id:s1\] warnas mokkoin/)
+
+  // JSON dikoreksi di luar app, waktunya ikut diubah orang: impor tetap
+  // memakai waktu asli di app, hanya teksnya yang masuk.
+  const editedJson = JSON.parse(JSON.stringify(data))
+  editedJson.files[0].segments[0].text = 'warna moccasin-nya di toko'
+  editedJson.files[0].segments[0].start = 99
+  editedJson.files[0].segments[0].end = 120
+  editedJson.files.push({ sourcePath: 'F:\\lain\\asing.mp4', sourceName: 'asing.mp4', segments: [{ id: 'x', start: 0, end: 1, text: 'asing', words: [] }] })
+  const fromJson = applyImportedTranscripts(transcripts, parseCampaignTranscriptImport(JSON.stringify(editedJson)), sourceFiles)
+  assert.equal(fromJson.matched.length, 2)
+  assert.deepEqual(fromJson.unmatched, ['asing.mp4'])
+  assert.equal(fromJson.transcripts[sourceFiles[0]][0].text, 'warna moccasin-nya di toko')
+  assert.equal(fromJson.transcripts[sourceFiles[0]][0].start, 4)
+  assert.equal(fromJson.transcripts[sourceFiles[0]][0].end, 8)
+  assert.deepEqual(
+    fromJson.transcripts[sourceFiles[0]][0].words.map((w) => [w.start, w.end]),
+    transcripts[sourceFiles[0]][0].words.map((w) => [w.start, w.end]),
+  )
+
+  // TXT dikoreksi: cocok dari Path, waktu segmen/kata tetap asli.
+  const editedTxt = txt.replace('warnas mokkoin di topok', 'warna moccasin di toko')
+  const fromTxt = applyImportedTranscripts(transcripts, parseCampaignTranscriptImport(editedTxt), sourceFiles)
+  assert.equal(fromTxt.transcripts[sourceFiles[0]][0].text, 'warna moccasin di toko')
+  assert.equal(fromTxt.transcripts[sourceFiles[0]][0].start, 4)
+  assert.equal(fromTxt.matched.find((row) => row.path === sourceFiles[0]).changedSegments, 1)
+  assert.throws(() => parseCampaignTranscriptImport('teks bebas tanpa penanda'), /TXT tidak terbaca/)
 })
