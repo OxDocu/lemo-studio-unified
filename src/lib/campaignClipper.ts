@@ -201,7 +201,7 @@ const pieceDuration = (piece: CampaignPiece) => Math.max(0, piece.end - piece.st
  * Kombinasi Hook + Isi/Ending + CTA opsional.
  * Target durasi > 0: Hook dan CTA dipakai utuh, Isi/Ending dipangkas
  * (atau dipakai semampunya) supaya total mendekati target; kombinasi
- * kombinasi skor tertinggi tampil duluan.
+ * kombinasi skor tinggi dipilih menyebar footage/sumber/produk.
  */
 export function buildCombinations(
   pieces: CampaignPiece[],
@@ -240,30 +240,87 @@ export function buildCombinations(
       }
     }
   }
-  // Kombinasi skor tertinggi (Hook+Isi/Ending+CTA) diambil duluan;
-  // kedekatan ke target durasi jadi penentu seri. Pasangan Hook+Isi yang
-  // sama tidak diulang selama masih ada pasangan lain, biar 5 video final
-  // tidak isinya itu-itu saja beda CTA.
+  // Pilih final satu-satu (greedy): skor tetap utama, tetapi sumber,
+  // produk, kreator, dan potongan yang sudah dipakai kena penalti makin
+  // besar. Jadi 33 footage benar-benar kepakai menyebar, bukan 5 final
+  // dari 3 footage yang sama cuma ditukar-tukar. Kedekatan target durasi
+  // ikut dinilai. Pasangan Hook+Isi yang sama praktis dilarang selama
+  // masih ada pasangan lain.
   const comboScore = (combo: CampaignCombination) =>
     combo.hook.score + combo.isi.score + (combo.cta?.score ?? 0)
-  out.sort((a, b) =>
-    comboScore(b) - comboScore(a)
-    || (targetDuration > 0
-      ? Math.abs(a.plannedDuration - targetDuration) - Math.abs(b.plannedDuration - targetDuration)
-      : 0))
+  const colorWords = new Set([
+    'black', 'hitam', 'white', 'putih', 'cream', 'creme', 'beige', 'ivory',
+    'grey', 'gray', 'abu', 'brown', 'coklat', 'moccasin', 'mocca', 'moka',
+    'mauve', 'pink', 'merah', 'red', 'blue', 'biru', 'green', 'hijau',
+    'yellow', 'kuning', 'gold', 'silver', 'nude', 'tan', 'khaki', 'olive',
+    'maroon', 'navy', 'lilac', 'purple', 'ungu', 'orange', 'oren',
+  ])
+  const genericWords = new Set(['hook', 'isi', 'ending', 'cta', 'video', 'footage', 'clip', 'klip', 'copy', 'final'])
+  const identityOf = (piece: CampaignPiece) => {
+    const base = (piece.sourceName || piece.sourcePath.split(/[\\/]/).pop() || '')
+      .replace(/\.[^.]+$/, '')
+      .toLowerCase()
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/[^a-z0-9-]+/g, ' ')
+      .trim()
+    const parts = base.split(/\s+-\s+/).map((part) => part.trim()).filter(Boolean)
+    const creator = parts.length > 1 ? parts[0].replace(/[\s-]+/g, '') : ''
+    const productRaw = parts.length > 1 ? parts.slice(1).join(' ') : base
+    const productTokens = productRaw.split(/[\s-]+/)
+      .filter((token) => token.length >= 3 && !/^\d+$/.test(token) && !colorWords.has(token) && !genericWords.has(token))
+    return {
+      source: piece.sourcePath.toLowerCase(),
+      creator: creator.length >= 3 && !genericWords.has(creator) ? creator : '',
+      // Nama generik/pendek jangan dianggap produk sama; pakai sumbernya.
+      product: productTokens.length ? productTokens.join(' ') : piece.sourcePath.toLowerCase(),
+    }
+  }
   const limit = Math.max(1, maxFinals)
   const picked: CampaignCombination[] = []
   const usedPairs = new Set<string>()
-  for (const combo of out) {
-    if (picked.length >= limit) break
-    const pair = `${combo.hook.id}__${combo.isi.id}`
-    if (usedPairs.has(pair)) continue
-    usedPairs.add(pair)
-    picked.push(combo)
+  const pieceUse = new Map<string, number>()
+  const sourceUse = new Map<string, number>()
+  const productUse = new Map<string, number>()
+  const creatorUse = new Map<string, number>()
+  const bump = (map: Map<string, number>, key: string) => {
+    if (key) map.set(key, (map.get(key) ?? 0) + 1)
   }
-  for (const combo of out) {
-    if (picked.length >= limit) break
-    if (!picked.includes(combo)) picked.push(combo)
+  const count = (map: Map<string, number>, key: string) => key ? (map.get(key) ?? 0) : 0
+  while (picked.length < limit && picked.length < out.length) {
+    let best: CampaignCombination | null = null
+    let bestValue = -Infinity
+    for (const combo of out) {
+      if (picked.includes(combo)) continue
+      const pieces = combo.cta ? [combo.hook, combo.isi, combo.cta] : [combo.hook, combo.isi]
+      let penalty = 0
+      for (const piece of pieces) {
+        const identity = identityOf(piece)
+        penalty += count(pieceUse, piece.id) * 34
+        penalty += count(sourceUse, identity.source) * 24
+        penalty += count(productUse, identity.product) * 11
+        penalty += count(creatorUse, identity.creator) * 5
+      }
+      if (usedPairs.has(`${combo.hook.id}__${combo.isi.id}`)) penalty += 1000
+      const durationPenalty = targetDuration > 0
+        ? Math.min(24, Math.abs(combo.plannedDuration - targetDuration) * 1.5)
+        : 0
+      const value = comboScore(combo) - penalty - durationPenalty
+      if (value > bestValue
+        || (value === bestValue && best && comboScore(combo) > comboScore(best))) {
+        best = combo
+        bestValue = value
+      }
+    }
+    if (!best) break
+    picked.push(best)
+    usedPairs.add(`${best.hook.id}__${best.isi.id}`)
+    for (const piece of best.cta ? [best.hook, best.isi, best.cta] : [best.hook, best.isi]) {
+      const identity = identityOf(piece)
+      bump(pieceUse, piece.id)
+      bump(sourceUse, identity.source)
+      bump(productUse, identity.product)
+      bump(creatorUse, identity.creator)
+    }
   }
   return picked
 }

@@ -171,7 +171,7 @@ export function CampaignClipperPanel() {
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
   const currentPiece = reviewPieces[Math.min(reviewIndex, Math.max(0, reviewPieces.length - 1))]
-  // Bawaan hanya 5 video final: kombinasi skor tertinggi yang diambil.
+  // Bawaan hanya 5 video final: skor tinggi, footage/produk menyebar.
   const combinations = useMemo(
     () => buildCombinations(pieces, includeCta, maxFinals, targetDuration),
     [pieces, includeCta, maxFinals, targetDuration],
@@ -1072,7 +1072,7 @@ export function CampaignClipperPanel() {
           </button>
         </div>
         <p className="clipper-hint">
-          {approvedCount} potongan disetujui · {combinations.length} video final Hook + Isi/Ending{includeCta ? ' + CTA' : ''} dari kombinasi skor tertinggi (maksimal {maxFinals}).
+          {approvedCount} potongan disetujui · {combinations.length} video final Hook + Isi/Ending{includeCta ? ' + CTA' : ''} dari kombinasi skor tinggi yang menyebar footage/produk berbeda (maksimal {maxFinals}).
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
           {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'} Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>

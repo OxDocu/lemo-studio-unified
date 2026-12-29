@@ -189,7 +189,7 @@ test('setujui semua / skor >=80: yang dibuang tetap dibuang, duplikat tetap dita
   assert.equal(everything.find((p) => p.id === 'rejected-hook').status, 'rejected')
 })
 
-test('5 video final saja: kombinasi skor tertinggi, pasangan Hook+Isi tidak diulang', () => {
+test('5 video final saja: skor tinggi menyebar, pasangan Hook+Isi tidak diulang', () => {
   const piece = (id, role, score) => ({
     id, sourcePath: `/footage/${id}.mp4`, sourceName: `${id}.mp4`, role,
     start: 0, end: 5, text: id, reason: '', score, status: 'approved',
@@ -206,8 +206,9 @@ test('5 video final saja: kombinasi skor tertinggi, pasangan Hook+Isi tidak diul
   assert.equal(combos[0].hook.id, 'hook-a')
   assert.equal(combos[0].isi.id, 'isi-a')
   assert.equal(combos[0].cta.id, 'cta-a')
-  const totals = combos.map((c) => c.hook.score + c.isi.score + c.cta.score)
-  assert.deepEqual(totals, [...totals].sort((a, b) => b - a))
+  // Final berikutnya menyebar ke potongan lain, bukan mengulang yang sama.
+  assert.equal(new Set(combos.slice(0, 3).map((c) => c.hook.id)).size, 3)
+  assert.equal(new Set(combos.slice(0, 3).map((c) => c.isi.id)).size, 3)
   // Bukan 5 final yang sama beda CTA saja.
   const pairs = combos.map((c) => `${c.hook.id}__${c.isi.id}`)
   assert.equal(new Set(pairs).size, pairs.length)
@@ -221,4 +222,41 @@ test('saklar caption mati: caption final kosong, hidup/bawaan tetap ada', () => 
   assert.ok(combinationCaptions(combos[0]).length > 0)
   assert.ok(combinationCaptions(combos[0], true).length > 0)
   assert.deepEqual(combinationCaptions(combos[0], false), [])
+})
+
+
+test('5 final menyebar footage/produk: sumber sama berulang kena penalti', () => {
+  const piece = (id, sourceName, role, score) => ({
+    id, sourcePath: `/footage/${sourceName}`, sourceName, role,
+    start: 0, end: role === 'isi' ? 21 : 4, text: id, reason: '', score,
+    status: 'approved', cutPath: `/review/${id}.mp4`, captions: [],
+  })
+  const pieces = []
+  // Tiga footage teratas skornya paling tinggi (kasus Patris kemarin).
+  for (let i = 0; i < 3; i++) {
+    pieces.push(piece(`hook-clara-${i}`, 'voilaviolen - Clara hitam.mp4', 'hook', 95 - i))
+    pieces.push(piece(`isi-lenora-${i}`, 'elaamustakim - lenora mauve.mp4', 'isi', 95 - i))
+    pieces.push(piece(`cta-magie-${i}`, 'alkamelia - magie black.mov', 'cta', 95 - i))
+  }
+  // Alternatif skor sedikit lebih rendah dari footage/produk lain.
+  const alt = [
+    ['rrarania - christa sandal.mov', 'screen - rosalind cream.mp4', 'nabila - esther beige.mp4'],
+    ['vnytm - rosalind mules.mov', 'windy - clara grey.mov', 'delsieet - carisha hitam.mp4'],
+    ['ekanga - leona black.mov', 'farhdiba - rosalind hitam.mov', 'hommegos - evelyn black.mov'],
+    ['yesiii - evelyn ivory.mp4', 'piledriver - clara black.mp4', 'ruparu - esther beige.mov'],
+  ]
+  alt.forEach(([hook, isi, cta], i) => {
+    pieces.push(piece(`hook-alt-${i}`, hook, 'hook', 86))
+    pieces.push(piece(`isi-alt-${i}`, isi, 'isi', 86))
+    pieces.push(piece(`cta-alt-${i}`, cta, 'cta', 86))
+  })
+  const combos = buildCombinations(pieces, true, 5, 30)
+  assert.equal(combos.length, 5)
+  assert.ok(combos.every((c) => Math.abs(c.plannedDuration - 30) <= 1))
+  // Bukan 5 final dari 3 footage yang sama: tiap peran menyebar.
+  assert.ok(new Set(combos.map((c) => c.hook.sourcePath)).size >= 4)
+  assert.ok(new Set(combos.map((c) => c.isi.sourcePath)).size >= 4)
+  assert.ok(new Set(combos.map((c) => c.cta.sourcePath)).size >= 4)
+  const allSources = combos.flatMap((c) => [c.hook.sourcePath, c.isi.sourcePath, c.cta.sourcePath])
+  assert.ok(new Set(allSources).size >= 12)
 })
