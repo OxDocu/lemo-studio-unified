@@ -16,8 +16,124 @@ use std::process::Stdio;
 const ENGINES: [&str; 4] = ["single", "dual", "multi", "auto"];
 /// Model Whisper yang boleh dipilih di Pengaturan. `base` terlalu
 /// sering ngaco untuk audio campaign; bawaan aplikasi `small`.
-const WHISPER_MODELS: [&str; 3] = ["base", "small", "medium"];
+const WHISPER_MODELS: [&str; 4] = ["base", "small", "medium", "large-v3"];
 pub const DEFAULT_WHISPER_MODEL: &str = "small";
+
+fn whisper_model_min_bytes(model: &str) -> u64 {
+    match model {
+        "base" => 50_000_000,
+        "small" => 200_000_000,
+        "medium" => 700_000_000,
+        "large-v3" => 1_500_000_000,
+        _ => 1,
+    }
+}
+
+fn inspect_whisper_model_dir(model: &str, dir: &std::path::Path) -> Result<(u64, Vec<String>), Vec<String>> {
+    let mut missing = Vec::new();
+    let mut total = 0_u64;
+    let mut files = Vec::new();
+    let model_bin = dir.join("model.bin");
+    match std::fs::metadata(&model_bin) {
+        Ok(meta) if meta.is_file() && meta.len() >= whisper_model_min_bytes(model) => {
+            total += meta.len();
+            files.push("model.bin".to_string());
+        }
+        Ok(meta) if meta.is_file() => missing.push(format!(
+            "model.bin terlalu kecil untuk {model} ({} MB, unduhan mungkin belum selesai)",
+            meta.len() / 1_000_000
+        )),
+        _ => missing.push("model.bin".to_string()),
+    }
+    for name in ["config.json", "tokenizer.json"] {
+        let path = dir.join(name);
+        match std::fs::read(&path) {
+            Ok(bytes) if !bytes.is_empty() && serde_json::from_slice::<serde_json::Value>(&bytes).is_ok() => {
+                total += bytes.len() as u64;
+                files.push(name.to_string());
+            }
+            Ok(_) => missing.push(format!("{name} kosong/bukan JSON valid")),
+            Err(_) => missing.push(name.to_string()),
+        }
+    }
+    let vocab = ["vocabulary.json", "vocabulary.txt"]
+        .into_iter()
+        .find(|name| std::fs::metadata(dir.join(name)).map(|m| m.is_file() && m.len() > 0).unwrap_or(false));
+    match vocab {
+        Some(name) => {
+            total += std::fs::metadata(dir.join(name)).map(|m| m.len()).unwrap_or(0);
+            files.push(name.to_string());
+        }
+        None => missing.push("vocabulary.json atau vocabulary.txt".to_string()),
+    }
+    if let Ok(meta) = std::fs::metadata(dir.join("preprocessor_config.json")) {
+        if meta.is_file() {
+            total += meta.len();
+            files.push("preprocessor_config.json".to_string());
+        }
+    }
+    if missing.is_empty() { Ok((total, files)) } else { Err(missing) }
+}
+
+fn whisper_model_candidates(model: &str, root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut candidates = vec![
+        root.to_path_buf(),
+        root.join(model),
+        root.join(format!("faster-whisper-{model}")),
+        root.join(format!("whisper-{model}")),
+    ];
+    let snapshots = root
+        .join(format!("models--Systran--faster-whisper-{model}"))
+        .join("snapshots");
+    if let Ok(entries) = std::fs::read_dir(snapshots) {
+        candidates.extend(entries.flatten().map(|entry| entry.path()).filter(|path| path.is_dir()));
+    }
+    // Folder unduhan luar sering berupa folder induk berisi satu snapshot.
+    let mut stack = vec![(root.to_path_buf(), 0_u8)];
+    while let Some((dir, depth)) = stack.pop() {
+        if depth >= 3 { continue; }
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    if path.join("model.bin").is_file() { candidates.push(path.clone()); }
+                    stack.push((path, depth + 1));
+                }
+            }
+        }
+        if candidates.len() > 100 { break; }
+    }
+    candidates.sort();
+    candidates.dedup();
+    // Kandidat persis yang dipilih pengguna tetap paling depan.
+    candidates.sort_by_key(|path| if path == root { 0 } else { 1 });
+    candidates
+}
+
+fn resolve_whisper_model_dir(model: &str, model_dir: Option<&str>) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(raw) = model_dir.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let root = std::path::Path::new(raw);
+    if !root.is_dir() {
+        return Err(format!("Folder model Whisper tidak ditemukan: {raw}"));
+    }
+    let mut best_missing: Option<Vec<String>> = None;
+    for candidate in whisper_model_candidates(model, root) {
+        match inspect_whisper_model_dir(model, &candidate) {
+            Ok(_) => return Ok(Some(candidate)),
+            Err(missing) => {
+                if best_missing.as_ref().map(|best| missing.len() < best.len()).unwrap_or(true) {
+                    best_missing = Some(missing);
+                }
+            }
+        }
+    }
+    Err(format!(
+        "Folder itu belum berisi model faster-whisper {model} yang lengkap. Kurang: {}. Pilih folder snapshot yang berisi model.bin, config.json, tokenizer.json, dan vocabulary.",
+        best_missing.unwrap_or_default().join(", ")
+    ))
+}
 
 fn valid_whisper_model(model: Option<&str>) -> Result<String, String> {
     match model.map(str::trim).filter(|value| !value.is_empty()) {
@@ -49,6 +165,10 @@ pub struct RunClipperRequest {
     /// User-selected moments from analysis (optional).
     #[serde(default)]
     pub moments: Option<serde_json::Value>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub model_dir: Option<String>,
 }
 
 fn default_engine() -> String {
@@ -136,12 +256,17 @@ pub fn transcribe_audio_path(
     app: &tauri::AppHandle,
     input_path: &std::path::Path,
     initial_prompt: &str,
+    model: Option<&str>,
+    model_dir: Option<&str>,
 ) -> Result<serde_json::Value, String> {
+    let model = valid_whisper_model(model)?;
+    let model_dir = resolve_whisper_model_dir(&model, model_dir)?;
     let payload = serde_json::json!({
         "inputPath": input_path.to_string_lossy(),
         "initialPrompt": initial_prompt.chars().take(800).collect::<String>(),
         "language": "id",
-        "model": DEFAULT_WHISPER_MODEL,
+        "model": model,
+        "modelDir": model_dir.map(|path| path.to_string_lossy().to_string()),
     })
     .to_string();
     run_sidecar(app, "transcribe", Some(&payload))
@@ -151,9 +276,48 @@ pub fn transcribe_audio_path(
 pub fn clipper_probe(
     app: tauri::AppHandle,
     model: Option<String>,
+    model_dir: Option<String>,
 ) -> Result<serde_json::Value, String> {
-    let payload = serde_json::json!({ "model": valid_whisper_model(model.as_deref())? }).to_string();
+    let model = valid_whisper_model(model.as_deref())?;
+    let model_dir = resolve_whisper_model_dir(&model, model_dir.as_deref())?;
+    let payload = serde_json::json!({
+        "model": model,
+        "modelDir": model_dir.map(|path| path.to_string_lossy().to_string()),
+    }).to_string();
     run_sidecar(&app, "probe", Some(&payload))
+}
+
+#[tauri::command]
+pub fn whisper_validate_model_dir(
+    model: Option<String>,
+    model_dir: String,
+) -> Result<serde_json::Value, String> {
+    let model = valid_whisper_model(model.as_deref())?;
+    let resolved = resolve_whisper_model_dir(&model, Some(&model_dir))?
+        .ok_or_else(|| "Pilih folder model Whisper dulu.".to_string())?;
+    let (total_bytes, files) = inspect_whisper_model_dir(&model, &resolved)
+        .map_err(|missing| format!("Model belum lengkap. Kurang: {}", missing.join(", ")))?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "model": model,
+        "modelDir": resolved.to_string_lossy(),
+        "totalBytes": total_bytes,
+        "files": files,
+    }))
+}
+
+#[tauri::command]
+pub async fn whisper_download_model(
+    app: tauri::AppHandle,
+    model: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let model = valid_whisper_model(model.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let payload = serde_json::json!({ "model": model }).to_string();
+        run_sidecar(&app, "download-model", Some(&payload))
+    })
+    .await
+    .map_err(|error| format!("Unduhan model Whisper berhenti: {error}"))?
 }
 
 #[tauri::command]
@@ -162,6 +326,8 @@ pub fn run_clipper(
     request: RunClipperRequest,
 ) -> Result<serde_json::Value, String> {
     validate_request(&request)?;
+    let model = valid_whisper_model(request.model.as_deref())?;
+    let model_dir = resolve_whisper_model_dir(&model, request.model_dir.as_deref())?;
     let payload = serde_json::json!({
         "inputPath": request.input_path,
         "outputDir": request.output_dir,
@@ -171,6 +337,8 @@ pub fn run_clipper(
         "maxClips": request.max_clips,
         "segments": request.segments,
         "moments": request.moments,
+        "model": model,
+        "modelDir": model_dir.map(|path| path.to_string_lossy().to_string()),
     })
     .to_string();
     run_sidecar(&app, "clip", Some(&payload))
@@ -178,7 +346,7 @@ pub fn run_clipper(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_sidecar_response, valid_whisper_model, validate_request, RunClipperRequest};
+    use super::{inspect_whisper_model_dir, parse_sidecar_response, resolve_whisper_model_dir, valid_whisper_model, validate_request, RunClipperRequest};
 
     fn request(input: &str, output: &str) -> RunClipperRequest {
         serde_json::from_value(serde_json::json!({
@@ -215,7 +383,28 @@ mod tests {
         assert_eq!(valid_whisper_model(None).unwrap(), "small");
         assert_eq!(valid_whisper_model(Some("")).unwrap(), "small");
         assert_eq!(valid_whisper_model(Some("medium")).unwrap(), "medium");
-        assert!(valid_whisper_model(Some("large-v3")).is_err());
+        assert_eq!(valid_whisper_model(Some("large-v3")).unwrap(), "large-v3");
+        assert!(valid_whisper_model(Some("large-v9")).is_err());
+    }
+
+    #[test]
+    fn validates_external_whisper_folder_and_parent() {
+        let root = std::env::temp_dir().join(format!("lemo-whisper-test-{}", std::process::id()));
+        let model_dir = root.join("faster-whisper-medium");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&model_dir).unwrap();
+        std::fs::write(model_dir.join("model.bin"), vec![0_u8; 700_000_001]).unwrap();
+        std::fs::write(model_dir.join("config.json"), "{}").unwrap();
+        std::fs::write(model_dir.join("tokenizer.json"), "{}").unwrap();
+        std::fs::write(model_dir.join("vocabulary.txt"), "kata").unwrap();
+        assert!(inspect_whisper_model_dir("medium", &model_dir).is_ok());
+        assert_eq!(
+            resolve_whisper_model_dir("medium", Some(root.to_str().unwrap())).unwrap(),
+            Some(model_dir.clone())
+        );
+        std::fs::remove_file(model_dir.join("tokenizer.json")).unwrap();
+        assert!(resolve_whisper_model_dir("medium", Some(root.to_str().unwrap())).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -239,9 +428,12 @@ pub struct TranscribeRequest {
     pub input_path: String,
     #[serde(default)]
     pub language: Option<String>,
-    /// Model pilihan Pengaturan (base/small/medium); kosong = small.
+    /// Model pilihan Pengaturan; kosong = small.
     #[serde(default)]
     pub model: Option<String>,
+    /// Folder model lokal hasil unduhan di luar aplikasi.
+    #[serde(default)]
+    pub model_dir: Option<String>,
     /// Prompt istilah campaign/produk supaya nama tidak salah dengar.
     #[serde(default)]
     pub initial_prompt: Option<String>,
@@ -256,10 +448,13 @@ pub fn clipper_transcribe(
     if request.input_path.trim().is_empty() {
         return Err("Pilih video bahan dulu.".to_string());
     }
+    let model = valid_whisper_model(request.model.as_deref())?;
+    let model_dir = resolve_whisper_model_dir(&model, request.model_dir.as_deref())?;
     let payload = serde_json::json!({
         "inputPath": request.input_path,
         "language": request.language.unwrap_or_else(|| "id".to_string()),
-        "model": valid_whisper_model(request.model.as_deref())?,
+        "model": model,
+        "modelDir": model_dir.map(|path| path.to_string_lossy().to_string()),
         "initialPrompt": request.initial_prompt.unwrap_or_default().chars().take(800).collect::<String>(),
     })
     .to_string();

@@ -85,7 +85,85 @@ def _model_cached(model):
     return any(cache.glob(f"models--*faster-whisper-{model}*")) if cache.is_dir() else False
 
 
-WHISPER_MODELS = ("base", "small", "medium")
+WHISPER_MODELS = ("base", "small", "medium", "large-v3")
+
+
+_MODEL_MIN_BYTES = {
+    "base": 50_000_000,
+    "small": 200_000_000,
+    "medium": 700_000_000,
+    "large-v3": 1_500_000_000,
+}
+
+
+def _inspect_model_dir(model, directory):
+    directory = Path(directory)
+    missing = []
+    files = []
+    total = 0
+    model_bin = directory / "model.bin"
+    if model_bin.is_file() and model_bin.stat().st_size >= _MODEL_MIN_BYTES[model]:
+        total += model_bin.stat().st_size
+        files.append("model.bin")
+    elif model_bin.is_file():
+        missing.append(f"model.bin terlalu kecil untuk {model} (unduhan belum selesai)")
+    else:
+        missing.append("model.bin")
+    for name in ("config.json", "tokenizer.json"):
+        path = directory / name
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+            total += path.stat().st_size
+            files.append(name)
+        except Exception:
+            missing.append(name)
+    vocab = next((name for name in ("vocabulary.json", "vocabulary.txt")
+                  if (directory / name).is_file() and (directory / name).stat().st_size > 0), None)
+    if vocab:
+        total += (directory / vocab).stat().st_size
+        files.append(vocab)
+    else:
+        missing.append("vocabulary.json atau vocabulary.txt")
+    preprocessor = directory / "preprocessor_config.json"
+    if preprocessor.is_file():
+        total += preprocessor.stat().st_size
+        files.append("preprocessor_config.json")
+    return (total, files, missing)
+
+
+def _resolve_model_dir(model, raw):
+    raw = str(raw or "").strip()
+    if not raw:
+        return None
+    root = Path(raw).expanduser()
+    if not root.is_dir():
+        raise FileNotFoundError(f"Folder model Whisper tidak ditemukan: {root}")
+    candidates = [root, root / model, root / f"faster-whisper-{model}", root / f"whisper-{model}"]
+    snapshots = root / f"models--Systran--faster-whisper-{model}" / "snapshots"
+    if snapshots.is_dir():
+        candidates.extend(path for path in snapshots.iterdir() if path.is_dir())
+    for path in root.rglob("model.bin"):
+        if len(path.relative_to(root).parts) <= 4:
+            candidates.append(path.parent)
+        if len(candidates) > 100:
+            break
+    seen = set()
+    best_missing = None
+    for candidate in candidates:
+        key = str(candidate)
+        if key in seen or not candidate.is_dir():
+            continue
+        seen.add(key)
+        _, _, missing = _inspect_model_dir(model, candidate)
+        if not missing:
+            return candidate.resolve()
+        if best_missing is None or len(missing) < len(best_missing):
+            best_missing = missing
+    raise ValueError(
+        f"Folder itu belum berisi model faster-whisper {model} yang lengkap. "
+        f"Kurang: {', '.join(best_missing or [])}. Pilih folder snapshot yang berisi "
+        "model.bin, config.json, tokenizer.json, dan vocabulary."
+    )
 
 
 def _requested_model(request):
@@ -138,6 +216,7 @@ def probe_response(request=None):
     missing = [DEPENDENCIES[name] for name, ok in dependencies.items() if not ok]
     missing += [name for name, path in tools.items() if not path]
     model = _requested_model(request)
+    model_dir = _resolve_model_dir(model, (request or {}).get("modelDir"))
     return {
         "ok": True,
         "ready": not missing,
@@ -145,8 +224,38 @@ def probe_response(request=None):
         "dependencies": dependencies,
         "tools": tools,
         "whisperModel": model,
-        "modelCached": _model_cached(model),
+        "modelDir": str(model_dir) if model_dir else None,
+        "modelCached": bool(model_dir) or _model_cached(model),
         "missing": missing,
+    }
+
+
+def download_model(request):
+    if importlib.util.find_spec("faster_whisper") is None:
+        raise RuntimeError(
+            "WHISPER_NOT_INSTALLED: faster-whisper belum terpasang. "
+            "Pasang dependensi Potong Jadi Shorts (sidecars/clip-pro/requirements.txt) dulu."
+        )
+    model = _requested_model(request)
+    from faster_whisper.utils import download_model as hf_download_model
+
+    try:
+        path = Path(hf_download_model(model)).resolve()
+    except Exception as exc:
+        raise RuntimeError(
+            f"Model Whisper '{model}' gagal diunduh ({exc}). Periksa internet dan ruang disk, "
+            "atau unduh di luar aplikasi lalu pilih foldernya di Pengaturan."
+        ) from exc
+    total, files, missing = _inspect_model_dir(model, path)
+    if missing:
+        raise RuntimeError(f"Unduhan model {model} belum lengkap. Kurang: {', '.join(missing)}")
+    return {
+        "ok": True,
+        "downloaded": True,
+        "model": model,
+        "modelDir": str(path),
+        "totalBytes": total,
+        "files": files,
     }
 
 
@@ -160,7 +269,8 @@ def transcribe(request):
             "Pasang dependensi Potong Jadi Shorts (sidecars/clip-pro/requirements.txt) dulu."
         )
     model_name = _requested_model(request)
-    if not _model_cached(model_name):
+    model_dir = _resolve_model_dir(model_name, request.get("modelDir"))
+    if not model_dir and not _model_cached(model_name):
         # Model pilihan pengguna diunduh sekali saat pertama dipakai;
         # sesudah itu tersimpan lokal dan transkrip jalan offline.
         print(
@@ -175,7 +285,12 @@ def transcribe(request):
     from faster_whisper import WhisperModel
 
     try:
-        model = WhisperModel(model_name, device="cpu", compute_type="int8")
+        model = WhisperModel(
+            str(model_dir) if model_dir else model_name,
+            device="cpu",
+            compute_type="int8",
+            local_files_only=bool(model_dir),
+        )
     except Exception as exc:
         raise RuntimeError(
             f"WHISPER_MODEL_UNAVAILABLE: model Whisper '{model_name}' gagal "
@@ -225,6 +340,7 @@ def transcribe(request):
         "ok": True,
         "language": getattr(info, "language", language) or language,
         "model": model_name,
+        "modelDir": str(model_dir) if model_dir else None,
         "durationSeconds": round(float(getattr(info, "duration", 0) or words[-1]["end"]), 3),
         "words": words,
         "segments": segment_rows,
@@ -321,6 +437,9 @@ def clip(request):
             "text_manual": hook_text,
             "save_title": True,
         }
+    model_name = _requested_model(request)
+    model_dir = _resolve_model_dir(model_name, request.get("modelDir"))
+    clipforge.WHISPER_MODEL = str(model_dir) if model_dir else model_name
     cfg = dict(clipforge._cfg or {})
     cfg["reframe"] = {**cfg.get("reframe", {}), "engine": engine}
     builtins.CFG = cfg
@@ -369,13 +488,15 @@ def main(argv):
             response = probe_response(json.loads(raw) if raw else None)
         elif command == "clip":
             response = clip(json.load(sys.stdin))
+        elif command == "download-model":
+            response = download_model(json.load(sys.stdin))
         elif command == "transcribe":
             response = transcribe(json.load(sys.stdin))
         elif command == "analyze":
             response = analyze(json.load(sys.stdin))
         else:
             raise ValueError(
-                f"Unknown command {command!r}; use 'probe', 'clip', 'transcribe', or 'analyze'."
+                f"Unknown command {command!r}; use 'probe', 'clip', 'transcribe', 'download-model', or 'analyze'."
             )
     except Exception as exc:  # report every failure as JSON for the caller
         print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}))

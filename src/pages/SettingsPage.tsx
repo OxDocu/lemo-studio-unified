@@ -19,10 +19,14 @@ import {
 } from '../lib/aiProviders'
 import {
   getWhisperModel,
+  getWhisperModelDir,
   saveWhisperModel,
+  saveWhisperModelDir,
   whisperModelOptions,
   type WhisperModel,
 } from '../lib/whisperSettings'
+import { downloadWhisperModel, validateWhisperModelDir } from '../lib/clipper'
+import { pickFolder } from '../lib/filePicker'
 import { listVideoGenerationProviders } from '../lib/videoGenerationStore'
 import type { VideoProviderDescriptor } from '../types/videoGeneration'
 
@@ -41,6 +45,8 @@ export function SettingsPage() {
   const [testing, setTesting] = useState<string | null>(null)
   const [whisperModel, setWhisperModel] = useState<WhisperModel>(() => getWhisperModel())
   const [whisperMessage, setWhisperMessage] = useState<string | null>(null)
+  const [whisperModelDir, setWhisperModelDir] = useState(() => getWhisperModelDir())
+  const [whisperBusy, setWhisperBusy] = useState<string | null>(null)
   const rendererPathStatus = enginePath.trim() ? 'Path saved' : 'Needs setup'
 
   useEffect(() => {
@@ -93,6 +99,64 @@ export function SettingsPage() {
     } finally { setTesting(null) }
   }
   const activeKeyIndex = ai.geminiKeys.findIndex((entry) => entry.status === 'aktif')
+
+  function chooseWhisperModel(model: WhisperModel) {
+    setWhisperModel(model)
+    saveWhisperModel(model)
+    setWhisperModelDir(getWhisperModelDir(model))
+    setWhisperMessage(
+      getWhisperModelDir(model)
+        ? `Model Whisper ${model} disimpan dan memakai folder lokal di bawah.`
+        : `Model Whisper ${model} disimpan. Klik Unduh model ini sekarang, atau pilih folder hasil unduhan di luar aplikasi.`,
+    )
+  }
+
+  async function chooseWhisperFolder() {
+    const picked = await pickFolder({
+      title: `Pilih folder model Whisper ${whisperModel}`,
+      defaultPath: whisperModelDir || undefined,
+    })
+    if (!picked) return
+    setWhisperBusy('validate')
+    try {
+      const result = await validateWhisperModelDir(whisperModel, picked)
+      setWhisperModelDir(result.modelDir)
+      saveWhisperModelDir(whisperModel, result.modelDir)
+      setWhisperMessage(`Folder model ${whisperModel} valid (${(result.totalBytes / 1024 ** 3).toFixed(2)} GB): ${result.modelDir}`)
+    } catch (cause) {
+      setWhisperMessage(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setWhisperBusy(null)
+    }
+  }
+
+  async function validateWhisperFolder() {
+    if (!whisperModelDir.trim()) return
+    setWhisperBusy('validate')
+    try {
+      const result = await validateWhisperModelDir(whisperModel, whisperModelDir.trim())
+      setWhisperModelDir(result.modelDir)
+      saveWhisperModelDir(whisperModel, result.modelDir)
+      setWhisperMessage(`Folder model ${whisperModel} valid (${(result.totalBytes / 1024 ** 3).toFixed(2)} GB). Semua transkrip akan memakai folder ini.`)
+    } catch (cause) {
+      setWhisperMessage(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setWhisperBusy(null)
+    }
+  }
+
+  async function downloadSelectedWhisper() {
+    setWhisperBusy('download')
+    setWhisperMessage(`Mengunduh model Whisper ${whisperModel}. Jangan tutup aplikasi sampai selesai.`)
+    try {
+      const result = await downloadWhisperModel(whisperModel)
+      setWhisperMessage(`Model Whisper ${whisperModel} siap (${(result.totalBytes / 1024 ** 3).toFixed(2)} GB). Semua transkrip akan memakainya.`)
+    } catch (cause) {
+      setWhisperMessage(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setWhisperBusy(null)
+    }
+  }
 
   function saveRenderSettings() {
     try {
@@ -220,18 +284,13 @@ export function SettingsPage() {
         <section className="settings-card">
           <div className="settings-card-heading">
             <span className="settings-icon"><Cpu size={18} /></span>
-            <div><h2>Whisper lokal — transkrip suara</h2><p>Model lebih besar lebih akurat, prosesnya lebih lama. Dipakai Campaign Clipper, Teks Otomatis, dan Cari Momen Viral.</p></div>
+            <div><h2>Whisper lokal — transkrip suara</h2><p>Model lebih besar lebih akurat, prosesnya lebih lama. Dipakai semua transkrip: Campaign Clipper, Teks Otomatis, Cari Momen Viral, editor, dan sinkron voice-over.</p></div>
           </div>
           <label className="form-field render-setting-field">
             <span>Model Whisper</span>
             <select
               value={whisperModel}
-              onChange={(event) => {
-                const model = event.target.value as WhisperModel
-                setWhisperModel(model)
-                saveWhisperModel(model)
-                setWhisperMessage(`Model Whisper ${model} disimpan. Transkrip pertama dengan model ini mengunduh modelnya sekali, sesudah itu jalan offline. Di Campaign Clipper klik Transkrip ulang semua biar bahan lama ikut model baru — review Setuju/Buang tidak hilang.`)
-              }}
+              onChange={(event) => chooseWhisperModel(event.target.value as WhisperModel)}
             >
               {whisperModelOptions.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
@@ -239,6 +298,39 @@ export function SettingsPage() {
             </select>
             <small>{whisperModelOptions.find((option) => option.value === whisperModel)?.note}</small>
           </label>
+          <div className="ai-add-row">
+            <button className="button button-secondary" disabled={whisperModel === 'medium' || Boolean(whisperBusy)} onClick={() => chooseWhisperModel('medium')} type="button">
+              {whisperModel === 'medium' ? 'Medium aktif' : 'Pakai Medium'}
+            </button>
+            <button className="button button-secondary" disabled={Boolean(whisperBusy)} onClick={() => void downloadSelectedWhisper()} type="button">
+              <RefreshCw size={14} /> {whisperBusy === 'download' ? 'Mengunduh model…' : `Unduh ${whisperModel} sekarang`}
+            </button>
+          </div>
+          <label className="form-field render-setting-field">
+            <span>Folder model lokal {whisperModel} (unduhan di luar aplikasi)</span>
+            <input
+              autoCapitalize="off"
+              autoCorrect="off"
+              onChange={(event) => setWhisperModelDir(event.target.value)}
+              placeholder="Contoh: F:\model-whisper\faster-whisper-medium"
+              spellCheck={false}
+              value={whisperModelDir}
+            />
+            <small>Pilih folder snapshot faster-whisper yang berisi model.bin, config.json, tokenizer.json, dan vocabulary. Folder induk yang berisi subfolder model juga bisa.</small>
+          </label>
+          <div className="ai-add-row">
+            <button className="button button-secondary" disabled={Boolean(whisperBusy)} onClick={() => void chooseWhisperFolder()} type="button">
+              <FolderOpen size={14} /> Pilih folder model
+            </button>
+            <button className="button button-secondary" disabled={!whisperModelDir.trim() || Boolean(whisperBusy)} onClick={() => void validateWhisperFolder()} type="button">
+              <Check size={14} /> Validasi folder
+            </button>
+            {whisperModelDir && (
+              <button className="button button-secondary" disabled={Boolean(whisperBusy)} onClick={() => { setWhisperModelDir(''); saveWhisperModelDir(whisperModel, ''); setWhisperMessage(`Folder lokal ${whisperModel} dilepas. Model akan memakai cache/unduhan aplikasi.`) }} type="button">
+                Lepas folder
+              </button>
+            )}
+          </div>
           {whisperMessage && <span role="status" className="ai-message">{whisperMessage}</span>}
           <div className="settings-card-note"><ShieldCheck size={15} /> Transkrip jalan di komputermu sendiri, suara tidak dikirim ke mana-mana.</div>
         </section>

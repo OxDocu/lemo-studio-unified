@@ -3,11 +3,13 @@
  *
  * `base` terlalu banyak ngaco untuk audio live/campaign bahasa
  * Indonesia, jadi bawaan sekarang `small`: jauh lebih akurat, masih
- * masuk akal di CPU biasa. `medium` paling akurat tapi unduhan dan
- * prosesnya paling berat. Pilihan tersimpan di perangkat ini saja.
+ * masuk akal di CPU biasa. `medium` lebih akurat; `large-v3` paling
+ * akurat tetapi sangat berat di CPU. Model juga bisa diunduh di luar
+ * aplikasi lalu foldernya dipilih di Pengaturan. Pilihan tersimpan di
+ * perangkat ini saja.
  */
 
-export type WhisperModel = 'base' | 'small' | 'medium'
+export type WhisperModel = 'base' | 'small' | 'medium' | 'large-v3'
 
 export const whisperModelOptions: {
   value: WhisperModel
@@ -16,15 +18,17 @@ export const whisperModelOptions: {
 }[] = [
   { value: 'base', label: 'Base — cepat, sering ngaco', note: 'Unduhan ±150 MB. Paling cepat, tapi kata produk/nama sering salah dengar.' },
   { value: 'small', label: 'Small — disarankan', note: 'Unduhan ±500 MB sekali. Jauh lebih akurat dari base, proses agak lebih lama di CPU.' },
-  { value: 'medium', label: 'Medium — paling akurat, berat', note: 'Unduhan ±1,5 GB sekali. Paling akurat, proses paling lama dan makan RAM.' },
+  { value: 'medium', label: 'Medium — lebih akurat', note: 'Unduhan ±1,5 GB sekali. Lebih akurat dari small, proses lebih lama dan makan RAM.' },
+  { value: 'large-v3', label: 'Large-v3 — paling akurat, sangat berat', note: 'Unduhan ±3 GB sekali. Paling akurat, tetapi di CPU bisa sangat lama dan makan RAM besar.' },
 ]
 
 export const defaultWhisperModel: WhisperModel = 'small'
 
 const storageKey = 'lemo-whisper-model-v1'
+const modelDirStorageKey = 'lemo-whisper-model-dirs-v1'
 
 export function isWhisperModel(value: unknown): value is WhisperModel {
-  return value === 'base' || value === 'small' || value === 'medium'
+  return value === 'base' || value === 'small' || value === 'medium' || value === 'large-v3'
 }
 
 export function getWhisperModel(): WhisperModel {
@@ -39,6 +43,35 @@ export function getWhisperModel(): WhisperModel {
 export function saveWhisperModel(model: WhisperModel): void {
   try {
     localStorage.setItem(storageKey, model)
+  } catch {
+    // localStorage penuh/tidak tersedia: pilihan berlaku sesi ini saja.
+  }
+}
+
+function readModelDirs(): Partial<Record<WhisperModel, string>> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(modelDirStorageKey) ?? '{}') as Record<string, unknown>
+    const dirs: Partial<Record<WhisperModel, string>> = {}
+    for (const model of ['base', 'small', 'medium', 'large-v3'] as WhisperModel[]) {
+      if (typeof parsed[model] === 'string' && parsed[model].trim()) dirs[model] = parsed[model].trim()
+    }
+    return dirs
+  } catch {
+    return {}
+  }
+}
+
+/** Folder model hasil unduhan di luar aplikasi untuk model tertentu. */
+export function getWhisperModelDir(model: WhisperModel = getWhisperModel()): string {
+  return readModelDirs()[model] ?? ''
+}
+
+export function saveWhisperModelDir(model: WhisperModel, dir: string): void {
+  try {
+    const dirs = readModelDirs()
+    if (dir.trim()) dirs[model] = dir.trim()
+    else delete dirs[model]
+    localStorage.setItem(modelDirStorageKey, JSON.stringify(dirs))
   } catch {
     // localStorage penuh/tidak tersedia: pilihan berlaku sesi ini saja.
   }

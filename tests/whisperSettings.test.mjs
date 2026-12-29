@@ -7,11 +7,12 @@ import {
   whisperModelOptions,
 } from '../src/lib/whisperSettings.ts'
 
-test('bawaan Whisper small, pilihan base/small/medium', () => {
+test('bawaan Whisper small, pilihan sampai large-v3', () => {
   assert.equal(defaultWhisperModel, 'small')
-  assert.deepEqual(whisperModelOptions.map((o) => o.value), ['base', 'small', 'medium'])
+  assert.deepEqual(whisperModelOptions.map((o) => o.value), ['base', 'small', 'medium', 'large-v3'])
   assert.equal(isWhisperModel('medium'), true)
-  assert.equal(isWhisperModel('large-v3'), false)
+  assert.equal(isWhisperModel('large-v3'), true)
+  assert.equal(isWhisperModel('large-v9'), false)
 })
 
 test('prompt istilah dari campaign, hashtag, tag, nama file', () => {
