@@ -42,6 +42,11 @@ pub const YTDLP_UPDATE_PROGRESS_EVENT: &str = "ytdlp-update-progress";
 /// Batas ukuran unduhan file langsung (jalur reqwest). Jalur yt-dlp tidak
 /// dibatasi di sini karena yt-dlp yang mengelola file-nya sendiri.
 const MAX_DIRECT_BYTES: u64 = 4 * 1024 * 1024 * 1024; // 4 GiB
+/// Batas arsip folder publik Nextcloud/Zodia dan hasil ekstraknya.
+/// Cukup longgar untuk folder footage campaign, tetap menolak zip bomb.
+const MAX_FOLDER_ZIP_BYTES: u64 = 8 * 1024 * 1024 * 1024; // 8 GiB
+const MAX_EXTRACTED_BYTES: u64 = 16 * 1024 * 1024 * 1024; // 16 GiB
+const MAX_ZIP_ENTRIES: usize = 10_000;
 
 const QUALITIES: [&str; 4] = ["best", "1080", "720", "480"];
 const MODES: [&str; 2] = ["video", "audio"];
@@ -199,12 +204,18 @@ pub fn validate_download_url(raw: &str) -> Result<reqwest::Url, String> {
 pub enum DownloadEngine {
     /// File langsung, diunduh sendiri via reqwest.
     Direct,
+    /// Folder/file publik Nextcloud/Zodia (`/s/<token>`): unduh arsip
+    /// zip dari endpoint publik lalu ekstrak ke folder tujuan.
+    NextcloudShare,
     /// Platform medsos / halaman web, lewat yt-dlp.
     YtDlp,
 }
 
 /// Tentukan mesin unduh dari ekstensi path URL dan mode terpilih.
 pub fn classify_url(url: &reqwest::Url, mode: &str) -> DownloadEngine {
+    if parse_nextcloud_share(url).is_some() {
+        return DownloadEngine::NextcloudShare;
+    }
     let extension = url
         .path_segments()
         .and_then(|mut segments| segments.next_back())
@@ -219,6 +230,117 @@ pub fn classify_url(url: &reqwest::Url, mode: &str) -> DownloadEngine {
         }
         _ => DownloadEngine::YtDlp,
     }
+}
+
+/// Link publik Nextcloud/Zodia yang dikenali, mis.
+/// `https://host/index.php/s/<token>`, `https://host/s/<token>`, atau
+/// terpasang di subpath `https://host/nextcloud/index.php/s/<token>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NextcloudShare {
+    pub token: String,
+    /// Prefix sebelum `/s/...` (kosong atau mis. `/nextcloud`).
+    pub base_path: String,
+    /// true bila link memakai bentuk `/index.php/s/...`.
+    pub uses_index_php: bool,
+    /// Subfolder dari query `?path=/...`, bila ada.
+    pub sub_path: Option<String>,
+}
+
+pub fn parse_nextcloud_share(url: &reqwest::Url) -> Option<NextcloudShare> {
+    let segments: Vec<&str> = url.path_segments()?.collect();
+    // Cari pola [index.php, s, token] atau [s, token] di akhir path
+    // (boleh diikuti segmen "download" bila pengguna menempelkannya).
+    let mut found: Option<(usize, bool, &str)> = None;
+    for index in 0..segments.len() {
+        if segments[index] == "index.php"
+            && segments.get(index + 1) == Some(&"s")
+            && let Some(token) = segments.get(index + 2)
+        {
+            found = Some((index, true, token));
+        } else if segments[index] == "s"
+            && (index == 0 || segments[index - 1] != "index.php")
+            && let Some(token) = segments.get(index + 1)
+        {
+            found = Some((index, false, token));
+        }
+    }
+    let (start, uses_index_php, token) = found?;
+    let token_index = if uses_index_php { start + 2 } else { start + 1 };
+    let rest = &segments[token_index + 1..];
+    if !rest.is_empty() && rest != ["download"] && rest != ["download", ""] && rest != [""] {
+        return None;
+    }
+    let token = percent_decode(token);
+    if token.len() < 6
+        || token.len() > 64
+        || !token
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return None;
+    }
+    let base_path = if start == 0 {
+        String::new()
+    } else {
+        format!("/{}", segments[..start].join("/"))
+    };
+    let sub_path = url
+        .query_pairs()
+        .find(|(key, _)| key == "path")
+        .map(|(_, value)| value.into_owned())
+        .filter(|value| !value.trim_matches('/').is_empty());
+    Some(NextcloudShare {
+        token,
+        base_path,
+        uses_index_php,
+        sub_path,
+    })
+}
+
+/// Endpoint unduh arsip folder publik, urut dari yang paling baru:
+/// 1. WebDAV publik Nextcloud 29+:
+///    `GET {base}/public.php/dav/files/<token>` + `Accept: application/zip`
+/// 2. Endpoint lama: `GET {base}/index.php/s/<token>/download`
+///    (atau `{base}/s/<token>/download` mengikuti bentuk link asal).
+pub fn nextcloud_download_endpoints(
+    url: &reqwest::Url,
+    share: &NextcloudShare,
+) -> Vec<reqwest::Url> {
+    let mut endpoints = Vec::new();
+    let mut webdav = url.clone();
+    webdav.set_query(None);
+    webdav.set_fragment(None);
+    let mut webdav_path = format!(
+        "{}/public.php/dav/files/{}",
+        share.base_path, share.token
+    );
+    if let Some(sub_path) = &share.sub_path {
+        for segment in sub_path.split('/').filter(|part| !part.is_empty()) {
+            webdav_path.push('/');
+            webdav_path.push_str(segment);
+        }
+    }
+    webdav.set_path(&webdav_path);
+    endpoints.push(webdav);
+
+    let mut legacy = url.clone();
+    legacy.set_fragment(None);
+    let legacy_path = if share.uses_index_php {
+        format!(
+            "{}/index.php/s/{}/download",
+            share.base_path, share.token
+        )
+    } else {
+        format!("{}/s/{}/download", share.base_path, share.token)
+    };
+    legacy.set_path(&legacy_path);
+    if share.sub_path.is_none() {
+        legacy.set_query(None);
+    }
+    if !endpoints.contains(&legacy) {
+        endpoints.push(legacy);
+    }
+    endpoints
 }
 
 fn validate_request(request: &DownloadFileRequest) -> Result<reqwest::Url, String> {
@@ -1437,6 +1559,1507 @@ pub(crate) fn download_direct(
     })
 }
 
+// --- Eksekusi: folder publik Nextcloud/Zodia (zip + ekstrak aman) ---
+
+/// Path tujuan aman untuk satu entri zip. Menolak path absolut, drive
+/// Windows, komponen `..`, dan nama kosong; karakter ilegal Windows
+/// dibersihkan per komponen. Struktur subfolder dipertahankan.
+pub fn safe_zip_entry_path(entry_name: &str) -> Option<PathBuf> {
+    let normalized = entry_name.replace('\\', "/");
+    if normalized.starts_with('/') {
+        return None;
+    }
+    let mut path = PathBuf::new();
+    for component in normalized.split('/') {
+        if component.is_empty() || component == "." {
+            continue;
+        }
+        if component == ".."
+            || (component.len() == 2
+                && component.as_bytes()[1] == b':'
+                && component.as_bytes()[0].is_ascii_alphabetic())
+        {
+            return None;
+        }
+        path.push(sanitize_file_name(component)?);
+    }
+    if path.as_os_str().is_empty() {
+        None
+    } else {
+        Some(path)
+    }
+}
+
+pub struct ExtractedArchive {
+    pub files: Vec<DownloadedFile>,
+    /// Entri yang dilewati karena path tidak aman / symlink.
+    pub skipped_unsafe: usize,
+}
+
+/// Ekstrak zip ke folder tujuan tanpa menimpa file lama (nama bentrok
+/// diberi akhiran (1), (2), dst), dengan batas jumlah entri dan total
+/// ukuran hasil ekstrak. Progress fase "mengekstrak".
+pub fn extract_zip_archive(
+    zip_path: &Path,
+    output_dir: &Path,
+    progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<ExtractedArchive, String> {
+    let file = std::fs::File::open(zip_path)
+        .map_err(|error| format!("Arsip hasil unduhan tidak terbaca: {error}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|error| {
+        format!("Arsip dari server bukan zip yang valid ({error}). Link mungkin butuh password/login, atau unduhan tidak lengkap.")
+    })?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err(format!(
+            "Arsip berisi {} entri, melebihi batas aman {}. Ekstrak dibatalkan.",
+            archive.len(),
+            MAX_ZIP_ENTRIES
+        ));
+    }
+    let mut total_uncompressed: u64 = 0;
+    for index in 0..archive.len() {
+        let entry = archive
+            .by_index(index)
+            .map_err(|error| format!("Entri arsip tidak terbaca: {error}"))?;
+        total_uncompressed = total_uncompressed.saturating_add(entry.size());
+        if total_uncompressed > MAX_EXTRACTED_BYTES {
+            return Err(format!(
+                "Hasil ekstrak arsip melebihi batas aman {}. Ekstrak dibatalkan.",
+                format_bytes_id(MAX_EXTRACTED_BYTES)
+            ));
+        }
+    }
+
+    let entry_count = archive.len();
+    progress(DownloadProgress::simple(
+        "mengekstrak",
+        format!("Mengekstrak {entry_count} entri arsip…"),
+    ));
+    let mut files: Vec<DownloadedFile> = Vec::new();
+    let mut skipped_unsafe = 0usize;
+    let mut extracted_bytes: u64 = 0;
+    let mut last_emit = Instant::now();
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|error| format!("Entri arsip tidak terbaca: {error}"))?;
+        let is_symlink = entry
+            .unix_mode()
+            .is_some_and(|mode| mode & 0o170000 == 0o120000);
+        let Some(relative) = safe_zip_entry_path(entry.name()) else {
+            skipped_unsafe += 1;
+            continue;
+        };
+        if is_symlink {
+            skipped_unsafe += 1;
+            continue;
+        }
+        if entry.is_dir() {
+            std::fs::create_dir_all(output_dir.join(&relative)).map_err(|error| {
+                format!("Gagal membuat subfolder hasil ekstrak: {error}")
+            })?;
+            continue;
+        }
+        let parent = match relative.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => output_dir.join(parent),
+            _ => output_dir.to_path_buf(),
+        };
+        std::fs::create_dir_all(&parent)
+            .map_err(|error| format!("Gagal membuat subfolder hasil ekstrak: {error}"))?;
+        let file_name = relative
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file-ekstrak".to_string());
+        let destination = unique_destination(&parent, &file_name, &|candidate| {
+            candidate.exists()
+        });
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&destination)
+            .map_err(|error| format!("Gagal menulis file hasil ekstrak: {error}"))?;
+        let expected = entry.size();
+        let copied = std::io::copy(&mut entry.by_ref().take(expected + 1), &mut out)
+            .map_err(|error| format!("Gagal mengekstrak {}: {error}", entry.name()))?;
+        if copied != expected {
+            drop(out);
+            let _ = std::fs::remove_file(&destination);
+            return Err(format!(
+                "Entri {} rusak: terbaca {} dari {}.",
+                entry.name(),
+                format_bytes_id(copied),
+                format_bytes_id(expected)
+            ));
+        }
+        out.flush()
+            .map_err(|error| format!("Gagal menyelesaikan file hasil ekstrak: {error}"))?;
+        drop(out);
+        extracted_bytes += copied;
+        if let Some(info) = downloaded_file_info(&destination) {
+            files.push(info);
+        }
+        if last_emit.elapsed() >= Duration::from_millis(250) || index + 1 == entry_count {
+            last_emit = Instant::now();
+            let percent = if total_uncompressed > 0 {
+                Some(extracted_bytes as f64 * 100.0 / total_uncompressed as f64)
+            } else {
+                Some(100.0)
+            };
+            progress(DownloadProgress {
+                phase: "mengekstrak".to_string(),
+                percent,
+                downloaded_bytes: Some(extracted_bytes),
+                total_bytes: Some(total_uncompressed),
+                speed_bps: None,
+                eta_seconds: None,
+                file_name: Some(file_name.clone()),
+                message: format!(
+                    "Mengekstrak {file_name}… {} dari {} file",
+                    files.len(),
+                    entry_count
+                ),
+            });
+        }
+    }
+    Ok(ExtractedArchive {
+        files,
+        skipped_unsafe,
+    })
+}
+
+enum ShareAttempt {
+    Done(DownloadFileResult),
+    /// Endpoint ini tidak menghasilkan arsip/file; coba endpoint berikutnya.
+    Retry(String),
+}
+
+fn download_nextcloud_attempt(
+    client: &reqwest::blocking::Client,
+    endpoint: &reqwest::Url,
+    request: &DownloadFileRequest,
+    progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<ShareAttempt, String> {
+    let output_dir = PathBuf::from(request.output_dir.trim());
+    let mut response = match client
+        .get(endpoint.clone())
+        .header(reqwest::header::ACCEPT, "application/zip")
+        .header("X-Requested-With", "XMLHttpRequest")
+        .send()
+    {
+        Ok(response) => response,
+        Err(error) => {
+            return Ok(ShareAttempt::Retry(format!(
+                "tidak bisa terhubung ({error})"
+            )));
+        }
+    };
+    let status = response.status();
+    if !status.is_success() {
+        return Ok(ShareAttempt::Retry(format!(
+            "server menjawab HTTP {}",
+            status.as_u16()
+        )));
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+    if content_type.contains("text/html") {
+        return Ok(ShareAttempt::Retry(
+            "server mengembalikan halaman web (link mungkin butuh password/login)".to_string(),
+        ));
+    }
+    let content_disposition = response
+        .headers()
+        .get(reqwest::header::CONTENT_DISPOSITION)
+        .map(|value| String::from_utf8_lossy(value.as_bytes()).into_owned());
+    let total_bytes = response.content_length();
+    if let Some(total) = total_bytes
+        && total > MAX_FOLDER_ZIP_BYTES
+    {
+        return Err(format!(
+            "Arsip folder terlalu besar ({}) untuk batas aman {}.",
+            format_bytes_id(total),
+            format_bytes_id(MAX_FOLDER_ZIP_BYTES)
+        ));
+    }
+
+    // File sementara di folder tujuan, nama unik, dibuang sesudah ekstrak.
+    let mut part_path = output_dir.join(".lemo-folder-unduhan.zip.part");
+    let mut counter = 1u32;
+    while part_path.exists() {
+        part_path = output_dir.join(format!(".lemo-folder-unduhan ({counter}).zip.part"));
+        counter += 1;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part_path)
+        .map_err(|error| {
+            format!(
+                "Folder tujuan tidak bisa ditulis ({}): {error}",
+                output_dir.display()
+            )
+        })?;
+
+    let started = Instant::now();
+    let mut downloaded: u64 = 0;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut last_emit = Instant::now();
+    let stream_result = (|| -> Result<(), String> {
+        loop {
+            let read = response
+                .read(&mut buffer)
+                .map_err(|error| format!("Koneksi terputus saat mengunduh folder: {error}"))?;
+            if read == 0 {
+                break;
+            }
+            downloaded += read as u64;
+            if downloaded > MAX_FOLDER_ZIP_BYTES {
+                return Err(format!(
+                    "Arsip folder melebihi batas aman {}. Unduhan dibatalkan.",
+                    format_bytes_id(MAX_FOLDER_ZIP_BYTES)
+                ));
+            }
+            file.write_all(&buffer[..read])
+                .map_err(|error| format!("Gagal menulis arsip di folder tujuan: {error}"))?;
+            if last_emit.elapsed() >= Duration::from_millis(250) {
+                last_emit = Instant::now();
+                let percent = total_bytes
+                    .filter(|total| *total > 0)
+                    .map(|total| downloaded as f64 * 100.0 / total as f64);
+                let elapsed = started.elapsed().as_secs_f64();
+                let speed = if elapsed > 0.0 {
+                    Some(downloaded as f64 / elapsed)
+                } else {
+                    None
+                };
+                let eta = match (total_bytes, speed) {
+                    (Some(total), Some(speed)) if speed > 0.0 && total > downloaded => {
+                        Some(((total - downloaded) as f64 / speed).ceil() as u64)
+                    }
+                    _ => None,
+                };
+                progress(DownloadProgress {
+                    phase: "mengunduh".to_string(),
+                    percent,
+                    downloaded_bytes: Some(downloaded),
+                    total_bytes,
+                    speed_bps: speed,
+                    eta_seconds: eta,
+                    file_name: None,
+                    message: match percent {
+                        Some(value) => {
+                            format!("Mengunduh folder publik sebagai zip… {value:.1}%")
+                        }
+                        None => format!(
+                            "Mengunduh folder publik sebagai zip… {}",
+                            format_bytes_id(downloaded)
+                        ),
+                    },
+                });
+            }
+        }
+        file.flush()
+            .map_err(|error| format!("Gagal menyelesaikan penulisan arsip: {error}"))?;
+        file.sync_all()
+            .map_err(|error| format!("Gagal menyelesaikan penulisan arsip: {error}"))?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(message) = stream_result {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(message);
+    }
+    if let Some(total) = total_bytes
+        && downloaded != total
+    {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(format!(
+            "Unduhan folder tidak lengkap: diterima {} dari {}. Coba lagi.",
+            format_bytes_id(downloaded),
+            format_bytes_id(total)
+        ));
+    }
+
+    // Kenali isi sebenarnya dari magic bytes, bukan percaya header saja.
+    let mut magic = [0u8; 4];
+    let magic_len = std::fs::File::open(&part_path)
+        .and_then(|mut handle| handle.read(&mut magic))
+        .unwrap_or(0);
+    let is_zip = magic_len >= 4
+        && magic[0] == b'P'
+        && magic[1] == b'K'
+        && matches!((magic[2], magic[3]), (3, 4) | (5, 6) | (7, 8));
+    if !is_zip {
+        let looks_html = magic_len > 0 && magic[0] == b'<';
+        if looks_html {
+            let _ = std::fs::remove_file(&part_path);
+            return Ok(ShareAttempt::Retry(
+                "server mengembalikan halaman web (link mungkin butuh password/login)"
+                    .to_string(),
+            ));
+        }
+        // Link publik satu file: simpan apa adanya dengan nama dari server.
+        let file_name = content_disposition
+            .as_deref()
+            .and_then(file_name_from_content_disposition)
+            .unwrap_or_else(|| "file-unduhan".to_string());
+        let destination = unique_destination(&output_dir, &file_name, &|candidate| {
+            candidate.exists()
+        });
+        std::fs::rename(&part_path, &destination).map_err(|error| {
+            let _ = std::fs::remove_file(&part_path);
+            format!("Gagal memindahkan file hasil unduhan: {error}")
+        })?;
+        let info = downloaded_file_info(&destination).ok_or_else(|| {
+            "File selesai diunduh tapi tidak terbaca di folder tujuan.".to_string()
+        })?;
+        let message = format!(
+            "Selesai: {} ({}) dari link publik",
+            info.file_name,
+            format_bytes_id(info.size_bytes)
+        );
+        let mut done = DownloadProgress::simple("selesai", message.clone());
+        done.percent = Some(100.0);
+        progress(done);
+        return Ok(ShareAttempt::Done(DownloadFileResult {
+            ok: true,
+            engine: "folder-publik".to_string(),
+            files: vec![info],
+            output_dir: request.output_dir.clone(),
+            message,
+        }));
+    }
+
+    let mut downloaded_done = DownloadProgress::simple(
+        "mengunduh",
+        format!(
+            "Unduhan zip selesai ({})",
+            format_bytes_id(downloaded)
+        ),
+    );
+    downloaded_done.percent = Some(100.0);
+    downloaded_done.downloaded_bytes = Some(downloaded);
+    downloaded_done.total_bytes = total_bytes;
+    progress(downloaded_done);
+    progress(DownloadProgress::simple(
+        "mengekstrak",
+        format!(
+            "Unduhan zip selesai ({}), mengekstrak ke folder tujuan…",
+            format_bytes_id(downloaded)
+        ),
+    ));
+    let extracted = extract_zip_archive(&part_path, &output_dir, progress);
+    let _ = std::fs::remove_file(&part_path);
+    let extracted = extracted?;
+    if extracted.files.is_empty() {
+        return Err(
+            "Arsip folder publik kosong atau semua isinya tidak aman diekstrak.".to_string(),
+        );
+    }
+    let mut message = format!(
+        "Selesai: {} file diekstrak ke {}",
+        extracted.files.len(),
+        request.output_dir.trim()
+    );
+    if extracted.skipped_unsafe > 0 {
+        message.push_str(&format!(
+            " ({} entri tidak aman dilewati)",
+            extracted.skipped_unsafe
+        ));
+    }
+    let mut done = DownloadProgress::simple("selesai", message.clone());
+    done.percent = Some(100.0);
+    progress(done);
+    Ok(ShareAttempt::Done(DownloadFileResult {
+        ok: true,
+        engine: "folder-publik".to_string(),
+        files: extracted.files,
+        output_dir: request.output_dir.clone(),
+        message,
+    }))
+}
+
+/// Unduh folder publik Nextcloud/Zodia sebagai zip lalu ekstrak.
+/// Mencoba endpoint WebDAV publik baru dulu, lalu endpoint `/download`
+/// lama, supaya server versi lama dan baru sama-sama jalan.
+pub fn download_nextcloud_share(
+    url: &reqwest::Url,
+    request: &DownloadFileRequest,
+    progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<DownloadFileResult, String> {
+    let share = parse_nextcloud_share(url)
+        .ok_or_else(|| "Link ini bukan link publik Nextcloud/Zodia.".to_string())?;
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("LemoStudio/0.1")
+        .connect_timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|error| format!("Tidak bisa menyiapkan pengunduh: {error}"))?;
+    progress(DownloadProgress::simple(
+        "menyiapkan",
+        "Link folder publik Nextcloud/Zodia terdeteksi, menyiapkan unduhan semua file…",
+    ));
+    let mut last_reason = String::new();
+    for endpoint in nextcloud_download_endpoints(url, &share) {
+        match download_nextcloud_attempt(&client, &endpoint, request, progress)? {
+            ShareAttempt::Done(result) => return Ok(result),
+            ShareAttempt::Retry(reason) => last_reason = reason,
+        }
+    }
+    let message = format!(
+        "Folder publik tidak bisa diunduh: {last_reason}. Pastikan link-nya publik tanpa password dan izin unduhnya tidak dimatikan pemilik folder."
+    );
+    progress(DownloadProgress::simple("gagal", message.clone()));
+    Err(message)
+}
+
+// --- Pindai link: daftar isi dulu, unduh yang dipilih ---
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanDownloadLinkRequest {
+    pub url: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScannedDownloadItem {
+    pub id: String,
+    pub name: String,
+    /// Path relatif di dalam folder publik (Nextcloud/Zodia).
+    pub relative_path: Option<String>,
+    /// URL file langsung (halaman web umum).
+    pub url: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub content_type: Option<String>,
+    /// Video | Audio | Gambar | Arsip | Dokumen | Lainnya
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanDownloadLinkResult {
+    /// "folder-publik" | "halaman-web" | "file-langsung" | "platform"
+    pub kind: String,
+    pub title: Option<String>,
+    pub items: Vec<ScannedDownloadItem>,
+    pub message: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadSelectedRequest {
+    pub url: String,
+    pub output_dir: String,
+    pub items: Vec<ScannedDownloadItem>,
+}
+
+pub fn download_file_kind(name: &str, content_type: Option<&str>) -> String {
+    let mime = content_type.unwrap_or("").to_lowercase();
+    if mime.starts_with("video/") {
+        return "Video".to_string();
+    }
+    if mime.starts_with("audio/") {
+        return "Audio".to_string();
+    }
+    if mime.starts_with("image/") {
+        return "Gambar".to_string();
+    }
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_lowercase())
+        .unwrap_or_default();
+    match extension.as_str() {
+        "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" => "Video",
+        "mp3" | "m4a" | "wav" | "ogg" | "flac" | "aac" => "Audio",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" => "Gambar",
+        "zip" | "rar" | "7z" | "tar" | "gz" => "Arsip",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "srt" | "vtt"
+        | "ass" => "Dokumen",
+        _ => "Lainnya",
+    }
+    .to_string()
+}
+
+fn xml_unescape(value: &str) -> String {
+    value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+/// Ambil isi tag XML berdasarkan nama lokal (prefix namespace diabaikan),
+/// mis. `d:href`, `oc:size`, atau `href` polos.
+fn xml_tag_text(block: &str, local_name: &str) -> Option<String> {
+    let mut search_from = 0;
+    while let Some(open_rel) = block[search_from..].find('<') {
+        let open = search_from + open_rel;
+        let Some(close_bracket_rel) = block[open..].find('>') else {
+            break;
+        };
+        let tag = &block[open + 1..open + close_bracket_rel];
+        let tag_name = tag
+            .trim()
+            .trim_end_matches('/')
+            .split_whitespace()
+            .next()
+            .unwrap_or("");
+        let local = tag_name.rsplit(':').next().unwrap_or(tag_name);
+        if local == local_name && !tag.starts_with('/') && !tag.ends_with('/') {
+            let content_start = open + close_bracket_rel + 1;
+            let closing = format!("</{tag_name}>");
+            if let Some(end_rel) = block[content_start..].find(&closing) {
+                return Some(xml_unescape(
+                    block[content_start..content_start + end_rel].trim(),
+                ));
+            }
+            return None;
+        }
+        search_from = open + close_bracket_rel + 1;
+    }
+    None
+}
+
+fn xml_blocks(xml: &str, local_name: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let mut search_from = 0;
+    while let Some(open_rel) = xml[search_from..].find('<') {
+        let open = search_from + open_rel;
+        let Some(close_bracket_rel) = xml[open..].find('>') else {
+            break;
+        };
+        let tag = &xml[open + 1..open + close_bracket_rel];
+        let tag_name = tag
+            .trim()
+            .trim_end_matches('/')
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .to_string();
+        let local = tag_name.rsplit(':').next().unwrap_or(&tag_name);
+        if local == local_name && !tag.starts_with('/') && !tag.ends_with('/') {
+            let closing = format!("</{tag_name}>");
+            if let Some(end_rel) = xml[open..].find(&closing) {
+                let end = open + end_rel + closing.len();
+                blocks.push(xml[open..end].to_string());
+                search_from = end;
+                continue;
+            }
+        }
+        search_from = open + close_bracket_rel + 1;
+    }
+    blocks
+}
+
+/// Parse jawaban PROPFIND WebDAV publik jadi daftar file.
+pub fn parse_nextcloud_propfind(
+    xml: &str,
+    share: &NextcloudShare,
+) -> (Option<String>, Vec<ScannedDownloadItem>) {
+    let mut title: Option<String> = None;
+    let mut items = Vec::new();
+    for block in xml_blocks(xml, "response") {
+        let Some(href_raw) = xml_tag_text(&block, "href") else {
+            continue;
+        };
+        let href = percent_decode(&href_raw);
+        let display_name = xml_tag_text(&block, "displayname");
+        let relative = [
+            format!("/public.php/dav/files/{}/", share.token),
+            "/public.php/webdav/".to_string(),
+        ]
+        .iter()
+        .find_map(|marker| href.split(marker).nth(1).map(str::to_string))
+        .map(|value| value.trim_matches('/').to_string());
+        let Some(mut relative) = relative else {
+            if title.is_none() {
+                title = display_name;
+            }
+            continue;
+        };
+        if let Some(sub_path) = &share.sub_path {
+            let prefix = sub_path.trim_matches('/');
+            if relative == prefix {
+                if title.is_none() {
+                    title = display_name;
+                }
+                continue;
+            }
+            if let Some(stripped) = relative.strip_prefix(&format!("{prefix}/")) {
+                relative = stripped.to_string();
+            }
+        }
+        if relative.is_empty() {
+            if title.is_none() {
+                title = display_name;
+            }
+            continue;
+        }
+        let is_collection = xml_tag_text(&block, "resourcetype")
+            .map(|value| value.contains("collection"))
+            .unwrap_or(false)
+            || block.contains("collection");
+        if is_collection {
+            continue;
+        }
+        if safe_zip_entry_path(&relative).is_none() {
+            continue;
+        }
+        let name = display_name
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or_else(|| {
+                relative
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&relative)
+                    .to_string()
+            });
+        let size_bytes = xml_tag_text(&block, "getcontentlength")
+            .and_then(|value| value.parse::<u64>().ok())
+            .or_else(|| xml_tag_text(&block, "size").and_then(|value| value.parse().ok()));
+        let content_type = xml_tag_text(&block, "getcontenttype");
+        items.push(ScannedDownloadItem {
+            id: relative.clone(),
+            kind: download_file_kind(&name, content_type.as_deref()),
+            name,
+            relative_path: Some(relative),
+            url: None,
+            size_bytes,
+            content_type,
+        });
+        if items.len() >= MAX_ZIP_ENTRIES {
+            break;
+        }
+    }
+    items.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()));
+    (title, items)
+}
+
+fn percent_encode_segment(segment: &str) -> String {
+    let mut out = String::new();
+    for byte in segment.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
+fn nextcloud_webdav_url(
+    url: &reqwest::Url,
+    share: &NextcloudShare,
+    relative_path: Option<&str>,
+) -> reqwest::Url {
+    let mut endpoint = url.clone();
+    endpoint.set_query(None);
+    endpoint.set_fragment(None);
+    let mut path = format!(
+        "{}/public.php/dav/files/{}",
+        share.base_path, share.token
+    );
+    if let Some(sub_path) = &share.sub_path {
+        for segment in sub_path.split('/').filter(|part| !part.is_empty()) {
+            path.push('/');
+            path.push_str(&percent_encode_segment(segment));
+        }
+    }
+    if let Some(relative) = relative_path {
+        for segment in relative.split('/').filter(|part| !part.is_empty()) {
+            path.push('/');
+            path.push_str(&percent_encode_segment(segment));
+        }
+    }
+    endpoint.set_path(&path);
+    endpoint
+}
+
+fn scan_nextcloud_share(
+    url: &reqwest::Url,
+    share: &NextcloudShare,
+) -> Result<ScanDownloadLinkResult, String> {
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("LemoStudio/0.1")
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|error| format!("Tidak bisa menyiapkan pemindai link: {error}"))?;
+    let body = r#"<?xml version="1.0" encoding="utf-8"?>
+<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:prop>
+    <d:displayname/>
+    <d:getcontentlength/>
+    <d:getcontenttype/>
+    <d:resourcetype/>
+    <oc:size/>
+  </d:prop>
+</d:propfind>"#;
+    let method = reqwest::Method::from_bytes(b"PROPFIND").expect("PROPFIND method valid");
+    let mut attempts: Vec<(reqwest::Url, bool)> =
+        vec![(nextcloud_webdav_url(url, share, None), false)];
+    let mut legacy = url.clone();
+    legacy.set_query(None);
+    legacy.set_fragment(None);
+    let mut legacy_path = format!("{}/public.php/webdav", share.base_path);
+    if let Some(sub_path) = &share.sub_path {
+        for segment in sub_path.split('/').filter(|part| !part.is_empty()) {
+            legacy_path.push('/');
+            legacy_path.push_str(&percent_encode_segment(segment));
+        }
+    }
+    legacy.set_path(&legacy_path);
+    attempts.push((legacy, true));
+
+    let mut last_reason = String::new();
+    for (endpoint, use_token_auth) in attempts {
+        let mut request = client
+            .request(method.clone(), endpoint)
+            .header("Depth", "infinity")
+            .header(reqwest::header::CONTENT_TYPE, "application/xml")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .body(body);
+        if use_token_auth {
+            request = request.basic_auth(&share.token, Some(""));
+        }
+        let response = match request.send() {
+            Ok(response) => response,
+            Err(error) => {
+                last_reason = format!("tidak bisa terhubung ({error})");
+                continue;
+            }
+        };
+        let status = response.status();
+        if !status.is_success() {
+            last_reason = format!("server menjawab HTTP {}", status.as_u16());
+            continue;
+        }
+        let xml = match response.text() {
+            Ok(xml) => xml,
+            Err(error) => {
+                last_reason = format!("jawaban server tidak terbaca ({error})");
+                continue;
+            }
+        };
+        let (title, items) = parse_nextcloud_propfind(&xml, share);
+        if items.is_empty() {
+            last_reason = "daftar file kosong".to_string();
+            continue;
+        }
+        let total: u64 = items.iter().filter_map(|item| item.size_bytes).sum();
+        return Ok(ScanDownloadLinkResult {
+            kind: "folder-publik".to_string(),
+            title,
+            message: format!(
+                "Ketemu {} file di folder publik (total {}). Centang yang mau diunduh.",
+                items.len(),
+                format_bytes_id(total)
+            ),
+            items,
+        });
+    }
+    Err(format!(
+        "Folder publik tidak bisa dipindai: {last_reason}. Kamu tetap bisa klik Unduh untuk mengambil semua sebagai zip, atau periksa apakah link-nya publik tanpa password."
+    ))
+}
+
+/// Ambil link file langsung dari HTML halaman web umum (href/src).
+pub fn extract_html_file_links(html: &str, base: &reqwest::Url) -> Vec<reqwest::Url> {
+    let lower = html.to_lowercase();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut links = Vec::new();
+    for attribute in ["href", "src"] {
+        let mut search_from = 0;
+        while let Some(found_rel) = lower[search_from..].find(attribute) {
+            let found = search_from + found_rel;
+            let mut cursor = found + attribute.len();
+            let bytes = html.as_bytes();
+            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor >= bytes.len() || bytes[cursor] != b'=' {
+                search_from = found + attribute.len();
+                continue;
+            }
+            cursor += 1;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor >= bytes.len() {
+                break;
+            }
+            let value = if bytes[cursor] == b'"' || bytes[cursor] == b'\'' {
+                let quote = bytes[cursor];
+                let start = cursor + 1;
+                let mut end = start;
+                while end < bytes.len() && bytes[end] != quote {
+                    end += 1;
+                }
+                &html[start..end]
+            } else {
+                let start = cursor;
+                let mut end = start;
+                while end < bytes.len()
+                    && !bytes[end].is_ascii_whitespace()
+                    && bytes[end] != b'>'
+                {
+                    end += 1;
+                }
+                &html[start..end]
+            };
+            search_from = cursor + value.len() + 1;
+            let value = xml_unescape(value.trim());
+            if value.is_empty()
+                || value.starts_with('#')
+                || value.to_lowercase().starts_with("javascript:")
+                || value.to_lowercase().starts_with("data:")
+                || value.to_lowercase().starts_with("mailto:")
+            {
+                continue;
+            }
+            let Ok(joined) = base.join(&value) else {
+                continue;
+            };
+            if !matches!(joined.scheme(), "http" | "https") {
+                continue;
+            }
+            if classify_url(&joined, "video") != DownloadEngine::Direct
+                && parse_nextcloud_share(&joined).is_none()
+            {
+                continue;
+            }
+            if seen.insert(joined.to_string()) {
+                links.push(joined);
+                if links.len() >= 500 {
+                    return links;
+                }
+            }
+        }
+    }
+    links
+}
+
+fn scan_web_page(url: &reqwest::Url) -> Result<ScanDownloadLinkResult, String> {
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("LemoStudio/0.1")
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|error| format!("Tidak bisa menyiapkan pemindai link: {error}"))?;
+    let mut response = client
+        .get(url.clone())
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
+        .send()
+        .map_err(|error| format!("Halaman tidak bisa dibuka untuk dipindai: {error}"))?;
+    if !response.status().is_success() {
+        return Err(format!(
+            "Halaman menjawab HTTP {} saat dipindai.",
+            response.status().as_u16()
+        ));
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_lowercase();
+    if !content_type.contains("html") && !content_type.is_empty() {
+        return Err(
+            "Link ini bukan halaman web HTML, jadi tidak ada daftar link di dalamnya."
+                .to_string(),
+        );
+    }
+    let final_url = response.url().clone();
+    let mut html_bytes = Vec::new();
+    response
+        .by_ref()
+        .take(2 * 1024 * 1024)
+        .read_to_end(&mut html_bytes)
+        .map_err(|error| format!("Isi halaman tidak terbaca: {error}"))?;
+    let html = String::from_utf8_lossy(&html_bytes).into_owned();
+    let title = {
+        let lower = html.to_lowercase();
+        lower.find("<title").and_then(|start| {
+            let content_start = html[start..].find('>')? + start + 1;
+            let content_end = lower[content_start..].find("</title>")? + content_start;
+            let value = xml_unescape(html[content_start..content_end].trim());
+            (!value.is_empty()).then_some(value)
+        })
+    };
+    let links = extract_html_file_links(&html, &final_url);
+    if links.is_empty() {
+        return Err(
+            "Tidak ketemu link file langsung di halaman ini. Kalau ini halaman video platform, pakai tombol Unduh biasa (yt-dlp)."
+                .to_string(),
+        );
+    }
+    // Ukuran/jenis lewat HEAD, sejajar terbatas, gagal = ukuran tidak diketahui.
+    let mut items: Vec<ScannedDownloadItem> = links
+        .iter()
+        .take(200)
+        .map(|link| {
+            let name = file_name_from_url(link)
+                .unwrap_or_else(|| "file-unduhan".to_string());
+            ScannedDownloadItem {
+                id: link.to_string(),
+                kind: download_file_kind(&name, None),
+                name,
+                relative_path: None,
+                url: Some(link.to_string()),
+                size_bytes: None,
+                content_type: None,
+            }
+        })
+        .collect();
+    std::thread::scope(|scope| {
+        for chunk in items.chunks_mut(16) {
+            let client = client.clone();
+            scope.spawn(move || {
+                for item in chunk {
+                    let Some(item_url) = item.url.clone() else {
+                        continue;
+                    };
+                    if let Ok(head) = client.head(&item_url).send()
+                        && head.status().is_success()
+                    {
+                        item.size_bytes = head.content_length();
+                        item.content_type = head
+                            .headers()
+                            .get(reqwest::header::CONTENT_TYPE)
+                            .and_then(|value| value.to_str().ok())
+                            .map(str::to_string);
+                        item.kind =
+                            download_file_kind(&item.name, item.content_type.as_deref());
+                    }
+                }
+            });
+        }
+    });
+    Ok(ScanDownloadLinkResult {
+        kind: "halaman-web".to_string(),
+        title,
+        message: format!(
+            "Ketemu {} link file di halaman ini. Centang yang mau diunduh.",
+            items.len()
+        ),
+        items,
+    })
+}
+
+/// Pindai link utama: folder publik Nextcloud/Zodia atau halaman web umum.
+pub fn scan_download_link_inner(
+    request: &ScanDownloadLinkRequest,
+) -> Result<ScanDownloadLinkResult, String> {
+    let url = validate_download_url(&request.url)?;
+    if let Some(share) = parse_nextcloud_share(&url) {
+        return scan_nextcloud_share(&url, &share);
+    }
+    match classify_url(&url, "video") {
+        DownloadEngine::Direct => {
+            let name = file_name_from_url(&url).unwrap_or_else(|| "file-unduhan".to_string());
+            Ok(ScanDownloadLinkResult {
+                kind: "file-langsung".to_string(),
+                title: None,
+                message: "Link ini file langsung, tinggal klik Unduh.".to_string(),
+                items: vec![ScannedDownloadItem {
+                    id: url.to_string(),
+                    kind: download_file_kind(&name, None),
+                    name,
+                    relative_path: None,
+                    url: Some(url.to_string()),
+                    size_bytes: None,
+                    content_type: None,
+                }],
+            })
+        }
+        _ => scan_web_page(&url),
+    }
+}
+
+fn stream_response_to_destination(
+    mut response: reqwest::blocking::Response,
+    destination: &Path,
+    progress: &mut dyn FnMut(DownloadProgress),
+    label: &str,
+    overall_done_before: u64,
+    overall_total: Option<u64>,
+) -> Result<u64, String> {
+    let part_path = {
+        let mut part = destination.as_os_str().to_owned();
+        part.push(".part");
+        PathBuf::from(part)
+    };
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part_path)
+        .map_err(|error| format!("Folder tujuan tidak bisa ditulis: {error}"))?;
+    let file_total = response.content_length();
+    let mut downloaded: u64 = 0;
+    let mut buffer = [0u8; 64 * 1024];
+    let mut last_emit = Instant::now();
+    let result = (|| -> Result<(), String> {
+        loop {
+            let read = response
+                .read(&mut buffer)
+                .map_err(|error| format!("Koneksi terputus saat mengunduh {label}: {error}"))?;
+            if read == 0 {
+                break;
+            }
+            downloaded += read as u64;
+            if downloaded > MAX_FOLDER_ZIP_BYTES {
+                return Err(format!(
+                    "File {label} melebihi batas aman {}.",
+                    format_bytes_id(MAX_FOLDER_ZIP_BYTES)
+                ));
+            }
+            file.write_all(&buffer[..read])
+                .map_err(|error| format!("Gagal menulis {label}: {error}"))?;
+            if last_emit.elapsed() >= Duration::from_millis(250) {
+                last_emit = Instant::now();
+                let percent = overall_total
+                    .filter(|total| *total > 0)
+                    .map(|total| {
+                        (overall_done_before + downloaded) as f64 * 100.0 / total as f64
+                    })
+                    .or_else(|| {
+                        file_total
+                            .filter(|total| *total > 0)
+                            .map(|total| downloaded as f64 * 100.0 / total as f64)
+                    });
+                progress(DownloadProgress {
+                    phase: "mengunduh".to_string(),
+                    percent,
+                    downloaded_bytes: Some(overall_done_before + downloaded),
+                    total_bytes: overall_total.or(file_total),
+                    speed_bps: None,
+                    eta_seconds: None,
+                    file_name: Some(label.to_string()),
+                    message: match percent {
+                        Some(value) => format!("Mengunduh {label}… {value:.1}%"),
+                        None => format!(
+                            "Mengunduh {label}… {}",
+                            format_bytes_id(downloaded)
+                        ),
+                    },
+                });
+            }
+        }
+        file.flush()
+            .map_err(|error| format!("Gagal menyelesaikan {label}: {error}"))?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(message) = result {
+        let _ = std::fs::remove_file(&part_path);
+        return Err(message);
+    }
+    std::fs::rename(&part_path, destination).map_err(|error| {
+        let _ = std::fs::remove_file(&part_path);
+        format!("Gagal memindahkan {label}: {error}")
+    })?;
+    Ok(downloaded)
+}
+
+/// Unduh file yang dicentang dari hasil pindai.
+pub fn download_selected_inner(
+    request: &DownloadSelectedRequest,
+    progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<DownloadFileResult, String> {
+    let url = validate_download_url(&request.url)?;
+    let output_dir = PathBuf::from(request.output_dir.trim());
+    if !output_dir.is_dir() {
+        return Err(format!(
+            "Folder tujuan tidak ditemukan: {}. Pilih folder yang sudah ada.",
+            request.output_dir.trim()
+        ));
+    }
+    if request.items.is_empty() {
+        return Err("Belum ada file yang dicentang.".to_string());
+    }
+    if request.items.len() > MAX_ZIP_ENTRIES {
+        return Err("Terlalu banyak file dipilih sekaligus.".to_string());
+    }
+    let overall_total: Option<u64> = {
+        let known: Vec<u64> = request
+            .items
+            .iter()
+            .filter_map(|item| item.size_bytes)
+            .collect();
+        if known.len() == request.items.len() {
+            Some(known.iter().sum())
+        } else {
+            None
+        }
+    };
+    let mut files: Vec<DownloadedFile> = Vec::new();
+    let mut done_bytes: u64 = 0;
+
+    if let Some(share) = parse_nextcloud_share(&url) {
+        let client = reqwest::blocking::Client::builder()
+            .user_agent("LemoStudio/0.1")
+            .connect_timeout(Duration::from_secs(30))
+            .build()
+            .map_err(|error| format!("Tidak bisa menyiapkan pengunduh: {error}"))?;
+        for (index, item) in request.items.iter().enumerate() {
+            let relative = item
+                .relative_path
+                .as_deref()
+                .ok_or_else(|| "File pilihan tidak punya path folder publik.".to_string())?;
+            let safe = safe_zip_entry_path(relative)
+                .ok_or_else(|| format!("Path file tidak aman: {relative}"))?;
+            let parent = match safe.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => output_dir.join(parent),
+                _ => output_dir.clone(),
+            };
+            std::fs::create_dir_all(&parent)
+                .map_err(|error| format!("Gagal membuat subfolder tujuan: {error}"))?;
+            let file_name = safe
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| item.name.clone());
+            let destination =
+                unique_destination(&parent, &file_name, &|candidate| candidate.exists());
+            progress(DownloadProgress::simple(
+                "mengunduh",
+                format!(
+                    "Mengunduh {} ({}/{})…",
+                    item.name,
+                    index + 1,
+                    request.items.len()
+                ),
+            ));
+            // Endpoint utama WebDAV, cadangan endpoint download lama.
+            let mut legacy = url.clone();
+            legacy.set_fragment(None);
+            let legacy_path = if share.uses_index_php {
+                format!("{}/index.php/s/{}/download", share.base_path, share.token)
+            } else {
+                format!("{}/s/{}/download", share.base_path, share.token)
+            };
+            legacy.set_path(&legacy_path);
+            {
+                let (parent_part, file_part) = match relative.rsplit_once('/') {
+                    Some((parent, file)) => (format!("/{parent}"), file.to_string()),
+                    None => ("/".to_string(), relative.to_string()),
+                };
+                let mut pairs = legacy.query_pairs_mut();
+                pairs.clear();
+                pairs.append_pair("path", &parent_part);
+                pairs.append_pair("files", &file_part);
+            }
+            let endpoints = [
+                nextcloud_webdav_url(&url, &share, Some(relative)),
+                legacy,
+            ];
+            let mut downloaded: Option<u64> = None;
+            let mut last_reason = String::new();
+            for endpoint in endpoints {
+                match client
+                    .get(endpoint)
+                    .header("X-Requested-With", "XMLHttpRequest")
+                    .send()
+                {
+                    Ok(response) if response.status().is_success() => {
+                        let content_type = response
+                            .headers()
+                            .get(reqwest::header::CONTENT_TYPE)
+                            .and_then(|value| value.to_str().ok())
+                            .unwrap_or("")
+                            .to_lowercase();
+                        if content_type.contains("text/html") {
+                            last_reason =
+                                "server mengembalikan halaman web".to_string();
+                            continue;
+                        }
+                        downloaded = Some(stream_response_to_destination(
+                            response,
+                            &destination,
+                            progress,
+                            &item.name,
+                            done_bytes,
+                            overall_total,
+                        )?);
+                        break;
+                    }
+                    Ok(response) => {
+                        last_reason = format!("HTTP {}", response.status().as_u16());
+                    }
+                    Err(error) => {
+                        last_reason = error.to_string();
+                    }
+                }
+            }
+            let Some(bytes) = downloaded else {
+                return Err(format!(
+                    "File {} tidak bisa diunduh ({last_reason}).",
+                    item.name
+                ));
+            };
+            done_bytes += bytes;
+            if let Some(info) = downloaded_file_info(&destination) {
+                files.push(info);
+            }
+        }
+    } else {
+        for (index, item) in request.items.iter().enumerate() {
+            let item_url_text = item
+                .url
+                .as_deref()
+                .ok_or_else(|| "File pilihan tidak punya URL.".to_string())?;
+            let item_url = validate_download_url(item_url_text)?;
+            progress(DownloadProgress::simple(
+                "mengunduh",
+                format!(
+                    "Mengunduh {} ({}/{})…",
+                    item.name,
+                    index + 1,
+                    request.items.len()
+                ),
+            ));
+            let item_request = DownloadFileRequest {
+                url: item_url_text.to_string(),
+                output_dir: request.output_dir.clone(),
+                quality: "best".to_string(),
+                mode: "video".to_string(),
+                playlist: false,
+            };
+            let result = if parse_nextcloud_share(&item_url).is_some() {
+                download_nextcloud_share(&item_url, &item_request, progress)?
+            } else if classify_url(&item_url, "video") == DownloadEngine::Direct {
+                download_direct(&item_url, &item_request, progress)?
+            } else {
+                return Err(format!(
+                    "Link pilihan {} bukan file langsung, tidak diunduh demi keamanan.",
+                    item.name
+                ));
+            };
+            done_bytes += result.files.iter().map(|file| file.size_bytes).sum::<u64>();
+            files.extend(result.files);
+        }
+    }
+
+    let message = format!(
+        "Selesai: {} file pilihan terunduh ke {}",
+        files.len(),
+        request.output_dir.trim()
+    );
+    let mut done = DownloadProgress::simple("selesai", message.clone());
+    done.percent = Some(100.0);
+    done.downloaded_bytes = Some(done_bytes);
+    done.total_bytes = overall_total;
+    progress(done);
+    Ok(DownloadFileResult {
+        ok: true,
+        engine: "pilihan".to_string(),
+        files,
+        output_dir: request.output_dir.clone(),
+        message,
+    })
+}
+
+// --- Analisa audio dulu: ambil audio ringan sebelum unduh video ---
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtractRemoteAudioRequest {
+    /// Link utama (folder publik / file langsung / halaman file).
+    pub url: String,
+    /// Path relatif file di folder publik, bila dari hasil pindai.
+    #[serde(default)]
+    pub relative_path: Option<String>,
+    /// URL file langsung, bila dari hasil pindai halaman web.
+    #[serde(default)]
+    pub file_url: Option<String>,
+    pub output_dir: String,
+    #[serde(default)]
+    pub file_name: Option<String>,
+}
+
+fn find_ffmpeg_program() -> Option<String> {
+    if let Ok(value) = std::env::var("LEMO_FFMPEG")
+        && !value.trim().is_empty()
+    {
+        return Some(value.trim().to_string());
+    }
+    let names: &[&str] = if cfg!(windows) {
+        &["ffmpeg.exe", "ffmpeg"]
+    } else {
+        &["ffmpeg"]
+    };
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        for name in names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().into_owned());
+            }
+        }
+    }
+    None
+}
+
+/// Argumen FFmpeg ambil audio ringan (mono 16 kHz) dari URL streaming.
+/// Murni untuk unit test; URL selalu sesudah `-i`, protokol dibatasi.
+pub fn build_remote_audio_args(source_url: &str, output_path: &Path) -> Vec<String> {
+    vec![
+        "-nostdin".into(),
+        "-hide_banner".into(),
+        "-loglevel".into(),
+        "error".into(),
+        "-protocol_whitelist".into(),
+        "file,http,https,tcp,tls,crypto".into(),
+        "-i".into(),
+        source_url.to_string(),
+        "-vn".into(),
+        "-ac".into(),
+        "1".into(),
+        "-ar".into(),
+        "16000".into(),
+        "-b:a".into(),
+        "48k".into(),
+        "-y".into(),
+        output_path.to_string_lossy().into_owned(),
+    ]
+}
+
+/// Ambil audio saja dari file video jarak jauh tanpa mengunduh videonya
+/// utuh, sejauh server mendukung streaming/range. Folder publik
+/// Nextcloud/Zodia tidak menyediakan endpoint audio-saja, jadi FFmpeg
+/// membaca stream file-nya dan hanya menyimpan audionya; bila server
+/// menolak streaming, error menjelaskan batas itu dan pengguna diarahkan
+/// memakai metadata hasil pindai atau mengunduh videonya/proxy dulu.
+pub fn extract_remote_audio_inner(
+    request: &ExtractRemoteAudioRequest,
+    progress: &mut dyn FnMut(DownloadProgress),
+) -> Result<DownloadFileResult, String> {
+    let url = validate_download_url(&request.url)?;
+    let output_dir = PathBuf::from(request.output_dir.trim());
+    if !output_dir.is_dir() {
+        return Err(format!(
+            "Folder tujuan tidak ditemukan: {}. Pilih folder yang sudah ada.",
+            request.output_dir.trim()
+        ));
+    }
+    let source_url = if let Some(share) = parse_nextcloud_share(&url) {
+        let relative = request.relative_path.as_deref().ok_or_else(|| {
+            "Pindai folder publik dulu lalu pilih file videonya untuk analisa audio.".to_string()
+        })?;
+        if safe_zip_entry_path(relative).is_none() {
+            return Err(format!("Path file tidak aman: {relative}"));
+        }
+        nextcloud_webdav_url(&url, &share, Some(relative))
+    } else if let Some(file_url) = request.file_url.as_deref() {
+        validate_download_url(file_url)?
+    } else if classify_url(&url, "video") == DownloadEngine::Direct {
+        url.clone()
+    } else {
+        return Err(
+            "Link platform video tidak bisa diambil audionya lewat streaming langsung di sini. Pakai Mode Audio saja (MP3) untuk ambil audionya dulu, lalu transkrip."
+                .to_string(),
+        );
+    };
+    let ffmpeg = find_ffmpeg_program().ok_or_else(|| {
+        "FFmpeg tidak ditemukan, padahal dibutuhkan untuk mengambil audio ringan. Install FFmpeg lalu coba lagi.".to_string()
+    })?;
+    let analysis_dir = output_dir.join("analisa-audio");
+    std::fs::create_dir_all(&analysis_dir)
+        .map_err(|error| format!("Gagal membuat folder analisa-audio: {error}"))?;
+    let stem = request
+        .file_name
+        .as_deref()
+        .and_then(sanitize_file_name)
+        .map(|name| {
+            split_extension(&name)
+                .0
+                .to_string()
+        })
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "audio-analisa".to_string());
+    let destination = unique_destination(
+        &analysis_dir,
+        &format!("{stem}-audio.mp3"),
+        &|candidate| candidate.exists(),
+    );
+    progress(DownloadProgress::simple(
+        "mengunduh",
+        "Mengambil audio ringan saja (mono 16 kHz) untuk dianalisa, video belum diunduh…",
+    ));
+    let args = build_remote_audio_args(source_url.as_str(), &destination);
+    let mut command = Command::new(&ffmpeg);
+    command
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console_window(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| format!("Tidak bisa menjalankan FFmpeg: {error}"))?;
+    let deadline = Instant::now() + Duration::from_secs(600);
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {
+                if Instant::now() > deadline {
+                    let _ = child.kill();
+                    let _ = std::fs::remove_file(&destination);
+                    return Err(
+                        "Ambil audio kelamaan (lebih dari 10 menit) dan dibatalkan. Server mungkin tidak mendukung streaming/range; pakai metadata hasil pindai atau unduh videonya dulu."
+                            .to_string(),
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(&destination);
+                return Err(format!("Proses FFmpeg berhenti tidak wajar: {error}"));
+            }
+        }
+    };
+    let mut stderr_text = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut stderr_text);
+    }
+    let info = downloaded_file_info(&destination);
+    if !status.success() || info.as_ref().is_none_or(|file| file.size_bytes == 0) {
+        let _ = std::fs::remove_file(&destination);
+        let tail: String = stderr_text
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .last()
+            .unwrap_or("FFmpeg gagal tanpa pesan.")
+            .chars()
+            .take(240)
+            .collect();
+        return Err(format!(
+            "Audio saja tidak bisa diambil dari sumber ini ({tail}). Folder Zodia/Nextcloud memang tidak punya endpoint audio-saja; kalau streaming ditolak server, pakai metadata hasil pindai (nama/ukuran/jenis) untuk memilih, atau unduh videonya/proxy dulu baru analisa."
+        ));
+    }
+    let info = info.expect("info checked above");
+    let message = format!(
+        "Audio ringan siap dianalisa: {} ({}) — video belum diunduh",
+        info.file_name,
+        format_bytes_id(info.size_bytes)
+    );
+    let mut done = DownloadProgress::simple("selesai", message.clone());
+    done.percent = Some(100.0);
+    progress(done);
+    Ok(DownloadFileResult {
+        ok: true,
+        engine: "audio-dulu".to_string(),
+        files: vec![info],
+        output_dir: request.output_dir.clone(),
+        message,
+    })
+}
+
 pub fn format_bytes_id(bytes: u64) -> String {
     const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut value = bytes as f64;
@@ -1467,6 +3090,7 @@ pub fn download_file_inner(
     }
     match classify_url(&url, &request.mode) {
         DownloadEngine::Direct => download_direct(&url, request, progress),
+        DownloadEngine::NextcloudShare => download_nextcloud_share(&url, request, progress),
         DownloadEngine::YtDlp => {
             let install = find_ytdlp().ok_or_else(|| YTDLP_INSTALL_HINT.to_string())?;
             download_with_ytdlp(&install, request, url.as_str(), progress)
@@ -1706,6 +3330,53 @@ pub async fn check_ytdlp_update() -> Result<YtDlpUpdateCheck, String> {
     tauri::async_runtime::spawn_blocking(check_ytdlp_update_inner)
         .await
         .map_err(|error| format!("Pengecekan update yt-dlp berhenti tidak wajar: {error}"))?
+}
+
+/// Pindai link utama jadi daftar file (folder publik / halaman web).
+/// Frontend: `invoke('scan_download_link', { request })`.
+#[tauri::command]
+pub async fn scan_download_link(
+    request: ScanDownloadLinkRequest,
+) -> Result<ScanDownloadLinkResult, String> {
+    tauri::async_runtime::spawn_blocking(move || scan_download_link_inner(&request))
+        .await
+        .map_err(|error| format!("Pemindaian link berhenti tidak wajar: {error}"))?
+}
+
+/// Unduh file yang dicentang dari hasil pindai, dengan progress event sama.
+#[tauri::command]
+pub async fn download_selected_files(
+    app: tauri::AppHandle,
+    request: DownloadSelectedRequest,
+) -> Result<DownloadFileResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut emit = |update: DownloadProgress| {
+            if let Err(error) = app.emit(DOWNLOAD_PROGRESS_EVENT, update) {
+                eprintln!("Tidak bisa mengirim progress unduhan ke UI: {error}");
+            }
+        };
+        download_selected_inner(&request, &mut emit)
+    })
+    .await
+    .map_err(|error| format!("Proses unduhan pilihan berhenti tidak wajar: {error}"))?
+}
+
+/// Ambil audio ringan saja untuk analisa sebelum unduh video terpilih.
+#[tauri::command]
+pub async fn extract_remote_audio(
+    app: tauri::AppHandle,
+    request: ExtractRemoteAudioRequest,
+) -> Result<DownloadFileResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut emit = |update: DownloadProgress| {
+            if let Err(error) = app.emit(DOWNLOAD_PROGRESS_EVENT, update) {
+                eprintln!("Tidak bisa mengirim progress unduhan ke UI: {error}");
+            }
+        };
+        extract_remote_audio_inner(&request, &mut emit)
+    })
+    .await
+    .map_err(|error| format!("Proses ambil audio berhenti tidak wajar: {error}"))?
 }
 
 /// Update yt-dlp sesuai cara install terdeteksi. UI wajib minta
@@ -2065,6 +3736,320 @@ mod tests {
             parse_github_latest_release(&serde_json::json!({"message": "Not Found"})),
             None
         );
+    }
+
+    #[test]
+    fn detects_nextcloud_share_links_and_endpoints() {
+        let zodia =
+            validate_download_url("https://zodia.mybati.co.id/index.php/s/2rHzSek2fR3pez5")
+                .unwrap();
+        assert_eq!(classify_url(&zodia, "video"), DownloadEngine::NextcloudShare);
+        let share = parse_nextcloud_share(&zodia).unwrap();
+        assert_eq!(share.token, "2rHzSek2fR3pez5");
+        assert_eq!(share.base_path, "");
+        assert!(share.uses_index_php);
+        let endpoints = nextcloud_download_endpoints(&zodia, &share);
+        assert_eq!(
+            endpoints[0].as_str(),
+            "https://zodia.mybati.co.id/public.php/dav/files/2rHzSek2fR3pez5"
+        );
+        assert_eq!(
+            endpoints[1].as_str(),
+            "https://zodia.mybati.co.id/index.php/s/2rHzSek2fR3pez5/download"
+        );
+
+        let subpath =
+            validate_download_url("https://cloud.example.com/nextcloud/s/AbCd1234EfGh5678?path=/footage/hook")
+                .unwrap();
+        let share = parse_nextcloud_share(&subpath).unwrap();
+        assert_eq!(share.base_path, "/nextcloud");
+        assert!(!share.uses_index_php);
+        let endpoints = nextcloud_download_endpoints(&subpath, &share);
+        assert_eq!(
+            endpoints[0].as_str(),
+            "https://cloud.example.com/nextcloud/public.php/dav/files/AbCd1234EfGh5678/footage/hook"
+        );
+        assert!(endpoints[1].as_str().contains("/nextcloud/s/AbCd1234EfGh5678/download"));
+
+        // Bukan link share: platform dan file langsung tetap ke mesin lain.
+        let youtube = validate_download_url("https://www.youtube.com/watch?v=abc").unwrap();
+        assert_eq!(classify_url(&youtube, "video"), DownloadEngine::YtDlp);
+        let direct = validate_download_url("https://example.com/s/video.mp4").unwrap();
+        assert_eq!(classify_url(&direct, "video"), DownloadEngine::Direct);
+    }
+
+    #[test]
+    fn zip_entry_paths_reject_traversal() {
+        assert_eq!(
+            safe_zip_entry_path("footage/hook wajib.mp4"),
+            Some(PathBuf::from("footage").join("hook wajib.mp4"))
+        );
+        assert_eq!(safe_zip_entry_path("../jahat.exe"), None);
+        assert_eq!(safe_zip_entry_path("footage/../../jahat.exe"), None);
+        assert_eq!(safe_zip_entry_path("/etc/passwd"), None);
+        assert_eq!(safe_zip_entry_path("C:\\Windows\\jahat.exe"), None);
+        assert_eq!(safe_zip_entry_path("..\\jahat.exe"), None);
+    }
+
+    fn temp_test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lemo-downloader-test-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn make_test_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, bytes) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(bytes).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn extracts_zip_safely_without_overwrite() {
+        let dir = temp_test_dir("extract");
+        std::fs::write(dir.join("video.mp4"), b"lama").unwrap();
+        let zip_path = dir.join("arsip.zip");
+        std::fs::write(
+            &zip_path,
+            make_test_zip(&[
+                ("video.mp4", b"baru"),
+                ("footage/hook.mp4", b"hook"),
+                ("../jahat.txt", b"jahat"),
+            ]),
+        )
+        .unwrap();
+        let mut phases = Vec::new();
+        let extracted = extract_zip_archive(&zip_path, &dir, &mut |update| {
+            phases.push(update.phase);
+        })
+        .unwrap();
+        assert_eq!(extracted.files.len(), 2);
+        assert_eq!(extracted.skipped_unsafe, 1);
+        assert_eq!(std::fs::read(dir.join("video.mp4")).unwrap(), b"lama");
+        assert_eq!(std::fs::read(dir.join("video (1).mp4")).unwrap(), b"baru");
+        assert_eq!(
+            std::fs::read(dir.join("footage").join("hook.mp4")).unwrap(),
+            b"hook"
+        );
+        assert!(!dir.parent().unwrap().join("jahat.txt").exists());
+        assert!(phases.iter().any(|phase| phase == "mengekstrak"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn downloads_public_folder_from_mock_nextcloud() {
+        use std::io::{Read as _, Write as _};
+        let zip_bytes = make_test_zip(&[
+            ("ASSET HOOK DAN FOOTAGE WAJIB/clara black.mp4", b"video-clara"),
+            ("ASSET HOOK DAN FOOTAGE WAJIB/leona cream.mov", b"video-leona"),
+        ]);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0u8; 1024];
+            loop {
+                let read = stream.read(&mut buffer).unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let request_text = String::from_utf8_lossy(&request).into_owned();
+            assert!(
+                request_text.contains("GET /public.php/dav/files/AbCd1234EfGh5678 "),
+                "request: {request_text}"
+            );
+            assert!(request_text.to_lowercase().contains("accept: application/zip"));
+            let header = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename=\"folder.zip\"\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                zip_bytes.len()
+            );
+            stream.write_all(header.as_bytes()).unwrap();
+            stream.write_all(&zip_bytes).unwrap();
+        });
+
+        let dir = temp_test_dir("mock-nextcloud");
+        let request = DownloadFileRequest {
+            url: format!("http://127.0.0.1:{port}/index.php/s/AbCd1234EfGh5678"),
+            output_dir: dir.to_string_lossy().into_owned(),
+            quality: "best".to_string(),
+            mode: "video".to_string(),
+            playlist: true,
+        };
+        let mut phases = Vec::new();
+        let result = download_file_inner(&request, &mut |update| phases.push(update.phase))
+            .unwrap();
+        server.join().unwrap();
+        assert_eq!(result.engine, "folder-publik");
+        assert_eq!(result.files.len(), 2);
+        assert!(dir
+            .join("ASSET HOOK DAN FOOTAGE WAJIB")
+            .join("clara black.mp4")
+            .is_file());
+        assert!(phases.iter().any(|phase| phase == "mengunduh"));
+        assert!(phases.iter().any(|phase| phase == "mengekstrak"));
+        // Arsip sementara dibuang sesudah ekstrak.
+        assert!(!dir.join(".lemo-folder-unduhan.zip.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_propfind_and_html_links() {
+        let share = parse_nextcloud_share(
+            &validate_download_url("https://zodia.mybati.co.id/index.php/s/2rHzSek2fR3pez5")
+                .unwrap(),
+        )
+        .unwrap();
+        let xml = r#"<?xml version="1.0"?>
+<d:multistatus xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
+  <d:response>
+    <d:href>/public.php/dav/files/2rHzSek2fR3pez5/</d:href>
+    <d:propstat><d:prop>
+      <d:displayname>ASSET HOOK DAN FOOTAGE WAJIB</d:displayname>
+      <d:resourcetype><d:collection/></d:resourcetype>
+    </d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/public.php/dav/files/2rHzSek2fR3pez5/clara%20black.mp4</d:href>
+    <d:propstat><d:prop>
+      <d:displayname>clara black.mp4</d:displayname>
+      <d:getcontentlength>2097152</d:getcontentlength>
+      <d:getcontenttype>video/mp4</d:getcontenttype>
+      <d:resourcetype/>
+    </d:prop></d:propstat>
+  </d:response>
+  <d:response>
+    <d:href>/public.php/dav/files/2rHzSek2fR3pez5/sub/leona.mov</d:href>
+    <d:propstat><d:prop>
+      <d:displayname>leona.mov</d:displayname>
+      <d:getcontentlength>1048576</d:getcontentlength>
+      <d:getcontenttype>video/quicktime</d:getcontenttype>
+    </d:prop></d:propstat>
+  </d:response>
+</d:multistatus>"#;
+        let (title, items) = parse_nextcloud_propfind(xml, &share);
+        assert_eq!(title.as_deref(), Some("ASSET HOOK DAN FOOTAGE WAJIB"));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].relative_path.as_deref(), Some("clara black.mp4"));
+        assert_eq!(items[0].size_bytes, Some(2097152));
+        assert_eq!(items[0].kind, "Video");
+        assert_eq!(items[1].relative_path.as_deref(), Some("sub/leona.mov"));
+
+        let base = validate_download_url("https://example.com/campaign/").unwrap();
+        let links = extract_html_file_links(
+            r#"<a href="footage/clara.mp4">a</a><img src='/img/cover.jpg'><a href="https://www.youtube.com/watch?v=x">yt</a><a href="footage/clara.mp4">dup</a>"#,
+            &base,
+        );
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].as_str(), "https://example.com/campaign/footage/clara.mp4");
+    }
+
+    #[test]
+    fn scans_and_downloads_selected_from_mock_nextcloud() {
+        use std::io::{Read as _, Write as _};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            // 1) PROPFIND daftar file, 2) GET file terpilih.
+            for round in 0..2 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 2048];
+                loop {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                    if let Some(header_end) = request
+                        .windows(4)
+                        .position(|window| window == b"\r\n\r\n")
+                    {
+                        let headers = String::from_utf8_lossy(&request[..header_end])
+                            .to_lowercase();
+                        let content_length = headers
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length:"))
+                            .and_then(|value| value.trim().parse::<usize>().ok())
+                            .unwrap_or(0);
+                        if request.len() >= header_end + 4 + content_length {
+                            break;
+                        }
+                    }
+                }
+                let request_text = String::from_utf8_lossy(&request).into_owned();
+                if round == 0 {
+                    assert!(request_text.starts_with("PROPFIND /public.php/dav/files/AbCd1234EfGh5678 "));
+                    let xml = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
+<d:response><d:href>/public.php/dav/files/AbCd1234EfGh5678/</d:href><d:propstat><d:prop><d:displayname>Folder Campaign</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
+<d:response><d:href>/public.php/dav/files/AbCd1234EfGh5678/clara.mp4</d:href><d:propstat><d:prop><d:displayname>clara.mp4</d:displayname><d:getcontentlength>11</d:getcontentlength><d:getcontenttype>video/mp4</d:getcontenttype></d:prop></d:propstat></d:response>
+<d:response><d:href>/public.php/dav/files/AbCd1234EfGh5678/leona.mp4</d:href><d:propstat><d:prop><d:displayname>leona.mp4</d:displayname><d:getcontentlength>11</d:getcontentlength><d:getcontenttype>video/mp4</d:getcontenttype></d:prop></d:propstat></d:response>
+</d:multistatus>"#;
+                    let header = format!(
+                        "HTTP/1.1 207 Multi-Status\r\nContent-Type: application/xml\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        xml.len()
+                    );
+                    stream.write_all(header.as_bytes()).unwrap();
+                    stream.write_all(xml.as_bytes()).unwrap();
+                } else {
+                    assert!(request_text.starts_with("GET /public.php/dav/files/AbCd1234EfGh5678/leona.mp4 "));
+                    let body = b"video-leona";
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(header.as_bytes()).unwrap();
+                    stream.write_all(body).unwrap();
+                }
+            }
+        });
+        let url = format!("http://127.0.0.1:{port}/index.php/s/AbCd1234EfGh5678");
+        let scan = scan_download_link_inner(&ScanDownloadLinkRequest { url: url.clone() })
+            .unwrap();
+        assert_eq!(scan.kind, "folder-publik");
+        assert_eq!(scan.items.len(), 2);
+        let dir = temp_test_dir("mock-scan-selected");
+        let selected = vec![scan.items[1].clone()];
+        let result = download_selected_inner(
+            &DownloadSelectedRequest {
+                url,
+                output_dir: dir.to_string_lossy().into_owned(),
+                items: selected,
+            },
+            &mut |_| {},
+        )
+        .unwrap();
+        server.join().unwrap();
+        assert_eq!(result.files.len(), 1);
+        assert_eq!(std::fs::read(dir.join("leona.mp4")).unwrap(), b"video-leona");
+        assert!(!dir.join("clara.mp4").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn remote_audio_args_are_light_and_safe() {
+        let args = build_remote_audio_args(
+            "https://zodia.mybati.co.id/public.php/dav/files/token/clara.mp4",
+            Path::new("/tmp/analisa/clara-audio.mp3"),
+        );
+        let joined = args.join(" ");
+        assert!(joined.contains("-vn -ac 1 -ar 16000 -b:a 48k"));
+        assert!(joined.contains("-protocol_whitelist file,http,https,tcp,tls,crypto"));
+        let input_index = args.iter().position(|arg| arg == "-i").unwrap();
+        assert!(args[input_index + 1].starts_with("https://"));
     }
 
     #[test]
