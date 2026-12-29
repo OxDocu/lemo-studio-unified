@@ -10,6 +10,9 @@ import {
   buildDescription,
   combinationCaptions,
   combinationDuration,
+  hookBoxLines,
+  normalizeVariation,
+  renderVariationFor,
   duplicatePieceIds,
   localMarks,
   normalizeCaptionByRole,
@@ -419,4 +422,25 @@ test('cover otomatis: teks hook/judul tampil 2-3 detik pertama', async () => {
   // Hook pendek tetap minimal 2 detik, hook panjang maksimal 3 detik.
   assert.equal(hookTextSeconds({ ...combo, plan: [{ piece: combo.hook, duration: 1 }] }), 2)
   assert.equal(hookTextSeconds({ ...combo, plan: [{ piece: combo.hook, duration: 9 }] }), 3)
+})
+
+
+test('kotak hook ala Canva: baris mengikuti panjang kalimat, warna beda tiap klip', () => {
+  assert.deepEqual(hookBoxLines('Stop jangan beli heels sebelum lihat ini'),
+    ['Stop jangan beli heels', 'sebelum lihat ini'])
+  assert.deepEqual(hookBoxLines('Heels nyaman!'), ['Heels nyaman!'])
+  assert.deepEqual(hookBoxLines(''), [])
+  const combo = { hook: { text: 'Stop jangan beli heels sebelum lihat ini' } }
+  const boxes = [0, 1, 2, 3].map((i) => renderVariationFor(combo, i).hookBoxColor)
+  assert.equal(new Set(boxes).size, 4)
+  for (let i = 0; i < 8; i++) {
+    const v = renderVariationFor(combo, i)
+    assert.match(v.hookBoxColor, /^#[0-9a-f]{6}$/)
+    assert.notEqual(v.hookBoxColor, v.hookTextColor)
+  }
+  // Variasi tersimpan lama tanpa warna kotak diisi dari preset.
+  const old = { ...renderVariationFor(combo, 2), hookBoxColor: undefined, hookTextColor: undefined }
+  const fixed = normalizeVariation(old)
+  assert.equal(fixed.hookBoxColor, renderVariationFor(combo, 2).hookBoxColor)
+  assert.equal(fixed.hookTextColor, renderVariationFor(combo, 2).hookTextColor)
 })

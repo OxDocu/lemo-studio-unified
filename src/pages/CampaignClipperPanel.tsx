@@ -16,10 +16,12 @@ import {
   combinationCaptions,
   combinationDuration,
   duplicatePieceIds,
+  hookBoxLines,
   hookTextSeconds,
   localMarks,
   neutralVariation,
   normalizeCaptionByRole,
+  normalizeVariation,
   renderVariationFor,
   variationSummary,
   piecePreviewRelative,
@@ -207,9 +209,9 @@ export function CampaignClipperPanel() {
   // Variasi tiap klip final: yang sudah tersimpan dipakai lagi persis,
   // yang baru dapat preset berikutnya. Preview dan render memakai ini.
   const variationFor = (combo: typeof combinations[number], index: number): RenderVariation =>
-    variationsEnabled
+    normalizeVariation(variationsEnabled
       ? (renderVariations[combo.id] ?? renderVariationFor(combo, index))
-      : neutralVariation(combo)
+      : neutralVariation(combo))
   const currentVariation = currentCombo
     ? variationFor(currentCombo, Math.min(comboIndex, Math.max(0, combinations.length - 1)))
     : null
@@ -1384,7 +1386,7 @@ export function CampaignClipperPanel() {
           {approvedCount} potongan disetujui · {combinations.length} video final (maksimal {maxFinals}). Video yang sudah lengkap Hook + Isi/Ending{includeCta ? ' + CTA' : ''} jadi klip utuh dipendekin, tidak disambung video lain; yang kurang bagian baru digabung lintas video skor tinggi menyebar footage/produk. Skornya ikut menilai produk yang sama, Hook 3 detik pertama, dan suara/gambar bersih.
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
           {`Caption kita per kolom — Hook ${captionByRole.hook ? 'hidup' : 'mati'}, Isi/Ending ${captionByRole.isi ? 'hidup' : 'mati'}, CTA ${captionByRole.cta ? 'hidup' : 'mati'}; yang hidup terbakar di atas zona keranjang, yang mati pakai teks bawaan video sumber saja.`}
-          {variationsEnabled ? ' Variasi render hidup: tiap klip final crop/zoom, warna, posisi caption, dan teks hook 3 detik pertamanya beda dikit (tersimpan, preview mengikuti) biar tidak kelihatan konten berulang.' : ' Variasi render mati: semua klip final tampil apa adanya.'}
+          {variationsEnabled ? ' Variasi render hidup: tiap klip final crop/zoom, warna, posisi caption, dan teks hook kotak warna ala Canva 3 detik pertamanya beda dikit (tersimpan, preview mengikuti) biar tidak kelihatan konten berulang.' : ' Variasi render mati: semua klip final tampil apa adanya.'}
           {' '}Cover otomatis: teks hook/judul tampil 2–3 detik pertama dan frame cover JPG dibuat per klip final di folder hasil. Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
         <div className="campaign-grid">
@@ -1424,9 +1426,10 @@ export function CampaignClipperPanel() {
                 </div>
               )}
               {captionByRole.hook && currentCombo && currentVariation?.hookText && (currentCombo.plan.slice(0, comboPart).reduce((sum, row) => sum + row.duration, 0) + comboTime) < hookTextSeconds(currentCombo) && (
-                <div className="campaign-hook-text"
-                  style={{ top: `${currentVariation.hookTopPercent}%`, color: currentVariation.hookColor }}>
-                  {currentVariation.hookText}
+                <div className="campaign-hook-text" style={{ top: `${currentVariation.hookTopPercent}%` }}>
+                  {hookBoxLines(currentVariation.hookText).map((line, lineIndex) => (
+                    <span key={`${lineIndex}-${line}`} style={{ background: currentVariation.hookBoxColor, color: currentVariation.hookTextColor }}>{line}</span>
+                  ))}
                 </div>
               )}
               {comboParts[comboPart] && captionByRole[comboParts[comboPart].role] && activeCaption(comboParts[comboPart], comboTime) && (
