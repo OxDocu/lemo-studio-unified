@@ -14,6 +14,21 @@ use std::io::Write;
 use std::process::Stdio;
 
 const ENGINES: [&str; 4] = ["single", "dual", "multi", "auto"];
+/// Model Whisper yang boleh dipilih di Pengaturan. `base` terlalu
+/// sering ngaco untuk audio campaign; bawaan aplikasi `small`.
+const WHISPER_MODELS: [&str; 3] = ["base", "small", "medium"];
+pub const DEFAULT_WHISPER_MODEL: &str = "small";
+
+fn valid_whisper_model(model: Option<&str>) -> Result<String, String> {
+    match model.map(str::trim).filter(|value| !value.is_empty()) {
+        None => Ok(DEFAULT_WHISPER_MODEL.to_string()),
+        Some(value) if WHISPER_MODELS.contains(&value) => Ok(value.to_string()),
+        Some(value) => Err(format!(
+            "Model Whisper {value:?} tidak dikenal. Pilihan: {}.",
+            WHISPER_MODELS.join(", ")
+        )),
+    }
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,14 +141,19 @@ pub fn transcribe_audio_path(
         "inputPath": input_path.to_string_lossy(),
         "initialPrompt": initial_prompt.chars().take(800).collect::<String>(),
         "language": "id",
+        "model": DEFAULT_WHISPER_MODEL,
     })
     .to_string();
     run_sidecar(app, "transcribe", Some(&payload))
 }
 
 #[tauri::command]
-pub fn clipper_probe(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
-    run_sidecar(&app, "probe", None)
+pub fn clipper_probe(
+    app: tauri::AppHandle,
+    model: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let payload = serde_json::json!({ "model": valid_whisper_model(model.as_deref())? }).to_string();
+    run_sidecar(&app, "probe", Some(&payload))
 }
 
 #[tauri::command]
@@ -158,7 +178,7 @@ pub fn run_clipper(
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_sidecar_response, validate_request, RunClipperRequest};
+    use super::{parse_sidecar_response, valid_whisper_model, validate_request, RunClipperRequest};
 
     fn request(input: &str, output: &str) -> RunClipperRequest {
         serde_json::from_value(serde_json::json!({
@@ -191,6 +211,14 @@ mod tests {
     }
 
     #[test]
+    fn whisper_model_defaults_small_and_rejects_unknown() {
+        assert_eq!(valid_whisper_model(None).unwrap(), "small");
+        assert_eq!(valid_whisper_model(Some("")).unwrap(), "small");
+        assert_eq!(valid_whisper_model(Some("medium")).unwrap(), "medium");
+        assert!(valid_whisper_model(Some("large-v3")).is_err());
+    }
+
+    #[test]
     fn parses_ok_and_error_responses() {
         let ok = parse_sidecar_response(br#"{"ok":true,"ready":false}"#, b"")
             .expect("ok response parses");
@@ -211,6 +239,12 @@ pub struct TranscribeRequest {
     pub input_path: String,
     #[serde(default)]
     pub language: Option<String>,
+    /// Model pilihan Pengaturan (base/small/medium); kosong = small.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// Prompt istilah campaign/produk supaya nama tidak salah dengar.
+    #[serde(default)]
+    pub initial_prompt: Option<String>,
 }
 
 /// Step 1: transcribe the source video/audio into segments + words.
@@ -225,7 +259,8 @@ pub fn clipper_transcribe(
     let payload = serde_json::json!({
         "inputPath": request.input_path,
         "language": request.language.unwrap_or_else(|| "id".to_string()),
-        "initialPrompt": "",
+        "model": valid_whisper_model(request.model.as_deref())?,
+        "initialPrompt": request.initial_prompt.unwrap_or_default().chars().take(800).collect::<String>(),
     })
     .to_string();
     run_sidecar(&app, "transcribe", Some(&payload))

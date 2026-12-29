@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { TranscriptSegment } from './transcript'
+import { getWhisperModel, type WhisperModel } from './whisperSettings'
 
 export type ReframeEngine = 'single' | 'dual' | 'multi' | 'auto'
 
@@ -56,8 +57,8 @@ export interface RunClipperResult {
   totalClips: number
 }
 
-export function clipperProbe(): Promise<ClipperProbe> {
-  return invoke<ClipperProbe>('clipper_probe')
+export function clipperProbe(model: WhisperModel = getWhisperModel()): Promise<ClipperProbe> {
+  return invoke<ClipperProbe>('clipper_probe', { model })
 }
 
 export function runClipper(
@@ -66,8 +67,19 @@ export function runClipper(
   return invoke<RunClipperResult>('run_clipper', { request })
 }
 
-export function clipperTranscribe(inputPath: string, language = 'id'): Promise<TranscriptResult> {
-  return invoke<TranscriptResult>('clipper_transcribe', { request: { inputPath, language } })
+export function clipperTranscribe(
+  inputPath: string,
+  language = 'id',
+  options: { model?: WhisperModel; initialPrompt?: string } = {},
+): Promise<TranscriptResult> {
+  return invoke<TranscriptResult>('clipper_transcribe', {
+    request: {
+      inputPath,
+      language,
+      model: options.model ?? getWhisperModel(),
+      initialPrompt: options.initialPrompt ?? '',
+    },
+  })
 }
 
 export function clipperAnalyze(request: {
