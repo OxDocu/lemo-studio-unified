@@ -54,6 +54,7 @@ interface Saved {
   hashtags: string
   tag: string
   includeCta: boolean
+  showCaptions?: boolean
   maxFinals: number
   targetDuration?: number
   pieces: CampaignPiece[]
@@ -100,6 +101,8 @@ export function CampaignClipperPanel() {
   const [hashtags, setHashtags] = useState(saved.hashtags ?? '')
   const [tag, setTag] = useState(saved.tag ?? '')
   const [includeCta, setIncludeCta] = useState(saved.includeCta ?? true)
+  // Saklar caption kita: bawaan hidup; matikan bila video sumber sudah ada teks bawaannya.
+  const [showCaptions, setShowCaptions] = useState(saved.showCaptions ?? true)
   // Bawaan 5 video final saja; simpanan lama (bawaan 30) sekali dipindah ke 5,
   // sesudah itu pilihan pengguna tersimpan seperti biasa.
   const [maxFinals, setMaxFinals] = useState(saved.maxFinalsDefault5 ? (saved.maxFinals ?? 5) : 5)
@@ -144,7 +147,7 @@ export function CampaignClipperPanel() {
 
   useEffect(() => {
     const data: Saved = {
-      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
+      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions, maxFinals, targetDuration, pieces,
       status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true,
     }
     try {
@@ -162,7 +165,7 @@ export function CampaignClipperPanel() {
         localStorage.setItem(storageKey, JSON.stringify(slim))
       } catch { /* tetap penuh: lanjut di memori */ }
     }
-  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
+  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions, maxFinals, targetDuration, pieces,
     status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
@@ -692,7 +695,7 @@ export function CampaignClipperPanel() {
           fileName: queue[i].label,
           piecePaths: combo.plan.map((row) => row.piece.cutPath as string),
           pieceDurations: combo.plan.map((row) => row.duration),
-          captions: combinationCaptions(combo),
+          captions: combinationCaptions(combo, showCaptions),
           description: queue[i].description,
         })
         renderOk += 1
@@ -715,6 +718,21 @@ export function CampaignClipperPanel() {
   })
 
   const previewSrc = (path?: string) => (path && isTauri() ? convertFileSrc(path) : '')
+
+  // Satu saklar caption kita untuk preview Tahap 1, preview gabungan, dan
+  // render final. Matikan bila video sumber sudah ada teks bawaannya.
+  const captionSwitch = (
+    <span className="campaign-caption-switch-wrap"
+      title="Caption kita hidup/mati. Matikan bila video sumber sudah ada teks bawaannya biar tidak dobel. Preview dan render final mengikuti.">
+      <button type="button" role="switch" aria-checked={showCaptions}
+        aria-label="Caption kita"
+        className={`campaign-caption-switch${showCaptions ? ' on' : ''}`}
+        onClick={() => setShowCaptions((v) => !v)}>
+        <span className="campaign-caption-switch-knob" />
+      </button>
+      Caption kita: {showCaptions ? 'Hidup' : 'Mati'}
+    </span>
+  )
 
   return (
     <div className="campaign-clipper">
@@ -915,6 +933,7 @@ export function CampaignClipperPanel() {
             disabled={!!busy || !approvedCount || !reviewDir.trim()}>
             <Scissors size={15} /> {busy === 'cut' ? 'Memotong mentah…' : `Potong mentah yang disetujui (${approvedCount})`}
           </button>
+          {captionSwitch}
           <span className="clipper-hint">{approvedCount} disetujui · {pendingCount} menunggu · {dupIds.size} duplikat ditandai · Skor AI tertinggi tampil duluan · Spasi play · panah ganti · Enter setuju · Delete buang</span>
         </div>
         <div className="campaign-grid">
@@ -985,7 +1004,7 @@ export function CampaignClipperPanel() {
                   )}
                 </div>
               )}
-              {activeCaption(currentPiece, reviewTime) && (
+              {showCaptions && activeCaption(currentPiece, reviewTime) && (
                 <div className="campaign-caption">{activeCaption(currentPiece, reviewTime)}</div>
               )}
             </div>
@@ -1040,6 +1059,9 @@ export function CampaignClipperPanel() {
             <input type="number" min={0} max={600} step={1} value={targetDuration}
               onChange={(e) => setTargetDuration(Math.max(0, Number(e.target.value)))} />
           </label>
+          <label className="form-field"><span>Caption kita (preview + render final)</span>
+            {captionSwitch}
+          </label>
         </div>
         <div className="path-field">
           <input value={outputDir} onChange={(e) => setOutputDir(e.target.value)}
@@ -1052,7 +1074,7 @@ export function CampaignClipperPanel() {
         <p className="clipper-hint">
           {approvedCount} potongan disetujui · {combinations.length} video final Hook + Isi/Ending{includeCta ? ' + CTA' : ''} dari kombinasi skor tertinggi (maksimal {maxFinals}).
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
-          Caption terbakar di atas zona keranjang, deskripsi + hashtag/tag wajib jadi file .txt.
+          {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'} Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
         <div className="campaign-grid">
           <div className="campaign-list">
@@ -1085,7 +1107,7 @@ export function CampaignClipperPanel() {
                   <span>Proxy ringan dibuat dulu biar preview gabungan bisa diputar.</span>
                 </div>
               )}
-              {activeCaption(comboParts[comboPart], comboTime) && (
+              {showCaptions && activeCaption(comboParts[comboPart], comboTime) && (
                 <div className="campaign-caption">{activeCaption(comboParts[comboPart], comboTime)}</div>
               )}
             </div>
