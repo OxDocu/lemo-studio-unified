@@ -1332,7 +1332,7 @@ export function CampaignClipperPanel() {
           </button>
         </div>
         <p className="clipper-hint">
-          {approvedCount} potongan disetujui · {combinations.length} video final Hook + Isi/Ending{includeCta ? ' + CTA' : ''} dari kombinasi skor tinggi yang menyebar footage/produk berbeda (maksimal {maxFinals}).
+          {approvedCount} potongan disetujui · {combinations.length} video final (maksimal {maxFinals}). Video yang sudah lengkap Hook + Isi/Ending{includeCta ? ' + CTA' : ''} jadi klip utuh dipendekin, tidak disambung video lain; yang kurang bagian baru digabung lintas video skor tinggi menyebar footage/produk.
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
           {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'} Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
@@ -1342,7 +1342,7 @@ export function CampaignClipperPanel() {
               <button key={combo.id} type="button"
                 className={index === comboIndex ? 'campaign-row selected' : 'campaign-row'}
                 onClick={() => { setComboIndex(index); setComboPart(0); setComboTime(0) }}>
-                <strong>Klip {index + 1} · perkiraan {combinationDuration(combo).toFixed(1)} detik{targetDuration > 0 ? ` (target ${targetDuration} detik)` : ''}</strong>
+                <strong>Klip {index + 1} · {combo.kind === 'utuh' ? 'Utuh 1 video' : 'Kombinasi'} · perkiraan {combinationDuration(combo).toFixed(1)} detik{targetDuration > 0 ? ` (target ${targetDuration} detik)` : ''}</strong>
                 <span className="campaign-meta">
                   Hook: {combo.hook.sourceName} ({combo.plan[0].duration.toFixed(1)}d) · Isi: {combo.isi.sourceName} ({combo.plan[1].duration.toFixed(1)}d)
                   {combo.cta ? ` · CTA: ${combo.cta.sourceName} (${combo.plan[2].duration.toFixed(1)}d)` : ' · tanpa CTA'}

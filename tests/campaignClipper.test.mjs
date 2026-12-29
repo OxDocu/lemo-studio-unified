@@ -274,3 +274,34 @@ test('batalkan proses panjang: hasil beres tersimpan, sisa belum diproses', () =
   assert.match(summary, /21 belum diproses/)
   assert.match(summary, /tidak diulang/)
 })
+
+test('video lengkap Hook+Isi+CTA jadi klip utuh dipendekin, kurang bagian baru kombinasi', () => {
+  const piece = (id, source, role, start, end, score) => ({
+    id, sourcePath: `/footage/${source}`, sourceName: source, role, start, end,
+    text: id, reason: '', score, status: 'approved', cutPath: `/review/${id}.mp4`, captions: [],
+  })
+  const pieces = [
+    // Lenora lengkap dalam satu video: utuh, Isi dipangkas ke target 30d.
+    piece('lenora-hook', 'lenora.mp4', 'hook', 0, 4, 90),
+    piece('lenora-isi', 'lenora.mp4', 'isi', 4, 44, 88),
+    piece('lenora-cta', 'lenora.mp4', 'cta', 44, 48, 92),
+    // Magie cuma Hook, Clara cuma Isi, Esther cuma CTA: baru digabung.
+    piece('magie-hook', 'magie.mp4', 'hook', 0, 4, 99),
+    piece('clara-isi', 'clara.mp4', 'isi', 0, 22, 99),
+    piece('esther-cta', 'esther.mp4', 'cta', 0, 4, 99),
+  ]
+  const combos = buildCombinations(pieces, true, 5, 30)
+  assert.equal(combos.length, 2)
+  // Utuh diprioritaskan duluan walau skor kombinasi lebih tinggi.
+  assert.equal(combos[0].kind, 'utuh')
+  assert.equal(combos[0].hook.sourcePath, '/footage/lenora.mp4')
+  assert.equal(combos[0].isi.sourcePath, '/footage/lenora.mp4')
+  assert.equal(combos[0].cta.sourcePath, '/footage/lenora.mp4')
+  assert.equal(combos[0].plannedDuration, 30)
+  assert.equal(combos[0].plan[1].duration, 22)
+  // Kombinasi hanya dari video kurang bagian, tidak memakai Lenora.
+  assert.equal(combos[1].kind, 'kombinasi')
+  assert.equal(combos[1].hook.id, 'magie-hook')
+  assert.equal(combos[1].isi.id, 'clara-isi')
+  assert.equal(combos[1].cta.id, 'esther-cta')
+})

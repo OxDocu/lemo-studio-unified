@@ -22,6 +22,8 @@ export interface CampaignPiece {
 
 export interface CampaignCombination {
   id: string
+  /** utuh = satu video sudah lengkap Hook+Isi+CTA, tidak disambung video lain. */
+  kind: 'utuh' | 'kombinasi'
   hook: CampaignPiece
   isi: CampaignPiece
   cta: CampaignPiece | null
@@ -198,10 +200,14 @@ export function localMarks(segments: TranscriptSegment[]): RoleMark[] {
 const pieceDuration = (piece: CampaignPiece) => Math.max(0, piece.end - piece.start)
 
 /**
- * Kombinasi Hook + Isi/Ending + CTA opsional.
+ * Aturan final Campaign Clipper:
+ * 1. Video yang transkripnya sudah lengkap Hook+Isi/Ending+CTA (CTA
+ *    bila dipakai) diprioritaskan jadi klip UTUH dari video itu saja,
+ *    dipendekin ke target durasi, TIDAK disambung video lain.
+ * 2. Video yang kurang bagian baru digabung lintas video (kombinasi),
+ *    skor tinggi menyebar footage/sumber/produk.
  * Target durasi > 0: Hook dan CTA dipakai utuh, Isi/Ending dipangkas
- * (atau dipakai semampunya) supaya total mendekati target; kombinasi
- * kombinasi skor tinggi dipilih menyebar footage/sumber/produk.
+ * supaya total mendekati target.
  */
 export function buildCombinations(
   pieces: CampaignPiece[],
@@ -210,33 +216,81 @@ export function buildCombinations(
   targetDuration = 0,
 ): CampaignCombination[] {
   const approved = pieces.filter((p) => p.status === 'approved' && p.cutPath)
-  const hooks = approved.filter((p) => p.role === 'hook')
-  const isis = approved.filter((p) => p.role === 'isi')
-  const ctas = approved.filter((p) => p.role === 'cta')
+  const allCtas = approved.filter((p) => p.role === 'cta')
+  const needCta = includeCta && allCtas.length > 0
+  const makeCombo = (
+    kind: CampaignCombination['kind'],
+    hook: CampaignPiece,
+    isi: CampaignPiece,
+    cta: CampaignPiece | null,
+  ): CampaignCombination => {
+    const hookDur = pieceDuration(hook)
+    const isiDur = pieceDuration(isi)
+    const ctaDur = cta ? pieceDuration(cta) : 0
+    let isiPlanned = isiDur
+    if (targetDuration > 0) {
+      const remaining = targetDuration - hookDur - ctaDur
+      isiPlanned = Math.min(isiDur, Math.max(Math.min(2, isiDur), remaining))
+    }
+    const plan = [
+      { piece: hook, duration: hookDur },
+      { piece: isi, duration: isiPlanned },
+      ...(cta ? [{ piece: cta, duration: ctaDur }] : []),
+    ]
+    return {
+      id: `${kind}__${hook.id}__${isi.id}__${cta?.id ?? 'tanpa-cta'}`,
+      kind, hook, isi, cta, plan,
+      plannedDuration: plan.reduce((sum, row) => sum + row.duration, 0),
+      targetDuration,
+    }
+  }
+  // Sumber lengkap: punya Hook + Isi (+ CTA bila dipakai) yang disetujui.
+  const bySource = new Map<string, CampaignPiece[]>()
+  for (const piece of approved) {
+    bySource.set(piece.sourcePath, [...(bySource.get(piece.sourcePath) ?? []), piece])
+  }
+  const completeSources = new Set<string>()
+  const whole: CampaignCombination[] = []
+  for (const [sourcePath, own] of bySource) {
+    const ownHooks = own.filter((p) => p.role === 'hook')
+    const ownIsis = own.filter((p) => p.role === 'isi')
+    const ownCtas = own.filter((p) => p.role === 'cta')
+    if (!ownHooks.length || !ownIsis.length || (needCta && !ownCtas.length)) continue
+    completeSources.add(sourcePath)
+    // Susunan utuh terbaik dari video itu: urutan waktu Hook -> Isi -> CTA
+    // bila ada; kalau tidak ada yang berurutan, ambil skor tertinggi tiap peran.
+    const ctaOptions: (CampaignPiece | null)[] = needCta ? ownCtas : [null]
+    let best: CampaignCombination | null = null
+    let bestOrdered: CampaignCombination | null = null
+    for (const hook of ownHooks) {
+      for (const isi of ownIsis) {
+        for (const cta of ctaOptions) {
+          const combo = makeCombo('utuh', hook, isi, cta)
+          const value = hook.score + isi.score + (cta?.score ?? 0)
+            - (targetDuration > 0 ? Math.abs(combo.plannedDuration - targetDuration) * 1.5 : 0)
+          const ordered = isi.start >= hook.start && (!cta || cta.start >= isi.start)
+          if (!best || value > best.hook.score + best.isi.score + (best.cta?.score ?? 0)) best = combo
+          if (ordered && (!bestOrdered
+            || value > bestOrdered.hook.score + bestOrdered.isi.score + (bestOrdered.cta?.score ?? 0))) {
+            bestOrdered = combo
+          }
+        }
+      }
+    }
+    const chosen = bestOrdered ?? best
+    if (chosen) whole.push(chosen)
+  }
+  // Kombinasi lintas video hanya dari sumber yang kurang bagian.
+  const incomplete = approved.filter((p) => !completeSources.has(p.sourcePath))
+  const hooks = incomplete.filter((p) => p.role === 'hook')
+  const isis = incomplete.filter((p) => p.role === 'isi')
+  const ctas = incomplete.filter((p) => p.role === 'cta')
   const out: CampaignCombination[] = []
   for (const hook of hooks) {
     for (const isi of isis) {
-      const ctaOptions: (CampaignPiece | null)[] = includeCta && ctas.length ? ctas : [null]
+      const ctaOptions: (CampaignPiece | null)[] = needCta ? (ctas.length ? ctas : [null]) : [null]
       for (const cta of ctaOptions) {
-        const hookDur = pieceDuration(hook)
-        const isiDur = pieceDuration(isi)
-        const ctaDur = cta ? pieceDuration(cta) : 0
-        let isiPlanned = isiDur
-        if (targetDuration > 0) {
-          const remaining = targetDuration - hookDur - ctaDur
-          isiPlanned = Math.min(isiDur, Math.max(Math.min(2, isiDur), remaining))
-        }
-        const plan = [
-          { piece: hook, duration: hookDur },
-          { piece: isi, duration: isiPlanned },
-          ...(cta ? [{ piece: cta, duration: ctaDur }] : []),
-        ]
-        out.push({
-          id: `${hook.id}__${isi.id}__${cta?.id ?? 'tanpa-cta'}`,
-          hook, isi, cta, plan,
-          plannedDuration: plan.reduce((sum, row) => sum + row.duration, 0),
-          targetDuration,
-        })
+        out.push(makeCombo('kombinasi', hook, isi, cta))
       }
     }
   }
@@ -276,7 +330,6 @@ export function buildCombinations(
     }
   }
   const limit = Math.max(1, maxFinals)
-  const picked: CampaignCombination[] = []
   const usedPairs = new Set<string>()
   const pieceUse = new Map<string, number>()
   const sourceUse = new Map<string, number>()
@@ -286,7 +339,26 @@ export function buildCombinations(
     if (key) map.set(key, (map.get(key) ?? 0) + 1)
   }
   const count = (map: Map<string, number>, key: string) => key ? (map.get(key) ?? 0) : 0
-  while (picked.length < limit && picked.length < out.length) {
+  const registerUse = (combo: CampaignCombination) => {
+    usedPairs.add(`${combo.hook.id}__${combo.isi.id}`)
+    for (const piece of combo.cta ? [combo.hook, combo.isi, combo.cta] : [combo.hook, combo.isi]) {
+      const identity = identityOf(piece)
+      bump(pieceUse, piece.id)
+      bump(sourceUse, identity.source)
+      bump(productUse, identity.product)
+      bump(creatorUse, identity.creator)
+    }
+  }
+  // Prioritas pertama: klip utuh video lengkap, skor tertinggi duluan.
+  const durationPenaltyOf = (combo: CampaignCombination) => targetDuration > 0
+    ? Math.min(24, Math.abs(combo.plannedDuration - targetDuration) * 1.5)
+    : 0
+  const picked: CampaignCombination[] = [...whole]
+    .sort((a, b) => (comboScore(b) - durationPenaltyOf(b)) - (comboScore(a) - durationPenaltyOf(a)))
+    .slice(0, limit)
+  for (const combo of picked) registerUse(combo)
+  // Sisa slot baru diisi kombinasi dari video yang kurang bagian.
+  while (picked.length < limit && picked.length < whole.length + out.length) {
     let best: CampaignCombination | null = null
     let bestValue = -Infinity
     for (const combo of out) {
@@ -313,14 +385,7 @@ export function buildCombinations(
     }
     if (!best) break
     picked.push(best)
-    usedPairs.add(`${best.hook.id}__${best.isi.id}`)
-    for (const piece of best.cta ? [best.hook, best.isi, best.cta] : [best.hook, best.isi]) {
-      const identity = identityOf(piece)
-      bump(pieceUse, piece.id)
-      bump(sourceUse, identity.source)
-      bump(productUse, identity.product)
-      bump(creatorUse, identity.creator)
-    }
+    registerUse(best)
   }
   return picked
 }
