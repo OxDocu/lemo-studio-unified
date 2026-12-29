@@ -305,3 +305,57 @@ test('video lengkap Hook+Isi+CTA jadi klip utuh dipendekin, kurang bagian baru k
   assert.equal(combos[1].isi.id, 'clara-isi')
   assert.equal(combos[1].cta.id, 'esther-cta')
 })
+
+test('skor produk sama, Hook 3 detik, suara/gambar bersih', async () => {
+  const { combinationScore, hookOpeningScore, pieceCleanScore, productMatchScore } =
+    await import('../src/lib/campaignClipper.ts')
+  const mk = (id, sourceName, role, score, extra = {}) => ({
+    id, sourcePath: `/footage/${sourceName}`, sourceName, role,
+    start: 0, end: 5, text: 'Stop jangan beli heels sebelum lihat ini',
+    reason: '', score, status: 'approved', cutPath: `/review/${id}.mp4`,
+    captions: [{ start: 0, end: 3, text: 'Stop jangan beli heels sebelum lihat ini' }],
+    ...extra,
+  })
+  const hookLenora = mk('h1', 'alkamelia - lenora mauve.mov', 'hook', 80)
+  const isiLenora = mk('i1', 'dindanawa - lenora black.mov', 'isi', 80)
+  const isiMagie = mk('i2', 'alkamelia - magie black.mov', 'isi', 80)
+  const ctaLenora = mk('c1', 'alkamelia - lenora cream.mov', 'cta', 80)
+  // Warna beda produk sama = bonus; produk beda = penalti.
+  assert.ok(productMatchScore({ hook: hookLenora, isi: isiLenora, cta: ctaLenora }) > 20)
+  assert.ok(productMatchScore({ hook: hookLenora, isi: isiMagie, cta: null }) < 0)
+  // Nama generik tidak dikarang jadi produk beda.
+  const generic = mk('g1', 'IMG_0782.MOV', 'isi', 80)
+  assert.equal(productMatchScore({ hook: hookLenora, isi: generic, cta: null }), 0)
+  // Hook kuat langsung ngomong > hook jeda kosong dan kata lemah.
+  const weakHook = mk('h2', 'alkamelia - lenora mauve.mov', 'hook', 80, {
+    text: 'halo', captions: [{ start: 2, end: 3, text: 'halo' }],
+  })
+  assert.ok(hookOpeningScore(hookLenora) > hookOpeningScore(weakHook) + 10)
+  // Suara jelas + gambar tajam menang; tanpa data netral.
+  assert.ok(pieceCleanScore(mk('q1', 'a.mov', 'isi', 80, { quality: 95, sourceHeight: 1920 })) > 8)
+  assert.ok(pieceCleanScore(mk('q2', 'a.mov', 'isi', 80, { quality: 40, sourceHeight: 480 })) < -8)
+  assert.equal(pieceCleanScore(mk('q3', 'a.mov', 'isi', 80)), 0)
+  // Quality terisi dari keyakinan kata Whisper.
+  const segs = [{
+    id: 's1', start: 0, end: 3, text: 'Stop lihat ini',
+    words: [
+      { word: 'Stop', start: 0, end: 1, probability: 0.9 },
+      { word: 'lihat', start: 1, end: 2, probability: 0.8 },
+      { word: 'ini', start: 2, end: 3, probability: 1 },
+    ],
+  }]
+  const [piece] = piecesFromMarks('/footage/alkamelia - lenora mauve.mov', segs,
+    [{ segmentId: 's1', role: 'hook', reason: '', score: 90 }], { sourceHeight: 1920 })
+  assert.equal(piece.quality, 90)
+  assert.equal(piece.sourceHeight, 1920)
+  // Kombinasi produk sama menang walau skor peran sedikit lebih rendah.
+  const pieces = [
+    mk('hA', 'alkamelia - lenora mauve.mov', 'hook', 82),
+    mk('iA', 'dindanawa - lenora black.mov', 'isi', 82),
+    mk('hB', 'alkamelia - magie black.mov', 'hook', 88),
+    mk('iB', 'dindanawa - clara cream.mov', 'isi', 88),
+  ]
+  const combos = buildCombinations(pieces, false, 1, 0)
+  assert.equal(combos[0].hook.id, 'hA')
+  assert.ok(combinationScore(combos[0]) > 82 + 82)
+})

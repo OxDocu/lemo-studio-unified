@@ -575,16 +575,33 @@ pub fn campaign_list_videos(app: tauri::AppHandle, folder: String) -> Result<ser
 #[tauri::command]
 pub fn campaign_probe_media(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
     let output = std::process::Command::new(ffprobe_bin())
-        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+        .args([
+            "-v", "error",
+            "-show_entries", "format=duration:stream=codec_type,width,height",
+            "-of", "json",
+        ])
         .arg(&path)
         .output()
         .map_err(|e| format!("FFprobe tidak bisa dijalankan: {e}"))?;
-    let duration: f64 = String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse()
+    let parsed: serde_json::Value = serde_json::from_slice(&output.stdout)
         .map_err(|_| "Durasi video tidak terbaca.".to_string())?;
+    let duration: f64 = parsed["format"]["duration"]
+        .as_str()
+        .and_then(|v| v.parse().ok())
+        .ok_or_else(|| "Durasi video tidak terbaca.".to_string())?;
+    // Resolusi video buat nilai gambar bersih di skor clipper.
+    let video = parsed["streams"].as_array().and_then(|streams| {
+        streams.iter().find(|stream| stream["codec_type"] == "video")
+    });
+    let width = video.and_then(|v| v["width"].as_u64());
+    let height = video.and_then(|v| v["height"].as_u64());
     let _ = app.asset_protocol_scope().allow_file(&path);
-    Ok(serde_json::json!({ "ok": true, "durationSeconds": duration }))
+    Ok(serde_json::json!({
+        "ok": true,
+        "durationSeconds": duration,
+        "width": width,
+        "height": height,
+    }))
 }
 
 #[derive(Clone, Debug, Deserialize)]

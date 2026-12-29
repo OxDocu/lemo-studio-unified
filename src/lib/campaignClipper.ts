@@ -17,6 +17,10 @@ export interface CampaignPiece {
   status: ReviewStatus
   /** Path potongan mentah di folder review sesudah Tahap 1 dipotong. */
   cutPath?: string
+  /** Kebersihan suara 0-100 dari keyakinan kata Whisper (bila ada datanya). */
+  quality?: number
+  /** Tinggi resolusi video sumber (px) dari probe, buat nilai gambar bersih. */
+  sourceHeight?: number
   captions: { start: number; end: number; text: string }[]
 }
 
@@ -152,10 +156,19 @@ function captionsFromSegment(segment: TranscriptSegment, pieceStart: number): Ca
 export interface RoleMark { segmentId: string; role: CampaignRole; reason: string; score: number }
 
 /** Gabung segmen berurutan dengan peran sama jadi satu potongan. */
+const segmentQuality = (segment: TranscriptSegment): number | undefined => {
+  const probs = (segment.words ?? [])
+    .map((w) => w.probability)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+  if (!probs.length) return undefined
+  return Math.round((probs.reduce((a, b) => a + b, 0) / probs.length) * 100)
+}
+
 export function piecesFromMarks(
   sourcePath: string,
   segments: TranscriptSegment[],
   marks: RoleMark[],
+  meta: { sourceHeight?: number } = {},
 ): CampaignPiece[] {
   const markById = new Map(marks.map((m) => [m.segmentId, m]))
   const sourceName = sourcePath.split(/[\\/]/).pop() ?? sourcePath
@@ -165,9 +178,17 @@ export function piecesFromMarks(
     if (!mark) continue
     const last = pieces[pieces.length - 1]
     if (last && last.role === mark.role && segment.start - last.end <= 1.2) {
+      const prevDur = Math.max(0.01, last.end - last.start)
       last.end = segment.end
       last.text = `${last.text} ${segment.text}`.trim()
       last.score = Math.max(last.score, mark.score)
+      const q = segmentQuality(segment)
+      if (q !== undefined) {
+        const segDur = Math.max(0.01, segment.end - segment.start)
+        last.quality = last.quality === undefined
+          ? q
+          : Math.round((last.quality * prevDur + q * segDur) / (prevDur + segDur))
+      }
       last.captions.push(...captionsFromSegment(segment, last.start))
     } else {
       pieces.push({
@@ -181,6 +202,8 @@ export function piecesFromMarks(
         reason: mark.reason,
         score: mark.score,
         status: 'pending',
+        quality: segmentQuality(segment),
+        sourceHeight: meta.sourceHeight,
         captions: captionsFromSegment(segment, segment.start),
       })
     }
@@ -198,6 +221,105 @@ export function localMarks(segments: TranscriptSegment[]): RoleMark[] {
 }
 
 const pieceDuration = (piece: CampaignPiece) => Math.max(0, piece.end - piece.start)
+
+const colorWords = new Set([
+  'black', 'hitam', 'white', 'putih', 'cream', 'creme', 'beige', 'ivory',
+  'grey', 'gray', 'abu', 'brown', 'coklat', 'moccasin', 'mocca', 'moka',
+  'mauve', 'pink', 'merah', 'red', 'blue', 'biru', 'green', 'hijau',
+  'yellow', 'kuning', 'gold', 'silver', 'nude', 'tan', 'khaki', 'olive',
+  'maroon', 'navy', 'lilac', 'purple', 'ungu', 'orange', 'oren',
+])
+const genericWords = new Set(['hook', 'isi', 'ending', 'cta', 'video', 'footage', 'clip', 'klip', 'copy', 'final', 'img', 'vid', 'dsc', 'screen', 'recording', 'screenrecording', 'whatsapp', 'telegram', 'camera', 'kamera'])
+
+/** Identitas sumber/kreator/produk dari nama file (warna diabaikan). */
+export function pieceIdentity(piece: CampaignPiece): { source: string; creator: string; product: string; productKnown: boolean } {
+  const base = (piece.sourceName || piece.sourcePath.split(/[\\/]/).pop() || '')
+    .replace(/\.[^.]+$/, '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9-]+/g, ' ')
+    .trim()
+  const parts = base.split(/\s+-\s+/).map((part) => part.trim()).filter(Boolean)
+  const creator = parts.length > 1 ? parts[0].replace(/[\s-]+/g, '') : ''
+  const productRaw = parts.length > 1 ? parts.slice(1).join(' ') : base
+  const productTokens = productRaw.split(/[\s-]+/)
+    .filter((token) => token.length >= 3 && !/^\d+$/.test(token) && !colorWords.has(token) && !genericWords.has(token))
+  return {
+    source: piece.sourcePath.toLowerCase(),
+    creator: creator.length >= 3 && !genericWords.has(creator) ? creator : '',
+    // Nama generik/pendek jangan dianggap produk sama; pakai sumbernya.
+    product: productTokens.length ? productTokens.join(' ') : piece.sourcePath.toLowerCase(),
+    productKnown: productTokens.length > 0,
+  }
+}
+
+/**
+ * Bonus/penalti kecocokan produk dalam satu klip: Hook sepatu A jangan
+ * disambung Isi sepatu B. Produk tidak dikenal dari nama file = netral,
+ * tidak dikarang. Warna beda produk sama tetap dihitung sama.
+ */
+export function productMatchScore(combo: Pick<CampaignCombination, 'hook' | 'isi' | 'cta'>): number {
+  const hook = pieceIdentity(combo.hook)
+  const isi = pieceIdentity(combo.isi)
+  const cta = combo.cta ? pieceIdentity(combo.cta) : null
+  let value = 0
+  if (hook.productKnown && isi.productKnown) value += hook.product === isi.product ? 14 : -18
+  if (cta?.productKnown && isi.productKnown) value += cta.product === isi.product ? 8 : -12
+  if (cta?.productKnown && hook.productKnown && hook.product === isi.product) {
+    value += cta.product === hook.product ? 4 : 0
+  }
+  return value
+}
+
+/**
+ * Nilai 3 detik pertama Hook: kata pemancing/pertanyaan/angka di awal,
+ * omongan langsung jalan (tidak ada jeda kosong), dan cukup padat.
+ * Hook yang baru ngomong sesudah 1,5 detik kena penalti.
+ */
+export function hookOpeningScore(piece: CampaignPiece): number {
+  const rows = captionRowsForPiece(piece)
+  const opening = rows.filter((r) => r.start < 3)
+  const text = (opening.length ? opening.map((r) => r.text).join(' ') : piece.text).toLowerCase()
+  if (!text.trim()) return 0
+  let value = 0
+  if (hookWords.some((w) => text.includes(w))) value += 8
+  if (/[?!]/.test(text)) value += 3
+  if (/\d/.test(text)) value += 3
+  const words = text.split(/\s+/).filter(Boolean).length
+  if (words >= 5) value += 4
+  else if (words <= 2) value -= 4
+  const firstStart = rows[0]?.start ?? 0
+  if (firstStart > 1.5) value -= 8
+  else if (firstStart > 0.7) value -= 3
+  return value
+}
+
+/**
+ * Kebersihan suara/gambar bila datanya ada: keyakinan kata Whisper
+ * (suara jelas = keyakinan tinggi) dan resolusi sumber. Tanpa data
+ * = 0 (netral), tidak mengarang nilai.
+ */
+export function pieceCleanScore(piece: CampaignPiece): number {
+  let value = 0
+  if (typeof piece.quality === 'number') {
+    value += Math.max(-8, Math.min(8, (piece.quality - 70) / 4))
+  }
+  if (typeof piece.sourceHeight === 'number' && piece.sourceHeight > 0) {
+    if (piece.sourceHeight >= 1920) value += 4
+    else if (piece.sourceHeight >= 1280) value += 2
+    else if (piece.sourceHeight < 720) value -= 5
+  }
+  return value
+}
+
+/** Skor total satu klip final: skor peran + produk sama + Hook 3 detik + bersih. */
+export function combinationScore(combo: Pick<CampaignCombination, 'hook' | 'isi' | 'cta'>): number {
+  const pieces = combo.cta ? [combo.hook, combo.isi, combo.cta] : [combo.hook, combo.isi]
+  return combo.hook.score + combo.isi.score + (combo.cta?.score ?? 0)
+    + productMatchScore(combo)
+    + hookOpeningScore(combo.hook)
+    + pieces.reduce((sum, piece) => sum + pieceCleanScore(piece), 0)
+}
 
 /**
  * Aturan final Campaign Clipper:
@@ -266,12 +388,11 @@ export function buildCombinations(
       for (const isi of ownIsis) {
         for (const cta of ctaOptions) {
           const combo = makeCombo('utuh', hook, isi, cta)
-          const value = hook.score + isi.score + (cta?.score ?? 0)
+          const value = combinationScore(combo)
             - (targetDuration > 0 ? Math.abs(combo.plannedDuration - targetDuration) * 1.5 : 0)
           const ordered = isi.start >= hook.start && (!cta || cta.start >= isi.start)
-          if (!best || value > best.hook.score + best.isi.score + (best.cta?.score ?? 0)) best = combo
-          if (ordered && (!bestOrdered
-            || value > bestOrdered.hook.score + bestOrdered.isi.score + (bestOrdered.cta?.score ?? 0))) {
+          if (!best || value > combinationScore(best)) best = combo
+          if (ordered && (!bestOrdered || value > combinationScore(bestOrdered))) {
             bestOrdered = combo
           }
         }
@@ -300,35 +421,8 @@ export function buildCombinations(
   // dari 3 footage yang sama cuma ditukar-tukar. Kedekatan target durasi
   // ikut dinilai. Pasangan Hook+Isi yang sama praktis dilarang selama
   // masih ada pasangan lain.
-  const comboScore = (combo: CampaignCombination) =>
-    combo.hook.score + combo.isi.score + (combo.cta?.score ?? 0)
-  const colorWords = new Set([
-    'black', 'hitam', 'white', 'putih', 'cream', 'creme', 'beige', 'ivory',
-    'grey', 'gray', 'abu', 'brown', 'coklat', 'moccasin', 'mocca', 'moka',
-    'mauve', 'pink', 'merah', 'red', 'blue', 'biru', 'green', 'hijau',
-    'yellow', 'kuning', 'gold', 'silver', 'nude', 'tan', 'khaki', 'olive',
-    'maroon', 'navy', 'lilac', 'purple', 'ungu', 'orange', 'oren',
-  ])
-  const genericWords = new Set(['hook', 'isi', 'ending', 'cta', 'video', 'footage', 'clip', 'klip', 'copy', 'final'])
-  const identityOf = (piece: CampaignPiece) => {
-    const base = (piece.sourceName || piece.sourcePath.split(/[\\/]/).pop() || '')
-      .replace(/\.[^.]+$/, '')
-      .toLowerCase()
-      .replace(/\([^)]*\)/g, ' ')
-      .replace(/[^a-z0-9-]+/g, ' ')
-      .trim()
-    const parts = base.split(/\s+-\s+/).map((part) => part.trim()).filter(Boolean)
-    const creator = parts.length > 1 ? parts[0].replace(/[\s-]+/g, '') : ''
-    const productRaw = parts.length > 1 ? parts.slice(1).join(' ') : base
-    const productTokens = productRaw.split(/[\s-]+/)
-      .filter((token) => token.length >= 3 && !/^\d+$/.test(token) && !colorWords.has(token) && !genericWords.has(token))
-    return {
-      source: piece.sourcePath.toLowerCase(),
-      creator: creator.length >= 3 && !genericWords.has(creator) ? creator : '',
-      // Nama generik/pendek jangan dianggap produk sama; pakai sumbernya.
-      product: productTokens.length ? productTokens.join(' ') : piece.sourcePath.toLowerCase(),
-    }
-  }
+  const comboScore = combinationScore
+  const identityOf = pieceIdentity
   const limit = Math.max(1, maxFinals)
   const usedPairs = new Set<string>()
   const pieceUse = new Map<string, number>()
@@ -436,7 +530,7 @@ export function campaignListVideos(folder: string): Promise<{ ok: boolean; files
   return invoke('campaign_list_videos', { folder })
 }
 
-export function campaignProbeMedia(path: string): Promise<{ ok: boolean; durationSeconds: number }> {
+export function campaignProbeMedia(path: string): Promise<{ ok: boolean; durationSeconds: number; width?: number; height?: number }> {
   return invoke('campaign_probe_media', { path })
 }
 
@@ -613,7 +707,13 @@ export function preservePieceDecisions(
       ? match.cutPath
       : undefined
     if (cutPath) usedCutPaths.add(cutPath)
-    return { ...fresh, status: match.status, ...(cutPath ? { cutPath } : {}) }
+    return {
+      ...fresh,
+      status: match.status,
+      quality: fresh.quality ?? match.quality,
+      sourceHeight: fresh.sourceHeight ?? match.sourceHeight,
+      ...(cutPath ? { cutPath } : {}),
+    }
   })
 }
 
