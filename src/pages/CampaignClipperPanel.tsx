@@ -1047,22 +1047,26 @@ export function CampaignClipperPanel() {
 
   const previewSrc = (path?: string) => (path && isTauri() ? convertFileSrc(path) : '')
 
-  // Tiga saklar caption kita per kolom Hook/Isi/CTA, dipakai di Tahap 1
-  // dan Tahap 2 (selalu sinkron). Preview potongan, preview gabungan,
-  // teks hook cover, dan render final mengikuti per peran.
+  // Saklar caption kita per kolom Hook/Isi/CTA: di Tahap 1 nempel di
+  // kepala kolom perannya masing-masing, di Tahap 2 tampil bertiga.
+  // Satu state yang sama, selalu sinkron. Preview potongan, preview
+  // gabungan, teks hook cover, dan render final mengikuti per peran.
+  const captionSwitch = (role: CampaignRole) => (
+    <span className="campaign-caption-switch-wrap"
+      title={`Caption kita kolom ${roleLabel[role]}. Matikan bila video sumber peran ini sudah ada teks bawaan biar tidak dobel. Preview dan render final mengikuti.`}>
+      <button type="button" role="switch" aria-checked={captionByRole[role]}
+        aria-label={`Caption ${roleLabel[role]}`}
+        className={`campaign-caption-switch${captionByRole[role] ? ' on' : ''}`}
+        onClick={() => setCaptionByRole((prev) => ({ ...prev, [role]: !prev[role] }))}>
+        <span className="campaign-caption-switch-knob" />
+      </button>
+      Caption {roleLabel[role]}: {captionByRole[role] ? 'Hidup' : 'Mati'}
+    </span>
+  )
   const captionSwitches = (
-    <span className="campaign-caption-switches"
-      title="Caption kita per kolom. Matikan peran yang di video sumbernya sudah ada teks bawaan biar tidak dobel. Preview dan render final mengikuti per peran.">
+    <span className="campaign-caption-switches">
       {(['hook', 'isi', 'cta'] as CampaignRole[]).map((role) => (
-        <span key={role} className="campaign-caption-switch-wrap">
-          <button type="button" role="switch" aria-checked={captionByRole[role]}
-            aria-label={`Caption ${roleLabel[role]}`}
-            className={`campaign-caption-switch${captionByRole[role] ? ' on' : ''}`}
-            onClick={() => setCaptionByRole((prev) => ({ ...prev, [role]: !prev[role] }))}>
-            <span className="campaign-caption-switch-knob" />
-          </button>
-          Caption {roleLabel[role]}: {captionByRole[role] ? 'Hidup' : 'Mati'}
-        </span>
+        <span key={role}>{captionSwitch(role)}</span>
       ))}
     </span>
   )
@@ -1302,28 +1306,42 @@ export function CampaignClipperPanel() {
             disabled={!!busy || !approvedCount || !reviewDir.trim()}>
             <Scissors size={15} /> {busy === 'cut' ? 'Memotong mentah…' : `Potong mentah yang disetujui (${approvedCount})`}
           </button>
-          {captionSwitches}
           <span className="clipper-hint">{approvedCount} disetujui · {pendingCount} menunggu · {dupIds.size} duplikat ditandai · Skor AI tertinggi tampil duluan · Spasi play · panah ganti · Enter setuju · Delete buang</span>
         </div>
         <div className="campaign-grid">
-          <div className="campaign-list">
-            {reviewPieces.map((piece, index) => (
-              <button key={piece.id} type="button"
-                className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
-                onClick={() => selectReview(index)}>
-                <span className="campaign-meta">
-                  <span className={`campaign-badge ${piece.role}`}>{roleLabel[piece.role]}</span>
-                  <span className="campaign-badge">Skor {piece.score}</span>
-                  {dupIds.has(piece.id) && <span className="campaign-badge dup">MIRIP/DUPLIKAT</span>}
-                  <span>{piece.status === 'approved' ? 'Disetujui' : piece.status === 'rejected' ? 'Dibuang' : 'Menunggu review'}</span>
-                  <span>{formatTimestamp(piece.start)}–{formatTimestamp(piece.end)}</span>
-                </span>
-                <strong>{piece.sourceName}</strong>
-                <span>{piece.text || piece.reason}</span>
-                <span className="campaign-meta">{piece.reason}{piece.cutPath ? ' · sudah dipotong mentah' : ' · belum dipotong'}</span>
-              </button>
-            ))}
-            {!pieces.length && <p className="clipper-hint">Belum ada potongan. Transkrip lalu tandai, atau Proses semua.</p>}
+          <div className="campaign-columns">
+            {(['hook', 'isi', 'cta'] as CampaignRole[]).map((role) => {
+              const rolePieces = reviewPieces
+                .map((piece, index) => ({ piece, index }))
+                .filter(({ piece }) => piece.role === role)
+              return (
+                <div key={role} className={`campaign-column ${role}`}>
+                  <div className="campaign-column-head">
+                    <span className={`campaign-badge ${role}`}>{roleLabel[role]}</span>
+                    <span className="campaign-meta">{rolePieces.length} potongan</span>
+                    {captionSwitch(role)}
+                  </div>
+                  <div className="campaign-list">
+                    {rolePieces.map(({ piece, index }) => (
+                      <button key={piece.id} type="button"
+                        className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
+                        onClick={() => selectReview(index)}>
+                        <span className="campaign-meta">
+                          <span className="campaign-badge">Skor {piece.score}</span>
+                          {dupIds.has(piece.id) && <span className="campaign-badge dup">MIRIP/DUPLIKAT</span>}
+                          <span>{piece.status === 'approved' ? 'Disetujui' : piece.status === 'rejected' ? 'Dibuang' : 'Menunggu review'}</span>
+                          <span>{formatTimestamp(piece.start)}–{formatTimestamp(piece.end)}</span>
+                        </span>
+                        <strong>{piece.sourceName}</strong>
+                        <span>{piece.text || piece.reason}</span>
+                        <span className="campaign-meta">{piece.reason}{piece.cutPath ? ' · sudah dipotong mentah' : ' · belum dipotong'}</span>
+                      </button>
+                    ))}
+                    {!rolePieces.length && <p className="clipper-hint">Belum ada potongan {roleLabel[role]}.</p>}
+                  </div>
+                </div>
+              )
+            })}
           </div>
           <div className="campaign-preview">
             <div className="campaign-stage">
