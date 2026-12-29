@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {
+  buildCombinations,
+  buildDescription,
+  combinationCaptions,
+  duplicatePieceIds,
+  localMarks,
+  piecesFromMarks,
+  sortForReview,
+} from '../src/lib/campaignClipper.ts'
+
+const seg = (id, start, end, text) => ({ id, start, end, text, words: [] })
+const segments = [
+  seg('s1', 0, 3, 'Stop jangan beli heels sebelum lihat ini'),
+  seg('s2', 3, 9, 'Solnya empuk dipakai jalan seharian tetap nyaman'),
+  seg('s3', 9, 12, 'Cek keranjang kuning sekarang juga'),
+]
+
+test('transkrip ditandai Hook Isi CTA lalu jadi potongan', () => {
+  const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+  assert.deepEqual(pieces.map((p) => p.role), ['hook', 'isi', 'cta'])
+  assert.equal(pieces[0].captions[0].start, 0)
+})
+
+test('skor tertinggi tampil duluan dan duplikat ditandai turun', () => {
+  const base = piecesFromMarks('/footage/clara.mp4', segments, [
+    { segmentId: 's1', role: 'hook', reason: 'kuat', score: 95 },
+    { segmentId: 's2', role: 'isi', reason: 'demo', score: 80 },
+    { segmentId: 's3', role: 'cta', reason: 'ajakan', score: 70 },
+  ])
+  const dup = { ...base[1], id: 'dup', score: 99 }
+  const all = [...base, dup]
+  assert.ok(duplicatePieceIds(all).has(base[1].id))
+  const sorted = sortForReview(all)
+  assert.equal(sorted[0].id, 'dup')
+  assert.equal(sorted[sorted.length - 1].id, base[1].id)
+})
+
+test('kombinasi hanya dari disetujui + caption bergeser + deskripsi wajib', () => {
+  const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+    .map((p) => ({ ...p, status: 'approved', cutPath: `/review/${p.role}.mp4` }))
+  const combos = buildCombinations(pieces, true, 30)
+  assert.equal(combos.length, 1)
+  const captions = combinationCaptions(combos[0])
+  assert.equal(captions[1].start, 3)
+  assert.equal(captions[2].start, 9)
+  const description = buildDescription({
+    campaignName: 'Patris',
+    combo: combos[0],
+    hashtags: '#patris #heelswanita',
+    tag: '@patrisofficialstore',
+  })
+  assert.match(description, /@patrisofficialstore/)
+  assert.match(description, /#patris/)
+  // CTA opsional mati -> tetap satu kombinasi tanpa CTA.
+  assert.equal(buildCombinations(pieces, false, 30)[0].cta, null)
+  // Belum disetujui -> tidak ada kombinasi.
+  assert.equal(buildCombinations(pieces.map((p) => ({ ...p, status: 'pending' })), true, 30).length, 0)
+})

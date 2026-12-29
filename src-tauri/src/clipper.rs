@@ -283,3 +283,277 @@ pub fn clipper_extract_audio(input_path: String) -> Result<serde_json::Value, St
     }
     Ok(serde_json::json!({ "ok": true, "audioPath": output.to_string_lossy() }))
 }
+
+// --- Campaign Clipper 2 tahap ----------------------------------------------
+// Tahap 1: potongan mentah Hook/Isi/CTA ke folder review.
+// Tahap 2: gabung potongan disetujui + caption terbakar + deskripsi.
+
+fn safe_name(value: &str) -> String {
+    let cleaned: String = value
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let trimmed = cleaned.trim_matches('_').to_string();
+    if trimmed.is_empty() { "klip".to_string() } else { trimmed.chars().take(80).collect() }
+}
+
+fn ffmpeg_bin() -> String {
+    std::env::var("LEMO_FFMPEG").unwrap_or_else(|_| "ffmpeg".to_string())
+}
+
+fn ffprobe_bin() -> String {
+    std::env::var("LEMO_FFPROBE").unwrap_or_else(|_| "ffprobe".to_string())
+}
+
+#[tauri::command]
+pub fn campaign_list_videos(folder: String) -> Result<serde_json::Value, String> {
+    let root = std::path::Path::new(&folder);
+    if !root.is_dir() {
+        return Err("Folder footage tidak ditemukan.".to_string());
+    }
+    let exts = ["mp4", "mov", "mkv", "webm", "avi", "m4v"];
+    let mut files: Vec<String> = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let entries = std::fs::read_dir(&dir).map_err(|e| format!("Folder tidak bisa dibaca: {e}"))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path
+                .extension()
+                .and_then(|v| v.to_str())
+                .map(|v| exts.contains(&v.to_lowercase().as_str()))
+                .unwrap_or(false)
+            {
+                files.push(path.to_string_lossy().to_string());
+            }
+            if files.len() >= 500 {
+                break;
+            }
+        }
+    }
+    files.sort();
+    Ok(serde_json::json!({ "ok": true, "files": files }))
+}
+
+#[tauri::command]
+pub fn campaign_probe_media(path: String) -> Result<serde_json::Value, String> {
+    let output = std::process::Command::new(ffprobe_bin())
+        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+        .arg(&path)
+        .output()
+        .map_err(|e| format!("FFprobe tidak bisa dijalankan: {e}"))?;
+    let duration: f64 = String::from_utf8_lossy(&output.stdout)
+        .trim()
+        .parse()
+        .map_err(|_| "Durasi video tidak terbaca.".to_string())?;
+    Ok(serde_json::json!({ "ok": true, "durationSeconds": duration }))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignCutPiece {
+    pub id: String,
+    pub source_path: String,
+    pub role: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignCutRequest {
+    pub review_dir: String,
+    pub pieces: Vec<CampaignCutPiece>,
+}
+
+/// Potong mentah tiap potongan jadi file sendiri di folder review
+/// (hook/ isi/ cta/), dinormalkan 720x1280 supaya preview ringan dan
+/// tahap gabung tinggal concat. Sumber tanpa audio diberi audio senyap.
+#[tauri::command]
+pub fn campaign_cut_pieces(request: CampaignCutRequest) -> Result<serde_json::Value, String> {
+    if request.review_dir.trim().is_empty() {
+        return Err("Pilih folder review dulu.".to_string());
+    }
+    if request.pieces.is_empty() {
+        return Err("Belum ada potongan yang ditandai.".to_string());
+    }
+    let mut results = Vec::new();
+    for piece in &request.pieces {
+        let role = match piece.role.as_str() {
+            "hook" | "isi" | "cta" => piece.role.as_str(),
+            _ => "isi",
+        };
+        let dir = std::path::Path::new(&request.review_dir).join(role);
+        let outcome = (|| -> Result<String, String> {
+            std::fs::create_dir_all(&dir).map_err(|e| format!("Folder review gagal dibuat: {e}"))?;
+            if !std::path::Path::new(&piece.source_path).is_file() {
+                return Err("File sumber tidak ditemukan.".to_string());
+            }
+            let duration = piece.end - piece.start;
+            if duration < 0.2 {
+                return Err("Potongan terlalu pendek.".to_string());
+            }
+            let output = dir.join(format!("{}.mp4", safe_name(&piece.id)));
+            let filter = "[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30[v]";
+            let status = std::process::Command::new(ffmpeg_bin())
+                .args(["-y", "-ss", &format!("{:.3}", piece.start.max(0.0)), "-t", &format!("{duration:.3}"), "-i"])
+                .arg(&piece.source_path)
+                .args(["-f", "lavfi", "-t", &format!("{duration:.3}"), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+                .args(["-filter_complex", filter, "-map", "[v]"])
+                // Audio asli bila ada; kalau sumber senyap/tanpa audio,
+                // map pertama gagal dan percobaan kedua memakai senyap.
+                .args(["-map", "0:a?"])
+                .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-shortest"])
+                .arg(&output)
+                .stderr(Stdio::null()).stdout(Stdio::null())
+                .status()
+                .map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
+            if !status.success() || !output.is_file() {
+                // Ulangi dengan audio senyap penuh.
+                let filter2 = "[0:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30[v]";
+                let status2 = std::process::Command::new(ffmpeg_bin())
+                    .args(["-y", "-ss", &format!("{:.3}", piece.start.max(0.0)), "-t", &format!("{duration:.3}"), "-i"])
+                    .arg(&piece.source_path)
+                    .args(["-f", "lavfi", "-t", &format!("{duration:.3}"), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+                    .args(["-filter_complex", filter2, "-map", "[v]", "-map", "1:a"])
+                    .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-shortest"])
+                    .arg(&output)
+                    .stderr(Stdio::null()).stdout(Stdio::null())
+                    .status()
+                    .map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
+                if !status2.success() || !output.is_file() {
+                    return Err("Potong mentah gagal. Periksa FFmpeg dan file sumbernya.".to_string());
+                }
+            }
+            Ok(output.to_string_lossy().to_string())
+        })();
+        match outcome {
+            Ok(cut_path) => results.push(serde_json::json!({ "id": piece.id, "ok": true, "cutPath": cut_path })),
+            Err(error) => results.push(serde_json::json!({ "id": piece.id, "ok": false, "cutPath": "", "error": error })),
+        }
+    }
+    // Manifest review supaya foldernya bisa dicek manual di luar app.
+    let manifest = std::path::Path::new(&request.review_dir).join("manifest-review.json");
+    let _ = std::fs::write(&manifest, serde_json::json!({ "pieces": results }).to_string());
+    Ok(serde_json::json!({ "ok": true, "results": results }))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignCaption {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CampaignRenderRequest {
+    pub output_dir: String,
+    pub file_name: String,
+    pub piece_paths: Vec<String>,
+    #[serde(default)]
+    pub captions: Vec<CampaignCaption>,
+    #[serde(default)]
+    pub description: String,
+}
+
+fn ass_time(seconds: f64) -> String {
+    let s = seconds.max(0.0);
+    let h = (s / 3600.0) as u32;
+    let m = ((s % 3600.0) / 60.0) as u32;
+    let sec = s % 60.0;
+    format!("{h}:{m:02}:{sec:05.2}")
+}
+
+fn build_ass(captions: &[CampaignCaption]) -> String {
+    let mut ass = String::from(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\n\n\
+         [V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n\
+         Style: Caption,Arial,64,&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,1,2,60,60,420,1\n\n\
+         [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n",
+    );
+    for caption in captions {
+        if caption.text.trim().is_empty() || caption.end <= caption.start {
+            continue;
+        }
+        let text = caption.text.replace(['\n', '\r'], " ").replace('{', "(").replace('}', ")");
+        ass.push_str(&format!(
+            "Dialogue: 0,{},{},Caption,,0,0,0,,{}\n",
+            ass_time(caption.start),
+            ass_time(caption.end),
+            text.trim()
+        ));
+    }
+    ass
+}
+
+/// Tahap 2 satu klip final: concat potongan disetujui (sudah seragam
+/// 720x1280 dari Tahap 1), upscale 1080x1920, caption terbakar di atas
+/// zona keranjang, plus file deskripsi .txt di sampingnya.
+#[tauri::command]
+pub fn campaign_render_one(request: CampaignRenderRequest) -> Result<serde_json::Value, String> {
+    if request.output_dir.trim().is_empty() {
+        return Err("Pilih folder hasil dulu.".to_string());
+    }
+    if request.piece_paths.is_empty() {
+        return Err("Belum ada potongan disetujui untuk digabung.".to_string());
+    }
+    for path in &request.piece_paths {
+        if !std::path::Path::new(path).is_file() {
+            return Err(format!("Potongan tidak ditemukan: {path}"));
+        }
+    }
+    let out_dir = std::path::Path::new(&request.output_dir);
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("Folder hasil gagal dibuat: {e}"))?;
+    let stem = safe_name(&request.file_name);
+    let output = out_dir.join(format!("{stem}.mp4"));
+    let ass_path = out_dir.join(format!(".{stem}.ass"));
+    std::fs::write(&ass_path, build_ass(&request.captions))
+        .map_err(|e| format!("Caption gagal ditulis: {e}"))?;
+
+    let mut cmd = std::process::Command::new(ffmpeg_bin());
+    cmd.arg("-y");
+    for path in &request.piece_paths {
+        cmd.arg("-i").arg(path);
+    }
+    let n = request.piece_paths.len();
+    let mut filter = String::new();
+    for i in 0..n {
+        filter.push_str(&format!(
+            "[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v{i}];[{i}:a]aresample=48000[a{i}];"
+        ));
+    }
+    for i in 0..n {
+        filter.push_str(&format!("[v{i}][a{i}]"));
+    }
+    let ass_escaped = ass_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .replace(':', "\\:")
+        .replace('\'', "\\'");
+    filter.push_str(&format!(
+        "concat=n={n}:v=1:a=1[vcat][acat];[vcat]subtitles='{ass_escaped}'[vout]"
+    ));
+    let status = cmd
+        .args(["-filter_complex", &filter, "-map", "[vout]", "-map", "[acat]"])
+        .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
+        .arg(&output)
+        .stderr(Stdio::null()).stdout(Stdio::null())
+        .status()
+        .map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
+    let _ = std::fs::remove_file(&ass_path);
+    if !status.success() || !output.is_file() {
+        return Err("Render klip final gagal. Periksa FFmpeg dan potongannya.".to_string());
+    }
+    let description_path = out_dir.join(format!("{stem}.txt"));
+    std::fs::write(&description_path, &request.description)
+        .map_err(|e| format!("Deskripsi gagal ditulis: {e}"))?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "outputPath": output.to_string_lossy(),
+        "descriptionPath": description_path.to_string_lossy(),
+    }))
+}

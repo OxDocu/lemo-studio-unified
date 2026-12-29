@@ -6477,6 +6477,10 @@ pub fn run() {
             clipper::clipper_transcribe,
             clipper::clipper_analyze,
             clipper::clipper_extract_audio,
+            clipper::campaign_list_videos,
+            clipper::campaign_probe_media,
+            clipper::campaign_cut_pieces,
+            clipper::campaign_render_one,
             skills::list_skills,
             skills::read_skill,
         ])
