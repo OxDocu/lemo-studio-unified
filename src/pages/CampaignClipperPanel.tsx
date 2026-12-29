@@ -279,8 +279,32 @@ export function CampaignClipperPanel() {
     } finally { setBusy('') }
   }
 
+  // Satu ringkasan saja: notif baru menggantikan yang lama, tidak menumpuk
+  // ke bawah. Sukses/info hilang otomatis; error penting tetap tampil
+  // sampai ditutup manual.
+  useEffect(() => {
+    const notice = notices[0]
+    if (!notice || notice.kind === 'fail') return
+    const timer = window.setTimeout(
+      () => setNotices((prev) => prev.filter((n) => n.id !== notice.id)),
+      6000,
+    )
+    return () => window.clearTimeout(timer)
+  }, [notices])
+
+  // Bar progress yang sudah selesai juga hilang otomatis biar tidak
+  // menghalangi layar; yang gagal tetap tampil sebagai peringatan.
+  useEffect(() => {
+    if (!progress || progress.state !== 'done') return
+    const timer = window.setTimeout(() => setProgress(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [progress])
+
   function notify(kind: CampaignNotice['kind'], text: string) {
-    setNotices((prev) => [{ id: Date.now() + Math.random(), kind, text }, ...prev].slice(0, 12))
+    // Berhasil per file tidak perlu notif: progress bar sudah menunjukkannya.
+    // Yang tampil cukup ringkasan akhir (dan kegagalan).
+    if (kind === 'ok' && /^(Selesai|Render selesai|Transkrip beres|Transkrip ulang beres) \d+\//.test(text)) return
+    setNotices([{ id: Date.now() + Math.random(), kind, text }])
     // Notif sistem hanya bila izin sudah diberikan; notif dalam app selalu tampil.
     try {
       if (kind !== 'info' && 'Notification' in window && Notification.permission === 'granted') {
@@ -867,7 +891,7 @@ export function CampaignClipperPanel() {
 
       {!!notices.length && (
         <section className="campaign-notices" aria-live="polite" aria-label="Notifikasi Campaign Clipper">
-          {notices.slice(0, 5).map((notice) => (
+          {notices.slice(0, 1).map((notice) => (
             <p key={notice.id} className={`campaign-notice ${notice.kind}`}>
               <Bell size={14} /> <span>{notice.text}</span>
               <button type="button" aria-label="Tutup notif"
