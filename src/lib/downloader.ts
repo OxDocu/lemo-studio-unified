@@ -20,7 +20,7 @@ export interface DownloadedFile {
 
 export interface DownloadFileResult {
   ok: boolean
-  /** "yt-dlp" atau "langsung" (file langsung via HTTP). */
+  /** "yt-dlp" | "langsung" | "folder-publik" | "pilihan" | "audio-dulu". */
   engine: string
   files: DownloadedFile[]
   outputDir: string
@@ -69,6 +69,45 @@ export interface YtDlpUpdateResult {
 
 export interface YtDlpUpdateProgress {
   message: string
+}
+
+export interface ScannedDownloadItem {
+  id: string
+  name: string
+  relativePath: string | null
+  url: string | null
+  sizeBytes: number | null
+  contentType: string | null
+  kind: string
+}
+
+export interface ScanDownloadLinkResult {
+  kind: string
+  title: string | null
+  items: ScannedDownloadItem[]
+  message: string
+}
+
+export function scanDownloadLink(url: string): Promise<ScanDownloadLinkResult> {
+  return invoke<ScanDownloadLinkResult>('scan_download_link', { request: { url } })
+}
+
+export function downloadSelectedFiles(request: {
+  url: string
+  outputDir: string
+  items: ScannedDownloadItem[]
+}): Promise<DownloadFileResult> {
+  return invoke<DownloadFileResult>('download_selected_files', { request })
+}
+
+export function extractRemoteAudio(request: {
+  url: string
+  relativePath?: string | null
+  fileUrl?: string | null
+  outputDir: string
+  fileName?: string | null
+}): Promise<DownloadFileResult> {
+  return invoke<DownloadFileResult>('extract_remote_audio', { request })
 }
 
 export function downloaderProbe(): Promise<DownloaderProbe> {
