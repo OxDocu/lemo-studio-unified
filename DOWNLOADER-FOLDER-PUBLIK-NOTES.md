@@ -25,3 +25,18 @@ Branch: `kerja-satu-lembar`
   oxlint 0 error, screenshot mock scan.
 - Belum terbukti: compile Tauri penuh, endpoint Zodia asli, Whisper asli,
   dan render/rasa pakai di Windows pengguna.
+
+## Perbaikan pindai Zodia (30 Des 2026)
+
+- Error pengguna: `error sending request` ke `public.php/webdav`.
+- Pindai sekarang meniru browser: GET halaman publik dulu (cookie sesi,
+  UA browser, HTTP/1.1), lalu PROPFIND `Depth: 1` per folder (bukan
+  `infinity` yang sering diputus server) ke
+  `/public.php/dav/files/<token>` (Nextcloud 29+), cadangan
+  `/public.php/webdav` basic auth token:kosong (Nextcloud lama).
+- Bila WebDAV tetap ditolak, fallback parse halaman publik
+  (initial-state base64 JSON + nama file tertanam).
+- Unduh terpilih ikut memakai cookie sesi + endpoint WebDAV lama.
+- Tes: harness Rust downloader 25/25 (mock cookie+Depth 1, parse
+  halaman publik). Endpoint Zodia asli tidak terjangkau dari mesin
+  Muse (koneksi diputus), bukti asli menunggu Windows pengguna.
