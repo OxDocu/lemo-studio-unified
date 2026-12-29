@@ -9,6 +9,8 @@ import {
   duplicatePieceIds,
   localMarks,
   piecesFromMarks,
+  resumePlan,
+  sanitizeSavedStatus,
   sortForReview,
 } from '../src/lib/campaignClipper.ts'
 
@@ -76,4 +78,19 @@ test('caption panjang dipecah pendek mengikuti waktu, bukan tampil sekaligus', (
   assert.ok(Math.abs(rows[rows.length - 1].end - 33) < 0.001)
   assert.notEqual(activeCaption(piece, 0), activeCaption(piece, 30))
   assert.ok(activeCaption(piece, 0).length < long.length)
+})
+
+test('resume: file berpotongan dilewati, transkrip tersimpan dipakai lagi', () => {
+  const pieces = piecesFromMarks('/footage/selesai.mp4', segments, localMarks(segments))
+  const plan = resumePlan(
+    ['/footage/selesai.mp4', '/footage/transkrip-saja.mp4', '/footage/baru.mp4'],
+    pieces,
+    { '/footage/transkrip-saja.mp4': segments },
+  )
+  assert.deepEqual(plan.done, ['/footage/selesai.mp4'])
+  assert.deepEqual(plan.reuseTranscript, ['/footage/transkrip-saja.mp4'])
+  assert.deepEqual(plan.todo, ['/footage/baru.mp4'])
+  const status = sanitizeSavedStatus({ a: 'Whisper mentranskrip…', b: '3 potongan ditandai AI' })
+  assert.match(status.a, /Terputus/)
+  assert.equal(status.b, '3 potongan ditandai AI')
 })

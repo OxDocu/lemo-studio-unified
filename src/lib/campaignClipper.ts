@@ -298,3 +298,30 @@ export function sortForReview(pieces: CampaignPiece[]): CampaignPiece[] {
     return b.score - a.score
   })
 }
+
+/** Rencana resume: file yang sudah punya potongan dilewati, transkrip tersimpan dipakai lagi. */
+export function resumePlan(
+  sourceFiles: string[],
+  pieces: CampaignPiece[],
+  transcripts: Record<string, TranscriptSegment[]>,
+): { done: string[]; reuseTranscript: string[]; todo: string[] } {
+  const done: string[] = []
+  const reuseTranscript: string[] = []
+  const todo: string[] = []
+  for (const path of sourceFiles) {
+    if (pieces.some((piece) => piece.sourcePath === path)) done.push(path)
+    else if (transcripts[path]?.length) reuseTranscript.push(path)
+    else todo.push(path)
+  }
+  return { done, reuseTranscript, todo }
+}
+
+/** Status "sedang jalan" dari sesi yang ditutup paksa tidak boleh tampil seolah masih jalan. */
+export function sanitizeSavedStatus(status: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(status).map(([path, text]) => [
+    path,
+    /mentranskrip|memproses|merender/i.test(text)
+      ? 'Terputus saat app ditutup — klik Proses semua untuk lanjut dari sini'
+      : text,
+  ]))
+}
