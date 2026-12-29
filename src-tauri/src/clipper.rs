@@ -9,6 +9,7 @@
 //! reports what is missing without importing the engine.
 
 use serde::Deserialize;
+use tauri::Manager;
 use std::io::Write;
 use std::process::Stdio;
 
@@ -306,7 +307,7 @@ fn ffprobe_bin() -> String {
 }
 
 #[tauri::command]
-pub fn campaign_list_videos(folder: String) -> Result<serde_json::Value, String> {
+pub fn campaign_list_videos(app: tauri::AppHandle, folder: String) -> Result<serde_json::Value, String> {
     let root = std::path::Path::new(&folder);
     if !root.is_dir() {
         return Err("Folder footage tidak ditemukan.".to_string());
@@ -334,11 +335,15 @@ pub fn campaign_list_videos(folder: String) -> Result<serde_json::Value, String>
         }
     }
     files.sort();
+    // Scope asset protocol bawaan hanya folder app-data; file footage
+    // pilihan pengguna (mis. F:\\...) wajib dibuka izinnya satu-satu,
+    // kalau tidak preview MP4/MOV tampil hitam dan play tidak jalan.
+    for file in &files { let _ = app.asset_protocol_scope().allow_file(file); }
     Ok(serde_json::json!({ "ok": true, "files": files }))
 }
 
 #[tauri::command]
-pub fn campaign_probe_media(path: String) -> Result<serde_json::Value, String> {
+pub fn campaign_probe_media(app: tauri::AppHandle, path: String) -> Result<serde_json::Value, String> {
     let output = std::process::Command::new(ffprobe_bin())
         .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
         .arg(&path)
@@ -348,6 +353,7 @@ pub fn campaign_probe_media(path: String) -> Result<serde_json::Value, String> {
         .trim()
         .parse()
         .map_err(|_| "Durasi video tidak terbaca.".to_string())?;
+    let _ = app.asset_protocol_scope().allow_file(&path);
     Ok(serde_json::json!({ "ok": true, "durationSeconds": duration }))
 }
 
@@ -372,7 +378,7 @@ pub struct CampaignCutRequest {
 /// (hook/ isi/ cta/), dinormalkan 720x1280 supaya preview ringan dan
 /// tahap gabung tinggal concat. Sumber tanpa audio diberi audio senyap.
 #[tauri::command]
-pub fn campaign_cut_pieces(request: CampaignCutRequest) -> Result<serde_json::Value, String> {
+pub fn campaign_cut_pieces(app: tauri::AppHandle, request: CampaignCutRequest) -> Result<serde_json::Value, String> {
     if request.review_dir.trim().is_empty() {
         return Err("Pilih folder review dulu.".to_string());
     }
@@ -430,7 +436,7 @@ pub fn campaign_cut_pieces(request: CampaignCutRequest) -> Result<serde_json::Va
             Ok(output.to_string_lossy().to_string())
         })();
         match outcome {
-            Ok(cut_path) => results.push(serde_json::json!({ "id": piece.id, "ok": true, "cutPath": cut_path })),
+            Ok(cut_path) => { let _ = app.asset_protocol_scope().allow_file(&cut_path); results.push(serde_json::json!({ "id": piece.id, "ok": true, "cutPath": cut_path })) },
             Err(error) => results.push(serde_json::json!({ "id": piece.id, "ok": false, "cutPath": "", "error": error })),
         }
     }
@@ -450,10 +456,84 @@ pub struct CampaignCaption {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct CampaignPreviewProxyRequest {
+    pub source_path: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+fn preview_proxy_cache_name(source: &std::path::Path, start: f64, end: f64) -> String {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    let meta = std::fs::metadata(source).ok();
+    let mut hasher = DefaultHasher::new();
+    source.to_string_lossy().hash(&mut hasher);
+    meta.as_ref().map(|m| m.len()).unwrap_or(0).hash(&mut hasher);
+    meta.and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+        .hash(&mut hasher);
+    ((start.max(0.0) * 1000.0).round() as i64).hash(&mut hasher);
+    ((end.max(0.0) * 1000.0).round() as i64).hash(&mut hasher);
+    format!("proxy-{:016x}.mp4", hasher.finish())
+}
+
+/// Proxy MP4 ringan per potongan untuk preview WebView.
+/// MOV/HEVC/MKV sering tampil hitam di WebView Windows; proxy H.264
+/// 540x960 + AAC selalu bisa diputar. Cache di folder temp app,
+/// kunci dari path+ukuran+waktu ubah+rentang potongan.
+#[tauri::command]
+pub fn campaign_preview_proxy(app: tauri::AppHandle, request: CampaignPreviewProxyRequest) -> Result<serde_json::Value, String> {
+    let source = std::path::Path::new(&request.source_path);
+    if !source.is_file() {
+        return Err("File sumber preview tidak ditemukan.".to_string());
+    }
+    let duration = request.end - request.start;
+    if !(0.2..=3600.0).contains(&duration) {
+        return Err("Rentang potongan preview tidak valid.".to_string());
+    }
+    let dir = std::env::temp_dir().join("lemo-campaign-proxy");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Folder cache proxy gagal dibuat: {e}"))?;
+    let output = dir.join(preview_proxy_cache_name(source, request.start, request.end));
+    if output.is_file() && std::fs::metadata(&output).map(|m| m.len() > 1024).unwrap_or(false) {
+        let _ = app.asset_protocol_scope().allow_file(&output);
+        return Ok(serde_json::json!({ "ok": true, "proxyPath": output.to_string_lossy(), "cached": true }));
+    }
+    let tmp = dir.join(format!(".{}.part.mp4", preview_proxy_cache_name(source, request.start, request.end)));
+    let filter = "[0:v]scale=540:960:force_original_aspect_ratio=increase,crop=540:960,setsar=1,fps=30,format=yuv420p[v]";
+    let run = |silent: bool| -> Result<bool, String> {
+        let mut cmd = std::process::Command::new(ffmpeg_bin());
+        cmd.args(["-y", "-ss", &format!("{:.3}", request.start.max(0.0)), "-t", &format!("{duration:.3}"), "-i"])
+            .arg(source)
+            .args(["-f", "lavfi", "-t", &format!("{duration:.3}"), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"])
+            .args(["-filter_complex", filter, "-map", "[v]"]);
+        if silent { cmd.args(["-map", "1:a"]); } else { cmd.args(["-map", "0:a?"]); }
+        let status = cmd
+            .args(["-c:v", "libx264", "-profile:v", "baseline", "-level", "3.1", "-preset", "veryfast", "-crf", "28", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", "-shortest"])
+            .arg(&tmp)
+            .stderr(Stdio::null()).stdout(Stdio::null())
+            .status()
+            .map_err(|e| format!("FFmpeg tidak bisa dijalankan: {e}"))?;
+        Ok(status.success() && tmp.is_file() && std::fs::metadata(&tmp).map(|m| m.len() > 1024).unwrap_or(false))
+    };
+    if !run(false)? && !run(true)? {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("Proxy preview gagal dibuat. Periksa FFmpeg dan file sumbernya, atau potong mentah dulu ke folder review.".to_string());
+    }
+    std::fs::rename(&tmp, &output).map_err(|e| format!("Proxy preview gagal disimpan ke cache: {e}"))?;
+    let _ = app.asset_protocol_scope().allow_file(&output);
+    Ok(serde_json::json!({ "ok": true, "proxyPath": output.to_string_lossy(), "cached": false }))
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CampaignRenderRequest {
     pub output_dir: String,
     pub file_name: String,
     pub piece_paths: Vec<String>,
+    #[serde(default)]
+    pub piece_durations: Vec<f64>,
     #[serde(default)]
     pub captions: Vec<CampaignCaption>,
     #[serde(default)]
@@ -494,7 +574,7 @@ fn build_ass(captions: &[CampaignCaption]) -> String {
 /// 720x1280 dari Tahap 1), upscale 1080x1920, caption terbakar di atas
 /// zona keranjang, plus file deskripsi .txt di sampingnya.
 #[tauri::command]
-pub fn campaign_render_one(request: CampaignRenderRequest) -> Result<serde_json::Value, String> {
+pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest) -> Result<serde_json::Value, String> {
     if request.output_dir.trim().is_empty() {
         return Err("Pilih folder hasil dulu.".to_string());
     }
@@ -522,8 +602,13 @@ pub fn campaign_render_one(request: CampaignRenderRequest) -> Result<serde_json:
     let n = request.piece_paths.len();
     let mut filter = String::new();
     for i in 0..n {
+        // Durasi rencana per bagian (target durasi klip final): pangkas
+        // Isi/Ending di render, Hook/CTA tetap utuh dari frontend.
+        let dur = request.piece_durations.get(i).copied().filter(|d| *d > 0.1);
+        let trim_v = dur.map(|d| format!("trim=duration={d:.3},setpts=PTS-STARTPTS,")).unwrap_or_default();
+        let trim_a = dur.map(|d| format!("atrim=duration={d:.3},asetpts=PTS-STARTPTS,")).unwrap_or_default();
         filter.push_str(&format!(
-            "[{i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v{i}];[{i}:a]aresample=48000[a{i}];"
+            "[{i}:v]{trim_v}scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30[v{i}];[{i}:a]{trim_a}aresample=48000[a{i}];"
         ));
     }
     for i in 0..n {
@@ -551,6 +636,7 @@ pub fn campaign_render_one(request: CampaignRenderRequest) -> Result<serde_json:
     let description_path = out_dir.join(format!("{stem}.txt"));
     std::fs::write(&description_path, &request.description)
         .map_err(|e| format!("Deskripsi gagal ditulis: {e}"))?;
+    let _ = app.asset_protocol_scope().allow_file(&output);
     Ok(serde_json::json!({
         "ok": true,
         "outputPath": output.to_string_lossy(),
