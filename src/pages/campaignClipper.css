@@ -27,3 +27,20 @@ button.campaign-row { cursor: pointer; }
 .campaign-seg textarea { width: 100%; }
 .campaign-queue { display: grid; gap: 6px; font-size: .9rem; }
 .campaign-clipper .path-field input { background: rgba(255,255,255,.06); color: inherit; border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 10px 12px; }
+.campaign-progress { position: sticky; top: 12px; z-index: 5; display: grid; gap: 8px; padding: 14px 16px; border: 1px solid rgba(245,158,11,.55); border-radius: 14px; background: rgba(24,20,14,.96); box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+.campaign-progress.done { border-color: rgba(34,197,94,.65); }
+.campaign-progress.failed { border-color: rgba(220,38,38,.7); }
+.campaign-progress-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.campaign-progress-head span { font-weight: 800; color: #fbbf24; }
+.campaign-progress.done .campaign-progress-head span { color: #4ade80; }
+.campaign-progress.failed .campaign-progress-head span { color: #f87171; }
+.campaign-progress-bar { height: 14px; border-radius: 999px; overflow: hidden; background: rgba(255,255,255,.12); }
+.campaign-progress-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg,#f59e0b,#fbbf24); transition: width .35s ease; }
+.campaign-progress.done .campaign-progress-bar span { background: linear-gradient(90deg,#16a34a,#4ade80); }
+.campaign-progress.failed .campaign-progress-bar span { background: linear-gradient(90deg,#dc2626,#f87171); }
+.campaign-notices { display: grid; gap: 6px; }
+.campaign-notice { display: flex; align-items: center; gap: 8px; margin: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: rgba(255,255,255,.05); }
+.campaign-notice.ok { border-color: rgba(34,197,94,.55); }
+.campaign-notice.fail { border-color: rgba(220,38,38,.6); }
+.campaign-notice span { flex: 1; }
+.campaign-notice button { display: grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; }

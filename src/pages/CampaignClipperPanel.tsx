@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
-import { Check, Copy, FolderOpen, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { Bell, Check, Copy, FolderOpen, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
 import {
   buildCombinations,
   buildDescription,
@@ -51,6 +51,18 @@ function loadSaved(): Partial<Saved> {
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
+
+interface CampaignProgress {
+  label: string
+  total: number
+  done: number
+  ok: number
+  failed: number
+  current: string
+  state: 'running' | 'done' | 'failed'
+}
+
+interface CampaignNotice { id: number; kind: 'ok' | 'fail' | 'info'; text: string }
 const isMandatoryHook = (path: string) => /hook|wajib/i.test(fileName(path))
 
 export function CampaignClipperPanel() {
@@ -74,6 +86,8 @@ export function CampaignClipperPanel() {
   const [reviewIndex, setReviewIndex] = useState(0)
   const [comboIndex, setComboIndex] = useState(0)
   const [comboPart, setComboPart] = useState(0)
+  const [progress, setProgress] = useState<CampaignProgress | null>(null)
+  const [notices, setNotices] = useState<CampaignNotice[]>([])
   const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>([])
   const reviewVideoRef = useRef<HTMLVideoElement | null>(null)
   const comboVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -102,6 +116,16 @@ export function CampaignClipperPanel() {
     try { await work() } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally { setBusy('') }
+  }
+
+  function notify(kind: CampaignNotice['kind'], text: string) {
+    setNotices((prev) => [{ id: Date.now() + Math.random(), kind, text }, ...prev].slice(0, 12))
+    // Notif sistem hanya bila izin sudah diberikan; notif dalam app selalu tampil.
+    try {
+      if (kind !== 'info' && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('Lemo Studio — Campaign Clipper', { body: text })
+      }
+    } catch { /* webview tanpa Notification: abaikan */ }
   }
 
   const addFiles = (files: string[]) =>
@@ -202,36 +226,55 @@ export function CampaignClipperPanel() {
   })
 
   /** Video tanpa omongan / hook wajib: satu potongan utuh. */
-  const handleWholePiece = (path: string, role: CampaignRole) => guard('whole', async () => {
+  async function wholePiece(path: string, role: CampaignRole) {
     const piece = role === 'hook' && isMandatoryHook(path)
       ? await mandatoryHookPiece(path)
       : { ...(await mandatoryHookPiece(path)), id: `${fileName(path)}-${role}-utuh`, role, score: 60, reason: 'Potongan utuh tanpa omongan' }
     setPieces((prev) => [...prev.filter((p) => p.id !== piece.id), piece])
     setStatus((s) => ({ ...s, [path]: `Potongan utuh ${roleLabel[role]} siap` }))
-  })
+    return piece
+  }
+  const handleWholePiece = (path: string, role: CampaignRole) => guard('whole', async () => { await wholePiece(path, role) })
 
   /** Semua file: hook wajib utuh, sisanya Whisper -> AI tandai. */
   const handleProcessAll = () => guard('all', async () => {
-    for (const path of sourceFiles) {
+    const total = sourceFiles.length
+    let ok = 0
+    let failed = 0
+    setProgress({ label: 'Memproses semua footage', total, done: 0, ok: 0, failed: 0, current: '', state: 'running' })
+    for (let i = 0; i < sourceFiles.length; i++) {
+      const path = sourceFiles[i]
+      setProgress({ label: 'Memproses semua footage', total, done: i, ok, failed, current: fileName(path), state: 'running' })
       try {
         if (isMandatoryHook(path)) {
           const piece = await mandatoryHookPiece(path)
           setPieces((prev) => [...prev.filter((p) => p.id !== piece.id), piece])
           setStatus((s) => ({ ...s, [path]: 'Hook wajib utuh, tidak dipotong AI' }))
-          continue
+        } else {
+          const segs = await transcribeSource(path)
+          if (segs.length) await markPieces(path, segs, hasGeminiApiKey())
+          else await wholePiece(path, 'isi')
         }
-        const segs = await transcribeSource(path)
-        if (segs.length) await markPieces(path, segs, hasGeminiApiKey())
-        else await handleWholePiece(path, 'isi')
+        ok += 1
+        notify('ok', `Selesai ${i + 1}/${total}: ${fileName(path)}`)
       } catch (cause) {
-        setStatus((s) => ({ ...s, [path]: `Gagal: ${cause instanceof Error ? cause.message : String(cause)}` }))
+        failed += 1
+        const message = cause instanceof Error ? cause.message : String(cause)
+        setStatus((s) => ({ ...s, [path]: `Gagal: ${message}` }))
+        notify('fail', `Gagal ${i + 1}/${total}: ${fileName(path)} — ${message}`)
       }
+      setProgress({ label: 'Memproses semua footage', total, done: i + 1, ok, failed, current: fileName(path), state: 'running' })
     }
+    setProgress({ label: 'Memproses semua footage', total, done: total, ok, failed, current: '', state: failed && !ok ? 'failed' : 'done' })
+    notify(failed ? 'fail' : 'ok', failed
+      ? `Proses semua selesai: ${ok} berhasil, ${failed} gagal dari ${total} file.`
+      : `Proses semua selesai: ${ok} dari ${total} file berhasil. Lanjut review Tahap 1.`)
   })
 
   const handleCutRaw = () => guard('cut', async () => {
     if (!reviewDir.trim()) throw new Error('Pilih folder review dulu.')
     if (!pieces.length) throw new Error('Belum ada potongan ditandai.')
+    setProgress({ label: 'Memotong mentah ke folder review', total: pieces.length, done: 0, ok: 0, failed: 0, current: pieces[0]?.sourceName ?? '', state: 'running' })
     const result = await campaignCutPieces(reviewDir.trim(), pieces)
     const byId = new Map(result.results.map((r) => [r.id, r]))
     setPieces((prev) => prev.map((p) => {
@@ -239,6 +282,11 @@ export function CampaignClipperPanel() {
       return row?.ok ? { ...p, cutPath: row.cutPath } : p
     }))
     const failed = result.results.filter((r) => !r.ok)
+    const cutOk = result.results.length - failed.length
+    setProgress({ label: 'Memotong mentah ke folder review', total: pieces.length, done: pieces.length, ok: cutOk, failed: failed.length, current: '', state: failed.length && !cutOk ? 'failed' : 'done' })
+    notify(failed.length ? 'fail' : 'ok', failed.length
+      ? `Potong mentah selesai: ${cutOk} berhasil, ${failed.length} gagal.`
+      : `Potong mentah selesai: ${cutOk} potongan masuk folder review.`)
     if (failed.length) setError(`${failed.length} potongan gagal dipotong: ${failed[0].error ?? ''}`)
     setReviewIndex(0)
   })
@@ -287,8 +335,12 @@ export function CampaignClipperPanel() {
       description: buildDescription({ campaignName, combo, hashtags, tag }),
     }))
     setRenderQueue(queue)
+    let renderOk = 0
+    let renderFailed = 0
+    setProgress({ label: 'Merender klip final', total: combinations.length, done: 0, ok: 0, failed: 0, current: queue[0]?.label ?? '', state: 'running' })
     for (let i = 0; i < combinations.length; i++) {
       const combo = combinations[i]
+      setProgress({ label: 'Merender klip final', total: combinations.length, done: i, ok: renderOk, failed: renderFailed, current: queue[i].label, state: 'running' })
       setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Merender…' } : row)))
       try {
         const result = await campaignRenderOne({
@@ -300,13 +352,23 @@ export function CampaignClipperPanel() {
           captions: combinationCaptions(combo),
           description: queue[i].description,
         })
+        renderOk += 1
         setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Selesai', outputPath: result.outputPath } : row)))
+        notify('ok', `Render selesai ${i + 1}/${combinations.length}: ${queue[i].label}`)
       } catch (cause) {
+        renderFailed += 1
+        const message = cause instanceof Error ? cause.message : String(cause)
         setRenderQueue((q) => q.map((row, j) => (j === i
-          ? { ...row, state: `Gagal: ${cause instanceof Error ? cause.message : String(cause)}` }
+          ? { ...row, state: `Gagal: ${message}` }
           : row)))
+        notify('fail', `Render gagal ${i + 1}/${combinations.length}: ${queue[i].label} — ${message}`)
       }
+      setProgress({ label: 'Merender klip final', total: combinations.length, done: i + 1, ok: renderOk, failed: renderFailed, current: queue[i].label, state: 'running' })
     }
+    setProgress({ label: 'Merender klip final', total: combinations.length, done: combinations.length, ok: renderOk, failed: renderFailed, current: '', state: renderFailed && !renderOk ? 'failed' : 'done' })
+    notify(renderFailed ? 'fail' : 'ok', renderFailed
+      ? `Render antrean selesai: ${renderOk} berhasil, ${renderFailed} gagal dari ${combinations.length} klip.`
+      : `Render antrean selesai: ${renderOk} dari ${combinations.length} klip berhasil.`)
   })
 
   const previewSrc = (path?: string) => (path && isTauri() ? convertFileSrc(path) : '')
@@ -314,6 +376,45 @@ export function CampaignClipperPanel() {
   return (
     <div className="campaign-clipper">
       {error && <p className="storage-notice" role="alert"><TriangleAlert size={15} /> {error}</p>}
+
+      {progress && (
+        <section className={`campaign-progress ${progress.state}`} aria-live="polite">
+          <div className="campaign-progress-head">
+            <strong>{progress.state === 'running' ? progress.label : progress.state === 'done' ? `${progress.label} — selesai` : `${progress.label} — gagal`}</strong>
+            <span>
+              {progress.total ? Math.round((progress.done / progress.total) * 100) : 100}%
+              {' · '}file {Math.min(progress.done + (progress.state === 'running' ? 1 : 0), progress.total)} dari {progress.total}
+              {' · '}{progress.ok} berhasil{progress.failed ? ` · ${progress.failed} gagal` : ''}
+            </span>
+          </div>
+          <div className="campaign-progress-bar" role="progressbar"
+            aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}
+            aria-label={progress.label}>
+            <span style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 100}%` }} />
+          </div>
+          <span className="campaign-meta">
+            {progress.state === 'running' && progress.current
+              ? `Sedang diproses: ${progress.current}`
+              : progress.state === 'done'
+                ? 'Semua beres. Hasilnya bisa direview di bawah.'
+                : 'Ada yang gagal. Lihat notif dan status per file di bawah.'}
+          </span>
+        </section>
+      )}
+
+      {!!notices.length && (
+        <section className="campaign-notices" aria-live="polite" aria-label="Notifikasi Campaign Clipper">
+          {notices.slice(0, 5).map((notice) => (
+            <p key={notice.id} className={`campaign-notice ${notice.kind}`}>
+              <Bell size={14} /> <span>{notice.text}</span>
+              <button type="button" aria-label="Tutup notif"
+                onClick={() => setNotices((prev) => prev.filter((n) => n.id !== notice.id))}>
+                <X size={14} />
+              </button>
+            </p>
+          ))}
+        </section>
+      )}
 
       <section className="clipper-panel">
         <h3>Campaign</h3>
