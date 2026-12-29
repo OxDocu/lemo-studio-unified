@@ -37,8 +37,8 @@ export function DashboardPage() {
           </Link>
           <Link className="simple-flow-card" to="/clipper">
             <span className="simple-flow-icon"><Scissors size={26} /></span>
-            <strong>Cari Momen Viral</strong>
-            <span>Video panjang jadi klip vertikal 9:16 otomatis.</span>
+            <strong>Clipper</strong>
+            <span>Bahan campaign jadi klip Hook, Isi, dan CTA siap posting.</span>
             <span className="simple-flow-cta">Mulai <ArrowRight size={15} /></span>
           </Link>
           <div className="simple-flow-card simple-flow-card-split">
@@ -52,6 +52,7 @@ export function DashboardPage() {
           </div>
         </div>
         <div className="simple-flow-actions" style={{ marginTop: 14, flexWrap: 'wrap' }}>
+          <Link className="button" to="/cari-momen-viral">Cari Momen Viral</Link>
           <Link className="button" to="/pra-produksi">Pra-Produksi</Link>
           <Link className="button" to="/sambung-klip">Sambung Klip + Transisi</Link>
           <Link className="button" to="/unduh-file">Unduh File</Link>

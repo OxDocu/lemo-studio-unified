@@ -12,7 +12,7 @@ import { ProjectsPage } from './pages/ProjectsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { CaptionsPage } from './pages/CaptionsPage'
 import { AudioPage } from './pages/AudioPage'
-import { ClipperPage } from './pages/ClipperPage'
+import { ClipperPage, ViralMomentPage } from './pages/ClipperPage'
 import { SkillsPage } from './pages/SkillsPage'
 import { JoinClipsPage } from './pages/JoinClipsPage'
 import { PreProductionPage } from './pages/PreProductionPage'
@@ -55,6 +55,7 @@ function App() {
             <Route path="captions" element={<CaptionsPage />} />
             <Route path="audio" element={<AudioPage />} />
             <Route path="clipper" element={<ClipperPage />} />
+            <Route path="cari-momen-viral" element={<ViralMomentPage />} />
             <Route path="skills" element={<SkillsPage />} />
             <Route path="sambung-klip" element={<JoinClipsPage />} />
             <Route path="pra-produksi" element={<PreProductionPage />} />
