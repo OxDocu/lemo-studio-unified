@@ -25,6 +25,11 @@ export interface CampaignCombination {
   hook: CampaignPiece
   isi: CampaignPiece
   cta: CampaignPiece | null
+  /** Durasi pakai tiap bagian sesudah menyesuaikan target (detik). */
+  plan: { piece: CampaignPiece; duration: number }[]
+  /** Perkiraan durasi klip final sebelum render (detik). */
+  plannedDuration: number
+  targetDuration: number
 }
 
 export const roleLabel: Record<CampaignRole, string> = {
@@ -38,16 +43,23 @@ export const roleLabel: Record<CampaignRole, string> = {
  * Belum dipotong mentah: main dari start sampai end potongan saja
  * (bukan video utuh). Sudah dipotong: file-nya memang cuma potongan itu.
  */
-export function piecePreviewWindow(piece: CampaignPiece): { start: number; end: number; duration: number } {
+export function piecePreviewWindow(piece: CampaignPiece, usingProxy = false): { start: number; end: number; duration: number } {
   const duration = Math.max(0, piece.end - piece.start)
-  return piece.cutPath
+  return piece.cutPath || usingProxy
     ? { start: 0, end: duration, duration }
     : { start: piece.start, end: piece.end, duration }
 }
 
 /** Waktu video sumber -> waktu relatif potongan (0..durasi potongan). */
-export function piecePreviewRelative(piece: CampaignPiece, sourceSeconds: number): number {
-  const win = piecePreviewWindow(piece)
+/** MOV/MKV/AVI/HEVC sering hitam di WebView: preview wajib lewat proxy MP4. */
+export function needsPreviewProxy(path?: string): boolean {
+  if (!path) return false
+  const ext = path.split('.').pop()?.toLowerCase() ?? ''
+  return !['mp4', 'webm'].includes(ext)
+}
+
+export function piecePreviewRelative(piece: CampaignPiece, sourceSeconds: number, usingProxy = false): number {
+  const win = piecePreviewWindow(piece, usingProxy)
   return Math.min(win.duration, Math.max(0, sourceSeconds - win.start))
 }
 
@@ -183,10 +195,19 @@ export function localMarks(segments: TranscriptSegment[]): RoleMark[] {
   }))
 }
 
+const pieceDuration = (piece: CampaignPiece) => Math.max(0, piece.end - piece.start)
+
+/**
+ * Kombinasi Hook + Isi/Ending + CTA opsional.
+ * Target durasi > 0: Hook dan CTA dipakai utuh, Isi/Ending dipangkas
+ * (atau dipakai semampunya) supaya total mendekati target; kombinasi
+ * terdekat ke target tampil duluan.
+ */
 export function buildCombinations(
   pieces: CampaignPiece[],
   includeCta: boolean,
   maxFinals: number,
+  targetDuration = 0,
 ): CampaignCombination[] {
   const approved = pieces.filter((p) => p.status === 'approved' && p.cutPath)
   const hooks = approved.filter((p) => p.role === 'hook')
@@ -197,31 +218,54 @@ export function buildCombinations(
     for (const isi of isis) {
       const ctaOptions: (CampaignPiece | null)[] = includeCta && ctas.length ? ctas : [null]
       for (const cta of ctaOptions) {
-        out.push({ id: `${hook.id}__${isi.id}__${cta?.id ?? 'tanpa-cta'}`, hook, isi, cta })
-        if (out.length >= Math.max(1, maxFinals)) return out
+        const hookDur = pieceDuration(hook)
+        const isiDur = pieceDuration(isi)
+        const ctaDur = cta ? pieceDuration(cta) : 0
+        let isiPlanned = isiDur
+        if (targetDuration > 0) {
+          const remaining = targetDuration - hookDur - ctaDur
+          isiPlanned = Math.min(isiDur, Math.max(Math.min(2, isiDur), remaining))
+        }
+        const plan = [
+          { piece: hook, duration: hookDur },
+          { piece: isi, duration: isiPlanned },
+          ...(cta ? [{ piece: cta, duration: ctaDur }] : []),
+        ]
+        out.push({
+          id: `${hook.id}__${isi.id}__${cta?.id ?? 'tanpa-cta'}`,
+          hook, isi, cta, plan,
+          plannedDuration: plan.reduce((sum, row) => sum + row.duration, 0),
+          targetDuration,
+        })
       }
     }
   }
-  return out
+  if (targetDuration > 0) {
+    out.sort((a, b) =>
+      Math.abs(a.plannedDuration - targetDuration) - Math.abs(b.plannedDuration - targetDuration)
+      || (b.hook.score + b.isi.score) - (a.hook.score + a.isi.score))
+  }
+  return out.slice(0, Math.max(1, maxFinals))
 }
 
 export function combinationDuration(combo: CampaignCombination): number {
-  return [combo.hook, combo.isi, combo.cta]
-    .filter((p): p is CampaignPiece => !!p)
-    .reduce((sum, p) => sum + (p.end - p.start), 0)
+  return combo.plannedDuration
 }
 
-/** Caption final: caption tiap potongan digeser mengikuti urutan gabungan. */
+/** Caption final: digeser mengikuti rencana durasi, yang lewat pangkasan dibuang. */
 export function combinationCaptions(combo: CampaignCombination) {
   const out: { start: number; end: number; text: string }[] = []
   let offset = 0
-  for (const piece of [combo.hook, combo.isi, combo.cta]) {
-    if (!piece) continue
-    const rows = captionRowsForPiece(piece)
-    for (const row of rows) {
-      if (row.text.trim()) out.push({ start: offset + row.start, end: offset + row.end, text: row.text.trim() })
+  for (const row of combo.plan) {
+    for (const caption of captionRowsForPiece(row.piece)) {
+      if (!caption.text.trim() || caption.start >= row.duration) continue
+      out.push({
+        start: offset + caption.start,
+        end: offset + Math.min(caption.end, row.duration),
+        text: caption.text.trim(),
+      })
     }
-    offset += piece.end - piece.start
+    offset += row.duration
   }
   return out
 }
@@ -264,10 +308,17 @@ export function campaignCutPieces(reviewDir: string, pieces: CampaignPiece[]): P
   })
 }
 
+export function campaignPreviewProxy(piece: CampaignPiece): Promise<{ ok: boolean; proxyPath: string; cached: boolean }> {
+  return invoke('campaign_preview_proxy', {
+    request: { sourcePath: piece.sourcePath, start: piece.start, end: piece.end },
+  })
+}
+
 export function campaignRenderOne(request: {
   outputDir: string
   fileName: string
   piecePaths: string[]
+  pieceDurations?: number[]
   captions: { start: number; end: number; text: string }[]
   description: string
 }): Promise<{ ok: boolean; outputPath: string; descriptionPath: string }> {

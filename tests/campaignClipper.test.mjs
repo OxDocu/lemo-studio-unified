@@ -6,8 +6,10 @@ import {
   buildCombinations,
   buildDescription,
   combinationCaptions,
+  combinationDuration,
   duplicatePieceIds,
   localMarks,
+  needsPreviewProxy,
   piecePreviewRelative,
   piecePreviewWindow,
   piecesFromMarks,
@@ -106,4 +108,27 @@ test('preview potongan main di jendela start-end, durasi potongan bukan video ut
   const cut = { ...cta, cutPath: '/review/cta.mp4' }
   assert.deepEqual(piecePreviewWindow(cut), { start: 0, end: 4, duration: 4 })
   assert.equal(piecePreviewRelative(cut, 3), 3)
+})
+
+test('preview MOV/codec asing lewat proxy, jendela proxy mulai dari nol', () => {
+  assert.equal(needsPreviewProxy('/footage/IMG_0782.MOV'), true)
+  assert.equal(needsPreviewProxy('F:\\bahan\\clara.mp4'), false)
+  const piece = { id: 'p', sourcePath: '/v.mov', sourceName: 'v.mov', role: 'isi', start: 48, end: 52, text: '', reason: '', score: 1, status: 'pending', captions: [] }
+  assert.deepEqual(piecePreviewWindow(piece, true), { start: 0, end: 4, duration: 4 })
+  assert.equal(piecePreviewRelative(piece, 2, true), 2)
+})
+
+test('target durasi: Isi menyesuaikan, perkiraan durasi klip final tampil', () => {
+  const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+    .map((p) => ({ ...p, status: 'approved', cutPath: `/review/${p.role}.mp4` }))
+  // Hook 3d + Isi 6d + CTA 3d = 12d; target 10d -> Isi dipangkas jadi 4d.
+  const combos = buildCombinations(pieces, true, 30, 10)
+  assert.equal(combos.length, 1)
+  assert.equal(combos[0].plannedDuration, 10)
+  assert.equal(combos[0].plan[1].duration, 4)
+  assert.equal(combinationDuration(combos[0]), 10)
+  // Caption sesudah pangkasan Isi tidak ikut.
+  assert.ok(combinationCaptions(combos[0]).every((c) => c.end <= 10))
+  // Target 0 = apa adanya.
+  assert.equal(buildCombinations(pieces, true, 30, 0)[0].plannedDuration, 12)
 })

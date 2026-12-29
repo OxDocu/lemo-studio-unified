@@ -49,3 +49,7 @@ button.campaign-row { cursor: pointer; }
 .campaign-transport input[type="range"] { flex: 1; accent-color: #f59e0b; }
 .campaign-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: .85rem; white-space: nowrap; }
 .campaign-stage video { cursor: pointer; }
+
+.campaign-proxy-status { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; padding: 24px; text-align: center; color: #fff; background: rgba(0,0,0,.72); z-index: 2; }
+.campaign-proxy-status span { color: rgba(255,255,255,.78); font-size: .9rem; line-height: 1.45; }
+.campaign-proxy-status button { justify-self: center; border: 0; border-radius: 999px; padding: 8px 16px; background: #f59e0b; color: #111; font-weight: 800; cursor: pointer; }

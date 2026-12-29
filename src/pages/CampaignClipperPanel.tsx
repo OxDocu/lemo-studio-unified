@@ -7,6 +7,7 @@ import {
   buildDescription,
   campaignCutPieces,
   campaignListVideos,
+  campaignPreviewProxy,
   campaignProbeMedia,
   campaignRenderOne,
   combinationCaptions,
@@ -44,6 +45,7 @@ interface Saved {
   tag: string
   includeCta: boolean
   maxFinals: number
+  targetDuration?: number
   pieces: CampaignPiece[]
   // Resume sesudah tutup app / git pull: semua opsional agar simpanan lama tetap terbaca.
   status?: Record<string, string>
@@ -87,6 +89,7 @@ export function CampaignClipperPanel() {
   const [tag, setTag] = useState(saved.tag ?? '')
   const [includeCta, setIncludeCta] = useState(saved.includeCta ?? true)
   const [maxFinals, setMaxFinals] = useState(saved.maxFinals ?? 30)
+  const [targetDuration, setTargetDuration] = useState(saved.targetDuration ?? 30)
   const [pieces, setPieces] = useState<CampaignPiece[]>(saved.pieces ?? [])
   const [activeSource, setActiveSource] = useState(saved.activeSource ?? '')
   const [transcripts, setTranscripts] = useState<Record<string, TranscriptSegment[]>>(saved.transcripts ?? {})
@@ -104,6 +107,9 @@ export function CampaignClipperPanel() {
   const [reviewTime, setReviewTime] = useState(0)
   const [reviewPlaying, setReviewPlaying] = useState(false)
   const [comboTime, setComboTime] = useState(0)
+  const [proxyByPiece, setProxyByPiece] = useState<Record<string, string>>({})
+  const [proxyState, setProxyState] = useState<Record<string, string>>({})
+  const [proxyNonce, setProxyNonce] = useState(0)
   const [progress, setProgress] = useState<CampaignProgress | null>(null)
   const [notices, setNotices] = useState<CampaignNotice[]>([])
   const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>(
@@ -123,7 +129,7 @@ export function CampaignClipperPanel() {
 
   useEffect(() => {
     const data: Saved = {
-      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces,
+      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
       status, transcripts, activeSource, proposals, reviewIndex, renderQueue,
     }
     try {
@@ -141,22 +147,53 @@ export function CampaignClipperPanel() {
         localStorage.setItem(storageKey, JSON.stringify(slim))
       } catch { /* tetap penuh: lanjut di memori */ }
     }
-  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces,
+  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
     status, transcripts, activeSource, proposals, reviewIndex, renderQueue])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
   const currentPiece = reviewPieces[Math.min(reviewIndex, Math.max(0, reviewPieces.length - 1))]
   const combinations = useMemo(
-    () => buildCombinations(pieces, includeCta, maxFinals),
-    [pieces, includeCta, maxFinals],
+    () => buildCombinations(pieces, includeCta, maxFinals, targetDuration),
+    [pieces, includeCta, maxFinals, targetDuration],
   )
   const currentCombo = combinations[Math.min(comboIndex, Math.max(0, combinations.length - 1))]
   const comboParts = currentCombo
     ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
     : []
   const approvedCount = pieces.filter((p) => p.status === 'approved').length
-  const reviewWindow = currentPiece ? piecePreviewWindow(currentPiece) : { start: 0, end: 0, duration: 0 }
+  const reviewProxyPath = currentPiece ? proxyByPiece[currentPiece.id] : undefined
+  const reviewWindow = currentPiece ? piecePreviewWindow(currentPiece, true) : { start: 0, end: 0, duration: 0 }
+
+  // Preview SELALU lewat proxy MP4 ringan per potongan: MOV/HEVC tidak
+  // bisa diputar WebView, dan file sumber di luar scope asset protocol
+  // (mis. F:\\bahan...) tampil hitam walau MP4. Backend membuka izin
+  // asset protocol untuk file proxy-nya.
+  const comboPiece = comboParts[comboPart]
+  useEffect(() => {
+    const targets = [currentPiece, comboPiece].filter((piece): piece is CampaignPiece => !!piece)
+    for (const piece of targets) {
+      if (proxyByPiece[piece.id] || proxyState[piece.id]?.startsWith('Membuat')) continue
+      if (!isTauri()) {
+        setProxyState((prev) => ({ ...prev, [piece.id]: 'Membuat proxy preview…' }))
+        continue
+      }
+      setProxyState((prev) => ({ ...prev, [piece.id]: 'Membuat proxy preview…' }))
+      campaignPreviewProxy(piece)
+        .then((result) => {
+          setProxyByPiece((prev) => ({ ...prev, [piece.id]: result.proxyPath }))
+          setProxyState((prev) => ({ ...prev, [piece.id]: result.cached ? 'Proxy preview siap (cache)' : 'Proxy preview siap' }))
+        })
+        .catch((cause) => {
+          setProxyState((prev) => ({
+            ...prev,
+            [piece.id]: `Proxy preview gagal: ${cause instanceof Error ? cause.message : String(cause)}`,
+          }))
+        })
+    }
+    // proxyState sengaja tidak jadi dependensi: status per potongan dijaga di dalam.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPiece?.id, comboPiece?.id, proxyNonce])
 
   // Klik potongan: preview mulai persis di start potongan lalu jalan,
   // berhenti/loop di end — bukan memutar video sumber utuh.
@@ -166,20 +203,24 @@ export function CampaignClipperPanel() {
     setReviewIndex(index)
     // Potongan yang sama diklik lagi: video tidak remount, putar ulang dari start.
     const video = reviewVideoRef.current
-    if (video && reviewPieces[index]?.id === currentPiece?.id) {
+    if (video && reviewPieces[index]?.id === currentPiece?.id && reviewProxyPath) {
       video.currentTime = reviewWindow.start
-      void video.play()
+      void video.play().catch(() => setError('Preview belum bisa diputar. Tunggu proxy siap atau klik Coba lagi.'))
     }
   }
 
   function toggleReviewPlay() {
     const video = reviewVideoRef.current
     if (!video || !currentPiece) return
+    if (!reviewProxyPath) {
+      pendingReviewPlayRef.current = true
+      return
+    }
     if (video.paused) {
       if (video.currentTime < reviewWindow.start || video.currentTime >= reviewWindow.end - 0.05) {
         video.currentTime = reviewWindow.start
       }
-      void video.play()
+      void video.play().catch(() => setError('Preview belum bisa diputar. Tunggu proxy siap atau klik Coba lagi.'))
     } else {
       video.pause()
     }
@@ -195,7 +236,7 @@ export function CampaignClipperPanel() {
         video.currentTime = reviewWindow.start
         setReviewTime(0)
       } else {
-        setReviewTime(piecePreviewRelative(currentPiece, video.currentTime))
+        setReviewTime(piecePreviewRelative(currentPiece, video.currentTime, true))
       }
     }, 50)
     return () => window.clearInterval(timer)
@@ -447,9 +488,8 @@ export function CampaignClipperPanel() {
         const result = await campaignRenderOne({
           outputDir: outputDir.trim(),
           fileName: queue[i].label,
-          piecePaths: [combo.hook, combo.isi, combo.cta]
-            .filter((p): p is CampaignPiece => !!p)
-            .map((p) => p.cutPath as string),
+          piecePaths: combo.plan.map((row) => row.piece.cutPath as string),
+          pieceDurations: combo.plan.map((row) => row.duration),
           captions: combinationCaptions(combo),
           description: queue[i].description,
         })
@@ -673,10 +713,13 @@ export function CampaignClipperPanel() {
           <div className="campaign-preview">
             <div className="campaign-stage">
               {currentPiece && (
-                <video key={currentPiece.id} ref={reviewVideoRef}
-                  src={previewSrc(currentPiece.cutPath ?? currentPiece.sourcePath)}
+                <video key={`${currentPiece.id}-${reviewProxyPath ?? 'proxy'}`} ref={reviewVideoRef}
+                  src={previewSrc(reviewProxyPath)}
                   playsInline preload="metadata"
                   onClick={toggleReviewPlay}
+                  onError={() => {
+                    if (reviewProxyPath) setProxyState((prev) => ({ ...prev, [currentPiece.id]: 'Proxy preview gagal diputar WebView. Klik Coba lagi.' }))
+                  }}
                   onPlay={() => setReviewPlaying(true)}
                   onPause={() => setReviewPlaying(false)}
                   onLoadedMetadata={(e) => {
@@ -693,7 +736,7 @@ export function CampaignClipperPanel() {
                       e.currentTarget.currentTime = reviewWindow.start
                       setReviewTime(0)
                     } else {
-                      setReviewTime(piecePreviewRelative(currentPiece, t))
+                      setReviewTime(piecePreviewRelative(currentPiece, t, true))
                     }
                   }}
                   onEnded={(e) => {
@@ -703,6 +746,18 @@ export function CampaignClipperPanel() {
                   }} />
               )}
               <div className="campaign-safe" />
+              {currentPiece && !reviewProxyPath && (
+                <div className="campaign-proxy-status" role="status">
+                  <strong>{proxyState[currentPiece.id] ?? 'Membuat proxy preview…'}</strong>
+                  <span>MP4/MOV sumber dibuatkan proxy ringan dulu biar bisa diputar.</span>
+                  {proxyState[currentPiece.id]?.includes('gagal') && (
+                    <button type="button" onClick={() => {
+                      setProxyState((prev) => ({ ...prev, [currentPiece.id]: '' }))
+                      setProxyNonce((n) => n + 1)
+                    }}>Coba lagi</button>
+                  )}
+                </div>
+              )}
               {activeCaption(currentPiece, reviewTime) && (
                 <div className="campaign-caption">{activeCaption(currentPiece, reviewTime)}</div>
               )}
@@ -729,7 +784,7 @@ export function CampaignClipperPanel() {
                 </div>
                 <span className="campaign-meta">
                   {roleLabel[currentPiece.role]} · Skor {currentPiece.score} · {reviewIndex + 1}/{reviewPieces.length}
-                  {' · '}potongan {formatTimestamp(currentPiece.start)}–{formatTimestamp(currentPiece.end)} dari video sumber
+                  {' · '}potongan {formatTimestamp(currentPiece.start)}–{formatTimestamp(currentPiece.end)} dari video sumber{proxyState[currentPiece.id] ? ` · ${proxyState[currentPiece.id]}` : ''}
                 </span>
                 <div className="campaign-review-actions">
                   <button type="button" className="approve" onClick={() => reviewDecision('approved')}>SETUJU ⏎</button>
@@ -754,6 +809,10 @@ export function CampaignClipperPanel() {
             <input type="number" min={1} max={200} value={maxFinals}
               onChange={(e) => setMaxFinals(Number(e.target.value))} />
           </label>
+          <label className="form-field"><span>Target durasi klip final (detik, 0 = apa adanya)</span>
+            <input type="number" min={0} max={600} step={1} value={targetDuration}
+              onChange={(e) => setTargetDuration(Math.max(0, Number(e.target.value)))} />
+          </label>
         </div>
         <div className="path-field">
           <input value={outputDir} onChange={(e) => setOutputDir(e.target.value)}
@@ -765,6 +824,7 @@ export function CampaignClipperPanel() {
         </div>
         <p className="clipper-hint">
           {approvedCount} potongan disetujui · {combinations.length} kombinasi Hook + Isi/Ending{includeCta ? ' + CTA' : ''} siap.
+          {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
           Caption terbakar di atas zona keranjang, deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
         <div className="campaign-grid">
@@ -773,10 +833,10 @@ export function CampaignClipperPanel() {
               <button key={combo.id} type="button"
                 className={index === comboIndex ? 'campaign-row selected' : 'campaign-row'}
                 onClick={() => { setComboIndex(index); setComboPart(0); setComboTime(0) }}>
-                <strong>Klip {index + 1} · {combinationDuration(combo).toFixed(1)} detik</strong>
+                <strong>Klip {index + 1} · perkiraan {combinationDuration(combo).toFixed(1)} detik{targetDuration > 0 ? ` (target ${targetDuration} detik)` : ''}</strong>
                 <span className="campaign-meta">
-                  Hook: {combo.hook.sourceName} · Isi: {combo.isi.sourceName}
-                  {combo.cta ? ` · CTA: ${combo.cta.sourceName}` : ' · tanpa CTA'}
+                  Hook: {combo.hook.sourceName} ({combo.plan[0].duration.toFixed(1)}d) · Isi: {combo.isi.sourceName} ({combo.plan[1].duration.toFixed(1)}d)
+                  {combo.cta ? ` · CTA: ${combo.cta.sourceName} (${combo.plan[2].duration.toFixed(1)}d)` : ' · tanpa CTA'}
                 </span>
                 <span>{buildDescription({ campaignName, combo, hashtags, tag })}</span>
               </button>
@@ -786,12 +846,18 @@ export function CampaignClipperPanel() {
           <div className="campaign-preview">
             <div className="campaign-stage">
               {comboParts[comboPart] && (
-                <video key={`${currentCombo?.id}-${comboPart}`} ref={comboVideoRef}
-                  src={previewSrc(comboParts[comboPart].cutPath)} controls playsInline preload="metadata"
+                <video key={`${currentCombo?.id}-${comboPart}-${proxyByPiece[comboParts[comboPart].id] ?? 'proxy'}`} ref={comboVideoRef}
+                  src={previewSrc(proxyByPiece[comboParts[comboPart].id])} controls playsInline preload="metadata"
                   onTimeUpdate={(e) => setComboTime(e.currentTarget.currentTime)}
                   onEnded={() => { setComboTime(0); setComboPart((p) => Math.min(p + 1, comboParts.length - 1)) }} />
               )}
               <div className="campaign-safe" />
+              {comboParts[comboPart] && !proxyByPiece[comboParts[comboPart].id] && (
+                <div className="campaign-proxy-status" role="status">
+                  <strong>{proxyState[comboParts[comboPart].id] ?? 'Membuat proxy preview…'}</strong>
+                  <span>Proxy ringan dibuat dulu biar preview gabungan bisa diputar.</span>
+                </div>
+              )}
               {activeCaption(comboParts[comboPart], comboTime) && (
                 <div className="campaign-caption">{activeCaption(comboParts[comboPart], comboTime)}</div>
               )}

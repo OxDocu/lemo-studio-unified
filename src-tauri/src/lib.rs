@@ -6483,6 +6483,7 @@ pub fn run() {
             clipper::campaign_list_videos,
             clipper::campaign_probe_media,
             clipper::campaign_cut_pieces,
+            clipper::campaign_preview_proxy,
             clipper::campaign_render_one,
             skills::list_skills,
             skills::read_skill,
