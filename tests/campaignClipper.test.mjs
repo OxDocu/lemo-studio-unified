@@ -12,6 +12,7 @@ import {
   combinationDuration,
   duplicatePieceIds,
   localMarks,
+  normalizeCaptionByRole,
   needsPreviewProxy,
   piecePreviewRelative,
   piecePreviewWindow,
@@ -216,7 +217,7 @@ test('5 video final saja: skor tinggi menyebar, pasangan Hook+Isi tidak diulang'
   assert.equal(new Set(pairs).size, pairs.length)
 })
 
-test('saklar caption mati: caption final kosong, hidup/bawaan tetap ada', () => {
+test('saklar caption per kolom Hook/Isi/CTA: yang mati saja yang hilang', () => {
   const pieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
     .map((p) => ({ ...p, status: 'approved', cutPath: `/review/${p.role}.mp4` }))
   const combos = buildCombinations(pieces, true, 5, 30)
@@ -224,6 +225,22 @@ test('saklar caption mati: caption final kosong, hidup/bawaan tetap ada', () => 
   assert.ok(combinationCaptions(combos[0]).length > 0)
   assert.ok(combinationCaptions(combos[0], true).length > 0)
   assert.deepEqual(combinationCaptions(combos[0], false), [])
+  // Per peran: Hook mati -> caption Hook hilang, Isi+CTA tetap di waktunya.
+  const noHook = combinationCaptions(combos[0], { hook: false, isi: true, cta: true })
+  assert.ok(noHook.length > 0 && noHook.every((c) => c.start >= 3))
+  assert.ok(noHook.some((c) => c.start === 9))
+  // Isi mati -> Hook+CTA tetap, tidak ada caption di rentang Isi (3-9).
+  const noIsi = combinationCaptions(combos[0], { hook: true, isi: false, cta: true })
+  assert.ok(noIsi.some((c) => c.start === 0) && noIsi.some((c) => c.start === 9))
+  assert.ok(noIsi.every((c) => c.start < 3 || c.start >= 9))
+  // CTA mati -> tidak ada caption mulai 9.
+  const noCta = combinationCaptions(combos[0], { hook: true, isi: true, cta: false })
+  assert.ok(noCta.length > 0 && noCta.every((c) => c.start < 9))
+  // Semua mati = kosong; simpanan lama global jadi nilai awal ketiganya.
+  assert.deepEqual(combinationCaptions(combos[0], { hook: false, isi: false, cta: false }), [])
+  assert.deepEqual(normalizeCaptionByRole(undefined, false), { hook: false, isi: false, cta: false })
+  assert.deepEqual(normalizeCaptionByRole({ isi: false }, true), { hook: true, isi: false, cta: true })
+  assert.deepEqual(normalizeCaptionByRole(undefined, undefined), { hook: true, isi: true, cta: true })
 })
 
 
