@@ -259,3 +259,11 @@ transkrip mengikuti hasil edit, render final satu encode.
   amplitudo linear benar, cermin atas-bawah). Berlaku semua lane audio,
   panel Audio, kartu bahan (tanpa skala dB). Peaks tetap puncak asli yang
   sama; RMS masih perkiraan amplop energi dari ember puncak.
+
+## Waveform Audacity tanpa angka skala dB (30 Des 2026)
+- Angka skala dB (0/-6/-12) dihapus dari semua lane audio, panel
+  Audio, dan kartu bahan; komponen LaneDbScale, prop showDbScale,
+  AUDACITY_DB_TICKS, dan CSS skala dibuang sekalian biar tidak
+  muncul lagi. Gelombang biru dua lapis (peak terang + RMS tua)
+  dan garis nol tetap; tepi kiri lane rata bersih, gelombang
+  selebar klip.

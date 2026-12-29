@@ -1001,7 +1001,7 @@
 /* Meter audio kanan. */
 .one-sheet-meter {
   display: flex; gap: 3px; align-items: stretch;
-  padding: 20px 4px 14px; position: relative;
+  padding: 20px 4px 4px; position: relative;
   border: 1px solid #2c2e34; border-radius: 4px; background: #141518;
 }
 .one-sheet-meter-channel {
@@ -1013,10 +1013,6 @@
 .one-sheet-meter-channel i.lit.green { background: #35c759; }
 .one-sheet-meter-channel i.lit.yellow { background: #f5c518; }
 .one-sheet-meter-channel i.lit.red { background: #ef4444; }
-.one-sheet-meter small {
-  position: absolute; left: 0; right: 0; bottom: 1px;
-  text-align: center; color: #9a9da3; font-size: 9.5px;
-}
 @media (max-width: 980px) {
   .one-sheet-timeline.premiere {
     grid-template-columns: 34px 132px minmax(0, 1fr) 30px;
@@ -1185,8 +1181,8 @@
 .one-sheet-timeline.premiere .one-sheet-block em { font-size: calc(11px + (var(--tl-scale, 1) - 1) * 3px); }
 
 /* Waveform gaya Audacity: latar gelap mengikuti tema app, peak
-   biru terang, RMS biru tua di tengah, garis nol, skala dB kiri.
-   Ini yang bikin mirip Audacity — bukan gelombang hijau Premiere. */
+   biru terang, RMS biru tua di tengah, garis nol, tanpa angka
+   skala dB — tepi kiri lane rata bersih. */
 .one-sheet-audacity-wave {
   position: relative; display: block; width: 100%; height: 100%;
   background: #26292f;
@@ -1194,8 +1190,8 @@
   pointer-events: none;
 }
 .one-sheet-audacity-wave .one-sheet-filled-wave {
-  position: absolute; top: 0; bottom: 0; left: 25px;
-  width: calc(100% - 25px); height: 100%;
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: 100%; height: 100%;
 }
 .one-sheet-filled-wave.style-audacity path.audacity-peak,
 .one-sheet-timeline.premiere .one-sheet-wave .one-sheet-filled-wave.style-audacity path.audacity-peak,
@@ -1212,39 +1208,12 @@
 .one-sheet-filled-wave.style-audacity line {
   stroke: rgba(255,255,255,0.4); stroke-width: 1;
 }
-.wave-db-scale {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 25px;
-  background: #1d1f24; border-right: 1px solid rgba(255,255,255,0.12);
-}
-.wave-db-scale span {
-  position: absolute; right: 4px; transform: translateY(-50%);
-  font-style: normal; font-size: 8px; line-height: 1;
-  color: #9aa3ad; font-variant-numeric: tabular-nums;
-}
-.wave-db-scale span::after {
-  content: ''; position: absolute; right: -4px; top: 50%;
-  width: 3px; height: 1px; background: rgba(255,255,255,0.35);
-}
 /* Klip audio berlatar Audacity penuh, bukan hijau Premiere. */
 .one-sheet-timeline.premiere .one-sheet-block:has(.one-sheet-audacity-wave) {
   background: #26292f;
 }
-/* Kartu bahan kecil: tanpa skala dB, gelombang selebar kartu. */
-.one-sheet-mini-wave .wave-db-scale { display: none; }
-.one-sheet-mini-wave .one-sheet-audacity-wave .one-sheet-filled-wave {
-  left: 0; width: 100%;
-}
-
-/* Label nama klip jangan menimpa skala dB. */
-.one-sheet-timeline.premiere .one-sheet-block:has(.one-sheet-audacity-wave) em {
-  left: 29px;
-}
-
 /* Klip audio hasil potong: waveform nyambung antar potongan,
-   nama tidak berulang, skala dB sekali di kiri lane. */
-.one-sheet-audacity-wave.no-db-scale .one-sheet-filled-wave {
-  left: 0; width: 100%;
-}
+   nama tidak berulang. */
 .one-sheet-timeline.premiere .one-sheet-block.native,
 .one-sheet-timeline.premiere .one-sheet-block.voiceover,
 .one-sheet-timeline.premiere .one-sheet-block.music {
@@ -1255,23 +1224,4 @@
 .one-sheet-timeline.premiere .one-sheet-block.voiceover .one-sheet-wave,
 .one-sheet-timeline.premiere .one-sheet-block.music .one-sheet-wave {
   padding: 0;
-}
-.one-sheet-timeline.premiere .one-sheet-block:has(.one-sheet-audacity-wave) em {
-  left: 29px;
-}
-.one-sheet-lane-db-scale {
-  position: sticky; left: 0; z-index: 3;
-  display: block; width: 25px; height: 100%;
-  background: rgba(29,31,36,0.92);
-  border-right: 1px solid rgba(255,255,255,0.12);
-  pointer-events: none;
-}
-.one-sheet-lane-db-scale span {
-  position: absolute; right: 4px; transform: translateY(-50%);
-  font-size: 8px; line-height: 1; color: #9aa3ad;
-  font-variant-numeric: tabular-nums;
-}
-.one-sheet-lane-db-scale span::after {
-  content: ''; position: absolute; right: -4px; top: 50%;
-  width: 3px; height: 1px; background: rgba(255,255,255,0.35);
 }
