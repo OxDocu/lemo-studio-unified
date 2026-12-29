@@ -24,6 +24,7 @@ import {
   type RunClipperResult,
 } from '../lib/clipper'
 import { pickFile, pickFolder } from '../lib/filePicker'
+import { CampaignClipperPanel } from './CampaignClipperPanel'
 import { correctTranscriptWithGemini, hasGeminiApiKey } from '../lib/geminiDirector'
 import {
   diffWords,
@@ -53,6 +54,7 @@ function loadSaved(): Partial<SavedProject> {
 }
 
 export function ClipperPage() {
+  const [mode, setMode] = useState<'campaign' | 'viral'>('campaign')
   const [saved] = useState(loadSaved)
   const [inputPath, setInputPath] = useState(saved.inputPath ?? '')
   const [outputDir, setOutputDir] = useState(saved.outputDir ?? '')
@@ -301,6 +303,17 @@ export function ClipperPage() {
 
   return (
     <div className="clipper-page">
+      <div className="campaign-tabs" role="tablist" aria-label="Mode clipper">
+        <button type="button" role="tab" aria-selected={mode === 'campaign'}
+          className={mode === 'campaign' ? 'active' : ''} onClick={() => setMode('campaign')}>
+          Campaign Clipper 2 Tahap
+        </button>
+        <button type="button" role="tab" aria-selected={mode === 'viral'}
+          className={mode === 'viral' ? 'active' : ''} onClick={() => setMode('viral')}>
+          Cari Momen Viral (1 video)
+        </button>
+      </div>
+      {mode === 'campaign' ? <CampaignClipperPanel /> : (<>
 
       {error && (
         <p className="storage-notice" role="alert">
@@ -665,6 +678,7 @@ export function ClipperPage() {
           </div>
         </section>
       )}
+      </>)}
     </div>
   )
 }

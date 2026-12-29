@@ -720,3 +720,82 @@ export async function correctTranscriptWithGemini(
   }
   return out
 }
+
+// --- Campaign Clipper: tandai Hook / Isi-Ending / CTA dari transkrip -------
+
+export interface CampaignRoleMark {
+  segmentId: string
+  role: 'hook' | 'isi' | 'cta'
+  reason: string
+  score: number
+}
+
+const campaignMarkSchema: GeminiSchema = {
+  type: 'OBJECT',
+  properties: {
+    marks: {
+      type: 'ARRAY',
+      items: {
+        type: 'OBJECT',
+        properties: {
+          segmentId: { type: 'STRING' },
+          role: { type: 'STRING' },
+          reason: { type: 'STRING' },
+          score: { type: 'NUMBER' },
+        },
+        required: ['segmentId', 'role', 'reason', 'score'],
+      },
+    },
+  },
+  required: ['marks'],
+}
+
+/**
+ * AI membaca transkrip yang sudah dikoreksi lalu menandai tiap segmen:
+ * hook (pembuka penahan perhatian), isi (demo/penjelasan/ending), atau
+ * cta (ajakan beli/klik/follow). Timestamp tidak diubah AI.
+ */
+export async function classifyCampaignTranscript(
+  segments: { id: string; start: number; end: number; text: string }[],
+  campaignName: string,
+): Promise<CampaignRoleMark[]> {
+  const out: CampaignRoleMark[] = []
+  const batchSize = 40
+  for (let i = 0; i < segments.length; i += batchSize) {
+    const batch = segments.slice(i, i + batchSize)
+    const prompt = [
+      'Kamu editor video campaign pendek. Baca transkrip berikut dan tandai SETIAP segmen.',
+      `Campaign: ${campaignName || '(tanpa nama)'}`,
+      'Peran:',
+      '- hook: kalimat pembuka yang menahan penonton (pertanyaan, klaim menarik, masalah, kejutan).',
+      '- isi: penjelasan, demo produk, bukti, hasil, dan penutup isi/ending.',
+      '- cta: ajakan bertindak (cek keranjang, klik link, beli, follow, komen, promo).',
+      'score 0-100: seberapa kuat segmen itu untuk perannya.',
+      'reason: alasan singkat Bahasa Indonesia.',
+      'Kembalikan semua segmentId persis seperti diberikan.',
+      '',
+      'Segmen:',
+      ...batch.map((s) => `[${s.id}] ${s.start.toFixed(1)}-${s.end.toFixed(1)}s ${s.text}`),
+    ].join('\n')
+    const result = await callGeminiJson<{ marks: CampaignRoleMark[] }>(prompt, campaignMarkSchema)
+    const valid = new Set(batch.map((s) => s.id))
+    for (const mark of result.marks ?? []) {
+      if (!valid.has(mark.segmentId)) continue
+      const role = ['hook', 'isi', 'cta'].includes(mark.role) ? mark.role : 'isi'
+      out.push({
+        segmentId: mark.segmentId,
+        role,
+        reason: mark.reason?.trim() || 'Ditandai AI dari isi transkrip',
+        score: Math.min(100, Math.max(0, Math.round(mark.score || 50))),
+      })
+    }
+  }
+  // Segmen yang tidak ditandai AI tetap masuk sebagai isi, tidak hilang.
+  const marked = new Set(out.map((m) => m.segmentId))
+  for (const segment of segments) {
+    if (!marked.has(segment.id)) {
+      out.push({ segmentId: segment.id, role: 'isi', reason: 'Tidak ditandai AI, masuk Isi/Ending', score: 40 })
+    }
+  }
+  return out
+}

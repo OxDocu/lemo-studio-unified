@@ -1,0 +1,586 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
+import { Check, Copy, FolderOpen, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
+import {
+  buildCombinations,
+  buildDescription,
+  campaignCutPieces,
+  campaignListVideos,
+  campaignProbeMedia,
+  campaignRenderOne,
+  combinationCaptions,
+  combinationDuration,
+  duplicatePieceIds,
+  localMarks,
+  piecesFromMarks,
+  roleLabel,
+  sortForReview,
+  type CampaignPiece,
+  type CampaignRole,
+} from '../lib/campaignClipper'
+import { clipperTranscribe } from '../lib/clipper'
+import { pickFiles, pickFolder } from '../lib/filePicker'
+import {
+  classifyCampaignTranscript,
+  correctTranscriptWithGemini,
+  hasGeminiApiKey,
+} from '../lib/geminiDirector'
+import { diffWords, formatTimestamp, withCorrectedText, type TranscriptSegment } from '../lib/transcript'
+import './campaignClipper.css'
+
+const storageKey = 'lemo-campaign-clipper-v1'
+
+interface Saved {
+  campaignName: string
+  sourceFiles: string[]
+  reviewDir: string
+  outputDir: string
+  hashtags: string
+  tag: string
+  includeCta: boolean
+  maxFinals: number
+  pieces: CampaignPiece[]
+}
+
+function loadSaved(): Partial<Saved> {
+  try {
+    return JSON.parse(localStorage.getItem(storageKey) ?? '{}') as Partial<Saved>
+  } catch {
+    return {}
+  }
+}
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path
+const isMandatoryHook = (path: string) => /hook|wajib/i.test(fileName(path))
+
+export function CampaignClipperPanel() {
+  const [saved] = useState(loadSaved)
+  const [campaignName, setCampaignName] = useState(saved.campaignName ?? '')
+  const [sourceFiles, setSourceFiles] = useState<string[]>(saved.sourceFiles ?? [])
+  const [reviewDir, setReviewDir] = useState(saved.reviewDir ?? '')
+  const [outputDir, setOutputDir] = useState(saved.outputDir ?? '')
+  const [hashtags, setHashtags] = useState(saved.hashtags ?? '')
+  const [tag, setTag] = useState(saved.tag ?? '')
+  const [includeCta, setIncludeCta] = useState(saved.includeCta ?? true)
+  const [maxFinals, setMaxFinals] = useState(saved.maxFinals ?? 30)
+  const [pieces, setPieces] = useState<CampaignPiece[]>(saved.pieces ?? [])
+  const [activeSource, setActiveSource] = useState('')
+  const [segments, setSegments] = useState<TranscriptSegment[]>([])
+  const [proposals, setProposals] = useState<Record<string, string>>({})
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [status, setStatus] = useState<Record<string, string>>({})
+  const [reviewIndex, setReviewIndex] = useState(0)
+  const [comboIndex, setComboIndex] = useState(0)
+  const [comboPart, setComboPart] = useState(0)
+  const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>([])
+  const reviewVideoRef = useRef<HTMLVideoElement | null>(null)
+  const comboVideoRef = useRef<HTMLVideoElement | null>(null)
+
+  useEffect(() => {
+    const data: Saved = { campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces }
+    try { localStorage.setItem(storageKey, JSON.stringify(data)) } catch { /* penuh: lanjut di memori */ }
+  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces])
+
+  const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
+  const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
+  const currentPiece = reviewPieces[Math.min(reviewIndex, Math.max(0, reviewPieces.length - 1))]
+  const combinations = useMemo(
+    () => buildCombinations(pieces, includeCta, maxFinals),
+    [pieces, includeCta, maxFinals],
+  )
+  const currentCombo = combinations[Math.min(comboIndex, Math.max(0, combinations.length - 1))]
+  const comboParts = currentCombo
+    ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
+    : []
+  const approvedCount = pieces.filter((p) => p.status === 'approved').length
+
+  async function guard(label: string, work: () => Promise<void>) {
+    setBusy(label)
+    setError('')
+    try { await work() } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy('') }
+  }
+
+  const addFiles = (files: string[]) =>
+    setSourceFiles((prev) => [...new Set([...prev, ...files])])
+
+  async function handlePickFolder() {
+    const folder = await pickFolder({ title: 'Pilih folder footage campaign' })
+    if (!folder) return
+    await guard('list', async () => {
+      const result = await campaignListVideos(folder)
+      addFiles(result.files)
+      if (!result.files.length) setError('Folder itu tidak berisi video MP4/MOV/MKV/WEBM.')
+    })
+  }
+
+  async function handlePickFiles() {
+    addFiles(await pickFiles(
+      [{ name: 'Video', extensions: ['mp4', 'mov', 'mkv', 'webm', 'avi', 'm4v'] }],
+      { title: 'Pilih file footage campaign' },
+    ))
+  }
+
+  /** Hook wajib: dipakai utuh satu file, tidak dipotong AI. */
+  async function mandatoryHookPiece(path: string): Promise<CampaignPiece> {
+    const { durationSeconds } = await campaignProbeMedia(path)
+    return {
+      id: `${fileName(path)}-hook-wajib`,
+      sourcePath: path,
+      sourceName: fileName(path),
+      role: 'hook',
+      start: 0,
+      end: durationSeconds,
+      text: '',
+      reason: 'Hook wajib campaign, dipakai utuh tanpa dipotong AI',
+      score: 100,
+      status: 'pending',
+      captions: [],
+    }
+  }
+
+  async function transcribeSource(path: string) {
+    setActiveSource(path)
+    setStatus((s) => ({ ...s, [path]: 'Whisper mentranskrip…' }))
+    const result = await clipperTranscribe(path)
+    setSegments(result.segments)
+    setProposals({})
+    setStatus((s) => ({
+      ...s,
+      [path]: result.segments.length
+        ? `Transkrip mentah ${result.segments.length} segmen — koreksi dulu, baru tandai`
+        : 'Tidak ada omongan terdeteksi',
+    }))
+    return result.segments
+  }
+
+  const handleTranscribe = (path: string) => guard('transcribe', async () => { await transcribeSource(path) })
+
+  const handleAiFix = () => guard('ai-fix', async () => {
+    if (!hasGeminiApiKey()) throw new Error('API key AI belum diisi. Tambahkan Gemini/Groq di Pengaturan dulu.')
+    const corrections = await correctTranscriptWithGemini(segments.map((s) => ({ id: s.id, text: s.text })))
+    const next: Record<string, string> = {}
+    for (const c of corrections) {
+      const seg = segments.find((s) => s.id === c.segmentId)
+      if (seg && seg.text.trim() !== c.correctedText.trim()) next[c.segmentId] = c.correctedText
+    }
+    setProposals(next)
+    if (!Object.keys(next).length) setError('AI tidak menemukan koreksi kata. Transkrip sudah rapi.')
+  })
+
+  function acceptProposals(ids?: string[]) {
+    const target = ids ?? Object.keys(proposals)
+    setSegments((prev) => prev.map((s) => (target.includes(s.id) && proposals[s.id] ? withCorrectedText(s, proposals[s.id]) : s)))
+    setProposals((prev) => {
+      const next = { ...prev }
+      target.forEach((id) => delete next[id])
+      return next
+    })
+  }
+
+  async function markPieces(path: string, segs: TranscriptSegment[], useAi: boolean) {
+    let marks
+    if (useAi) {
+      if (!hasGeminiApiKey()) throw new Error('API key AI belum diisi. Tambahkan Gemini/Groq di Pengaturan dulu.')
+      marks = await classifyCampaignTranscript(segs, campaignName)
+    } else {
+      marks = localMarks(segs)
+    }
+    const fresh = piecesFromMarks(path, segs, marks)
+    setPieces((prev) => [...prev.filter((p) => p.sourcePath !== path), ...fresh])
+    setStatus((s) => ({ ...s, [path]: `${fresh.length} potongan ditandai ${useAi ? 'AI' : 'lokal (estimasi)'}` }))
+    return fresh
+  }
+
+  const handleMark = (useAi: boolean) => guard('mark', async () => {
+    if (!activeSource) throw new Error('Pilih dan transkrip satu file dulu.')
+    if (!segments.length) throw new Error('Transkrip kosong. Video tanpa omongan pakai tombol potongan utuh.')
+    await markPieces(activeSource, segments, useAi)
+  })
+
+  /** Video tanpa omongan / hook wajib: satu potongan utuh. */
+  const handleWholePiece = (path: string, role: CampaignRole) => guard('whole', async () => {
+    const piece = role === 'hook' && isMandatoryHook(path)
+      ? await mandatoryHookPiece(path)
+      : { ...(await mandatoryHookPiece(path)), id: `${fileName(path)}-${role}-utuh`, role, score: 60, reason: 'Potongan utuh tanpa omongan' }
+    setPieces((prev) => [...prev.filter((p) => p.id !== piece.id), piece])
+    setStatus((s) => ({ ...s, [path]: `Potongan utuh ${roleLabel[role]} siap` }))
+  })
+
+  /** Semua file: hook wajib utuh, sisanya Whisper -> AI tandai. */
+  const handleProcessAll = () => guard('all', async () => {
+    for (const path of sourceFiles) {
+      try {
+        if (isMandatoryHook(path)) {
+          const piece = await mandatoryHookPiece(path)
+          setPieces((prev) => [...prev.filter((p) => p.id !== piece.id), piece])
+          setStatus((s) => ({ ...s, [path]: 'Hook wajib utuh, tidak dipotong AI' }))
+          continue
+        }
+        const segs = await transcribeSource(path)
+        if (segs.length) await markPieces(path, segs, hasGeminiApiKey())
+        else await handleWholePiece(path, 'isi')
+      } catch (cause) {
+        setStatus((s) => ({ ...s, [path]: `Gagal: ${cause instanceof Error ? cause.message : String(cause)}` }))
+      }
+    }
+  })
+
+  const handleCutRaw = () => guard('cut', async () => {
+    if (!reviewDir.trim()) throw new Error('Pilih folder review dulu.')
+    if (!pieces.length) throw new Error('Belum ada potongan ditandai.')
+    const result = await campaignCutPieces(reviewDir.trim(), pieces)
+    const byId = new Map(result.results.map((r) => [r.id, r]))
+    setPieces((prev) => prev.map((p) => {
+      const row = byId.get(p.id)
+      return row?.ok ? { ...p, cutPath: row.cutPath } : p
+    }))
+    const failed = result.results.filter((r) => !r.ok)
+    if (failed.length) setError(`${failed.length} potongan gagal dipotong: ${failed[0].error ?? ''}`)
+    setReviewIndex(0)
+  })
+
+  function reviewDecision(statusValue: 'approved' | 'rejected') {
+    if (!currentPiece) return
+    setPieces((prev) => prev.map((p) => (p.id === currentPiece.id ? { ...p, status: statusValue } : p)))
+    setReviewIndex((i) => Math.min(i + 1, Math.max(0, reviewPieces.length - 1)))
+  }
+
+  // Review keyboard: Spasi play/jeda, panah ganti, Enter setuju, Delete buang.
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable) return
+      if (!currentPiece) return
+      if (event.key === ' ') {
+        event.preventDefault()
+        const video = reviewVideoRef.current
+        if (video) { if (video.paused) void video.play(); else video.pause() }
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        event.preventDefault()
+        setReviewIndex((i) => Math.min(i + 1, reviewPieces.length - 1))
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        setReviewIndex((i) => Math.max(i - 1, 0))
+      } else if (event.key === 'Enter') {
+        event.preventDefault()
+        reviewDecision('approved')
+      } else if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault()
+        reviewDecision('rejected')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
+  const handleRenderAll = () => guard('render', async () => {
+    if (!outputDir.trim()) throw new Error('Pilih folder hasil dulu.')
+    if (!combinations.length) throw new Error('Belum ada kombinasi. Setujui minimal 1 Hook dan 1 Isi/Ending yang sudah dipotong.')
+    const queue = combinations.map((combo, i) => ({
+      id: combo.id,
+      label: `${campaignName || 'campaign'}-${String(i + 1).padStart(2, '0')}`,
+      state: 'Menunggu',
+      description: buildDescription({ campaignName, combo, hashtags, tag }),
+    }))
+    setRenderQueue(queue)
+    for (let i = 0; i < combinations.length; i++) {
+      const combo = combinations[i]
+      setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Merender…' } : row)))
+      try {
+        const result = await campaignRenderOne({
+          outputDir: outputDir.trim(),
+          fileName: queue[i].label,
+          piecePaths: [combo.hook, combo.isi, combo.cta]
+            .filter((p): p is CampaignPiece => !!p)
+            .map((p) => p.cutPath as string),
+          captions: combinationCaptions(combo),
+          description: queue[i].description,
+        })
+        setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Selesai', outputPath: result.outputPath } : row)))
+      } catch (cause) {
+        setRenderQueue((q) => q.map((row, j) => (j === i
+          ? { ...row, state: `Gagal: ${cause instanceof Error ? cause.message : String(cause)}` }
+          : row)))
+      }
+    }
+  })
+
+  const previewSrc = (path?: string) => (path && isTauri() ? convertFileSrc(path) : '')
+
+  return (
+    <div className="campaign-clipper">
+      {error && <p className="storage-notice" role="alert"><TriangleAlert size={15} /> {error}</p>}
+
+      <section className="clipper-panel">
+        <h3>Campaign</h3>
+        <div className="clipper-options">
+          <label className="form-field"><span>Nama campaign</span>
+            <input value={campaignName} onChange={(e) => setCampaignName(e.target.value)} placeholder="Patris heels wanita" />
+          </label>
+          <label className="form-field"><span>Hashtag wajib</span>
+            <input value={hashtags} onChange={(e) => setHashtags(e.target.value)} placeholder="#patris #heelswanita" />
+          </label>
+          <label className="form-field"><span>Tag wajib</span>
+            <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="@patrisofficialstore" />
+          </label>
+        </div>
+        <div className="clipper-actions">
+          <button type="button" className="button" onClick={handlePickFolder} disabled={!!busy}>
+            <FolderOpen size={15} /> Pilih folder footage
+          </button>
+          <button type="button" className="button button-secondary" onClick={handlePickFiles} disabled={!!busy}>
+            Pilih file…
+          </button>
+          <button type="button" className="button button-primary" onClick={handleProcessAll}
+            disabled={!!busy || !sourceFiles.length}>
+            <Sparkles size={15} /> {busy === 'all' ? 'Memproses semua…' : `Proses semua (${sourceFiles.length} file)`}
+          </button>
+        </div>
+        <p className="clipper-hint">
+          Alur transkrip-dulu: Whisper mentranskrip, AI koreksi kata, AI tandai Hook/Isi/CTA.
+          File bernama hook/wajib dipakai utuh, tidak dipotong AI.
+        </p>
+        <div className="campaign-list">
+          {sourceFiles.map((path) => (
+            <div key={path} className={activeSource === path ? 'campaign-row selected' : 'campaign-row'}>
+              <strong>{fileName(path)}</strong>
+              <div className="campaign-meta">
+                {isMandatoryHook(path) && <span className="campaign-badge hook">HOOK WAJIB UTUH</span>}
+                <span>{status[path] ?? 'Belum diproses'}</span>
+              </div>
+              <div className="clipper-actions">
+                <button type="button" className="button button-secondary" disabled={!!busy}
+                  onClick={() => void handleTranscribe(path)}>Transkrip</button>
+                <button type="button" className="button button-secondary" disabled={!!busy}
+                  onClick={() => void handleWholePiece(path, isMandatoryHook(path) ? 'hook' : 'isi')}>
+                  Potongan utuh
+                </button>
+                <button type="button" className="button button-secondary" disabled={!!busy}
+                  onClick={() => setSourceFiles((prev) => prev.filter((f) => f !== path))}>Buang dari daftar</button>
+              </div>
+            </div>
+          ))}
+          {!sourceFiles.length && <p className="clipper-hint">Belum ada footage. Pilih folder hasil unduhan campaign dulu.</p>}
+        </div>
+      </section>
+
+      {segments.length > 0 && (
+        <section className="clipper-panel clipper-step">
+          <h3>Transkrip mentah — {fileName(activeSource)}</h3>
+          <p className="clipper-hint">Edit manual per baris atau Edit by AI, setujui koreksinya, baru AI menandai titik potong.</p>
+          <div className="clipper-actions">
+            <button type="button" className="button" onClick={handleAiFix} disabled={!!busy}>
+              <Sparkles size={15} /> {busy === 'ai-fix' ? 'AI mengoreksi…' : 'Edit by AI'}
+            </button>
+            {Object.keys(proposals).length > 0 && (
+              <button type="button" className="button button-secondary" onClick={() => acceptProposals()}>
+                Terima semua koreksi ({Object.keys(proposals).length})
+              </button>
+            )}
+            <button type="button" className="button button-primary" onClick={() => void handleMark(true)} disabled={!!busy}>
+              {busy === 'mark' ? 'AI menandai…' : 'AI tandai Hook/Isi/CTA'}
+            </button>
+            <button type="button" className="button button-secondary" onClick={() => void handleMark(false)} disabled={!!busy}>
+              Tandai lokal (estimasi)
+            </button>
+          </div>
+          <div className="campaign-list">
+            {segments.map((segment) => (
+              <div key={segment.id} className="campaign-row campaign-seg">
+                <span className="campaign-meta">{formatTimestamp(segment.start)}–{formatTimestamp(segment.end)}</span>
+                {editingId === segment.id ? (
+                  <textarea autoFocus rows={2} defaultValue={segment.text}
+                    aria-label={`Edit transkrip ${formatTimestamp(segment.start)}`}
+                    onBlur={(e) => {
+                      setSegments((prev) => prev.map((s) => (s.id === segment.id ? withCorrectedText(s, e.target.value.trim() || s.text) : s)))
+                      setEditingId(null)
+                    }} />
+                ) : <span>{segment.text}</span>}
+                {proposals[segment.id] && (
+                  <>
+                    <span>
+                      {diffWords(segment.text, proposals[segment.id]).map((part, i) =>
+                        part.kind === 'same' ? <span key={i}>{part.text} </span>
+                          : part.kind === 'removed' ? <del key={i} className="clipper-diff-removed">{part.text} </del>
+                            : <ins key={i} className="clipper-diff-added">{part.text} </ins>)}
+                    </span>
+                    <div className="clipper-actions">
+                      <button type="button" className="button button-primary" onClick={() => acceptProposals([segment.id])}>
+                        <Check size={14} /> Terima
+                      </button>
+                      <button type="button" className="button button-secondary"
+                        onClick={() => setProposals((prev) => { const n = { ...prev }; delete n[segment.id]; return n })}>
+                        <X size={14} /> Tolak
+                      </button>
+                    </div>
+                  </>
+                )}
+                <div className="clipper-actions">
+                  <button type="button" className="button button-secondary" onClick={() => setEditingId(segment.id)}>
+                    Edit manual
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section className="clipper-panel clipper-step">
+        <h3>Tahap 1 · Potongan mentah + review manual</h3>
+        <div className="path-field">
+          <input value={reviewDir} onChange={(e) => setReviewDir(e.target.value)}
+            placeholder="Folder review potongan mentah" aria-label="Folder review" />
+          <button type="button" className="button button-secondary" disabled={!!busy}
+            onClick={async () => { const f = await pickFolder({ title: 'Pilih folder review' }); if (f) setReviewDir(f) }}>
+            <FolderOpen size={15} /> Pilih folder…
+          </button>
+        </div>
+        <div className="clipper-actions">
+          <button type="button" className="button button-primary" onClick={handleCutRaw}
+            disabled={!!busy || !pieces.length || !reviewDir.trim()}>
+            <Scissors size={15} /> {busy === 'cut' ? 'Memotong mentah…' : `Potong mentah ke folder review (${pieces.length})`}
+          </button>
+          <span className="clipper-hint">Skor AI tertinggi tampil duluan · duplikat ditandai · Spasi play · panah ganti · Enter setuju · Delete buang</span>
+        </div>
+        <div className="campaign-grid">
+          <div className="campaign-list">
+            {reviewPieces.map((piece, index) => (
+              <button key={piece.id} type="button"
+                className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
+                onClick={() => setReviewIndex(index)}>
+                <span className="campaign-meta">
+                  <span className={`campaign-badge ${piece.role}`}>{roleLabel[piece.role]}</span>
+                  <span className="campaign-badge">Skor {piece.score}</span>
+                  {dupIds.has(piece.id) && <span className="campaign-badge dup">MIRIP/DUPLIKAT</span>}
+                  <span>{piece.status === 'approved' ? 'Disetujui' : piece.status === 'rejected' ? 'Dibuang' : 'Menunggu review'}</span>
+                  <span>{formatTimestamp(piece.start)}–{formatTimestamp(piece.end)}</span>
+                </span>
+                <strong>{piece.sourceName}</strong>
+                <span>{piece.text || piece.reason}</span>
+                <span className="campaign-meta">{piece.reason}{piece.cutPath ? ' · sudah dipotong mentah' : ' · belum dipotong'}</span>
+              </button>
+            ))}
+            {!pieces.length && <p className="clipper-hint">Belum ada potongan. Transkrip lalu tandai, atau Proses semua.</p>}
+          </div>
+          <div className="campaign-preview">
+            <div className="campaign-stage">
+              {currentPiece && (
+                <video key={currentPiece.cutPath ?? currentPiece.id} ref={reviewVideoRef}
+                  src={previewSrc(currentPiece.cutPath ?? currentPiece.sourcePath)}
+                  controls playsInline preload="metadata"
+                  onLoadedMetadata={(e) => {
+                    if (!currentPiece.cutPath) e.currentTarget.currentTime = currentPiece.start
+                  }}
+                  onTimeUpdate={(e) => {
+                    if (!currentPiece.cutPath && e.currentTarget.currentTime >= currentPiece.end) e.currentTarget.pause()
+                  }} />
+              )}
+              <div className="campaign-safe" />
+              {currentPiece?.text && <div className="campaign-caption">{currentPiece.text}</div>}
+            </div>
+            {currentPiece && (
+              <>
+                <span className="campaign-meta">
+                  {roleLabel[currentPiece.role]} · Skor {currentPiece.score} · {reviewIndex + 1}/{reviewPieces.length}
+                </span>
+                <div className="campaign-review-actions">
+                  <button type="button" className="approve" onClick={() => reviewDecision('approved')}>SETUJU ⏎</button>
+                  <button type="button" className="reject" onClick={() => reviewDecision('rejected')}>BUANG ⌫</button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section className="clipper-panel clipper-step">
+        <h3>Tahap 2 · Gabung yang disetujui + render</h3>
+        <div className="clipper-options">
+          <label className="form-field"><span>CTA</span>
+            <select value={includeCta ? 'ya' : 'tidak'} onChange={(e) => setIncludeCta(e.target.value === 'ya')}>
+              <option value="ya">Pakai CTA bila ada</option>
+              <option value="tidak">Tanpa CTA</option>
+            </select>
+          </label>
+          <label className="form-field"><span>Jumlah klip final maksimal</span>
+            <input type="number" min={1} max={200} value={maxFinals}
+              onChange={(e) => setMaxFinals(Number(e.target.value))} />
+          </label>
+        </div>
+        <div className="path-field">
+          <input value={outputDir} onChange={(e) => setOutputDir(e.target.value)}
+            placeholder="Folder hasil klip final" aria-label="Folder hasil" />
+          <button type="button" className="button button-secondary" disabled={!!busy}
+            onClick={async () => { const f = await pickFolder({ title: 'Pilih folder hasil' }); if (f) setOutputDir(f) }}>
+            <FolderOpen size={15} /> Pilih folder…
+          </button>
+        </div>
+        <p className="clipper-hint">
+          {approvedCount} potongan disetujui · {combinations.length} kombinasi Hook + Isi/Ending{includeCta ? ' + CTA' : ''} siap.
+          Caption terbakar di atas zona keranjang, deskripsi + hashtag/tag wajib jadi file .txt.
+        </p>
+        <div className="campaign-grid">
+          <div className="campaign-list">
+            {combinations.map((combo, index) => (
+              <button key={combo.id} type="button"
+                className={index === comboIndex ? 'campaign-row selected' : 'campaign-row'}
+                onClick={() => { setComboIndex(index); setComboPart(0) }}>
+                <strong>Klip {index + 1} · {combinationDuration(combo).toFixed(1)} detik</strong>
+                <span className="campaign-meta">
+                  Hook: {combo.hook.sourceName} · Isi: {combo.isi.sourceName}
+                  {combo.cta ? ` · CTA: ${combo.cta.sourceName}` : ' · tanpa CTA'}
+                </span>
+                <span>{buildDescription({ campaignName, combo, hashtags, tag })}</span>
+              </button>
+            ))}
+            {!combinations.length && <p className="clipper-hint">Setujui minimal 1 Hook dan 1 Isi/Ending yang sudah dipotong mentah.</p>}
+          </div>
+          <div className="campaign-preview">
+            <div className="campaign-stage">
+              {comboParts[comboPart] && (
+                <video key={`${currentCombo?.id}-${comboPart}`} ref={comboVideoRef}
+                  src={previewSrc(comboParts[comboPart].cutPath)} controls playsInline preload="metadata"
+                  onEnded={() => setComboPart((p) => Math.min(p + 1, comboParts.length - 1))} />
+              )}
+              <div className="campaign-safe" />
+              {comboParts[comboPart]?.text && <div className="campaign-caption">{comboParts[comboPart].text}</div>}
+            </div>
+            {currentCombo && (
+              <div className="clipper-actions">
+                <button type="button" className="button" onClick={() => {
+                  setComboPart(0)
+                  requestAnimationFrame(() => void comboVideoRef.current?.play())
+                }}><Play size={15} /> Preview gabungan</button>
+                <button type="button" className="button button-secondary" onClick={() => {
+                  void navigator.clipboard?.writeText(buildDescription({ campaignName, combo: currentCombo, hashtags, tag }))
+                }}><Copy size={15} /> Salin deskripsi</button>
+              </div>
+            )}
+          </div>
+        </div>
+        <div className="clipper-actions">
+          <button type="button" className="button button-primary" onClick={handleRenderAll}
+            disabled={!!busy || !combinations.length || !outputDir.trim()}>
+            <Scissors size={15} /> {busy === 'render' ? 'Antrean render jalan…' : `Render antrean (${combinations.length} klip)`}
+          </button>
+        </div>
+        {!!renderQueue.length && (
+          <div className="campaign-queue">
+            {renderQueue.map((row) => (
+              <div key={row.id} className="campaign-row">
+                <strong>{row.label}</strong>
+                <span className="campaign-meta">{row.state}{row.outputPath ? ` · ${row.outputPath}` : ''}</span>
+                <span>{row.description}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
