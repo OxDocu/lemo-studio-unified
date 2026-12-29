@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  activeCaption,
+  captionRowsForPiece,
   buildCombinations,
   buildDescription,
   combinationCaptions,
@@ -43,8 +45,9 @@ test('kombinasi hanya dari disetujui + caption bergeser + deskripsi wajib', () =
   const combos = buildCombinations(pieces, true, 30)
   assert.equal(combos.length, 1)
   const captions = combinationCaptions(combos[0])
-  assert.equal(captions[1].start, 3)
-  assert.equal(captions[2].start, 9)
+  assert.ok(captions.some((c) => c.start === 3))
+  assert.ok(captions.some((c) => c.start === 9))
+  assert.ok(captions.every((c) => c.text.split(' ').length <= 6))
   const description = buildDescription({
     campaignName: 'Patris',
     combo: combos[0],
@@ -57,4 +60,20 @@ test('kombinasi hanya dari disetujui + caption bergeser + deskripsi wajib', () =
   assert.equal(buildCombinations(pieces, false, 30)[0].cta, null)
   // Belum disetujui -> tidak ada kombinasi.
   assert.equal(buildCombinations(pieces.map((p) => ({ ...p, status: 'pending' })), true, 30).length, 0)
+})
+
+test('caption panjang dipecah pendek mengikuti waktu, bukan tampil sekaligus', () => {
+  const long = 'Harga normal empat ratus dua puluh lima ribu sekarang seratus enam puluh dua ribu saja dia mumpuk ini mumpuk seratus persen yang pastinya baru'
+  const piece = {
+    id: 'p', sourcePath: '/x.mov', sourceName: 'x.mov', role: 'isi',
+    start: 4, end: 37, text: long, reason: '', score: 90, status: 'pending',
+    captions: [{ start: 0, end: 33, text: long }],
+  }
+  const rows = captionRowsForPiece(piece)
+  assert.ok(rows.length >= 4)
+  assert.ok(rows.every((r) => r.text.split(' ').length <= 6))
+  assert.equal(rows[0].start, 0)
+  assert.ok(Math.abs(rows[rows.length - 1].end - 33) < 0.001)
+  assert.notEqual(activeCaption(piece, 0), activeCaption(piece, 30))
+  assert.ok(activeCaption(piece, 0).length < long.length)
 })

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { Bell, Check, Copy, FolderOpen, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
 import {
+  activeCaption,
   buildCombinations,
   buildDescription,
   campaignCutPieces,
@@ -86,6 +87,8 @@ export function CampaignClipperPanel() {
   const [reviewIndex, setReviewIndex] = useState(0)
   const [comboIndex, setComboIndex] = useState(0)
   const [comboPart, setComboPart] = useState(0)
+  const [reviewTime, setReviewTime] = useState(0)
+  const [comboTime, setComboTime] = useState(0)
   const [progress, setProgress] = useState<CampaignProgress | null>(null)
   const [notices, setNotices] = useState<CampaignNotice[]>([])
   const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>([])
@@ -294,6 +297,7 @@ export function CampaignClipperPanel() {
   function reviewDecision(statusValue: 'approved' | 'rejected') {
     if (!currentPiece) return
     setPieces((prev) => prev.map((p) => (p.id === currentPiece.id ? { ...p, status: statusValue } : p)))
+    setReviewTime(0)
     setReviewIndex((i) => Math.min(i + 1, Math.max(0, reviewPieces.length - 1)))
   }
 
@@ -553,7 +557,7 @@ export function CampaignClipperPanel() {
             {reviewPieces.map((piece, index) => (
               <button key={piece.id} type="button"
                 className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
-                onClick={() => setReviewIndex(index)}>
+                onClick={() => { setReviewIndex(index); setReviewTime(0) }}>
                 <span className="campaign-meta">
                   <span className={`campaign-badge ${piece.role}`}>{roleLabel[piece.role]}</span>
                   <span className="campaign-badge">Skor {piece.score}</span>
@@ -578,11 +582,15 @@ export function CampaignClipperPanel() {
                     if (!currentPiece.cutPath) e.currentTarget.currentTime = currentPiece.start
                   }}
                   onTimeUpdate={(e) => {
-                    if (!currentPiece.cutPath && e.currentTarget.currentTime >= currentPiece.end) e.currentTarget.pause()
+                    const t = e.currentTarget.currentTime
+                    setReviewTime(currentPiece.cutPath ? t : Math.max(0, t - currentPiece.start))
+                    if (!currentPiece.cutPath && t >= currentPiece.end) e.currentTarget.pause()
                   }} />
               )}
               <div className="campaign-safe" />
-              {currentPiece?.text && <div className="campaign-caption">{currentPiece.text}</div>}
+              {activeCaption(currentPiece, reviewTime) && (
+                <div className="campaign-caption">{activeCaption(currentPiece, reviewTime)}</div>
+              )}
             </div>
             {currentPiece && (
               <>
@@ -630,7 +638,7 @@ export function CampaignClipperPanel() {
             {combinations.map((combo, index) => (
               <button key={combo.id} type="button"
                 className={index === comboIndex ? 'campaign-row selected' : 'campaign-row'}
-                onClick={() => { setComboIndex(index); setComboPart(0) }}>
+                onClick={() => { setComboIndex(index); setComboPart(0); setComboTime(0) }}>
                 <strong>Klip {index + 1} · {combinationDuration(combo).toFixed(1)} detik</strong>
                 <span className="campaign-meta">
                   Hook: {combo.hook.sourceName} · Isi: {combo.isi.sourceName}
@@ -646,10 +654,13 @@ export function CampaignClipperPanel() {
               {comboParts[comboPart] && (
                 <video key={`${currentCombo?.id}-${comboPart}`} ref={comboVideoRef}
                   src={previewSrc(comboParts[comboPart].cutPath)} controls playsInline preload="metadata"
-                  onEnded={() => setComboPart((p) => Math.min(p + 1, comboParts.length - 1))} />
+                  onTimeUpdate={(e) => setComboTime(e.currentTarget.currentTime)}
+                  onEnded={() => { setComboTime(0); setComboPart((p) => Math.min(p + 1, comboParts.length - 1)) }} />
               )}
               <div className="campaign-safe" />
-              {comboParts[comboPart]?.text && <div className="campaign-caption">{comboParts[comboPart].text}</div>}
+              {activeCaption(comboParts[comboPart], comboTime) && (
+                <div className="campaign-caption">{activeCaption(comboParts[comboPart], comboTime)}</div>
+              )}
             </div>
             {currentCombo && (
               <div className="clipper-actions">

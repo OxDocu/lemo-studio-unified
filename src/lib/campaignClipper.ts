@@ -45,6 +45,78 @@ export function classifySegmentLocal(segment: TranscriptSegment, index: number, 
   return 'isi'
 }
 
+
+export interface CaptionRow { start: number; end: number; text: string }
+
+/** Pecah teks panjang jadi caption pendek (maks ~6 kata) dengan waktu proporsional. */
+export function splitCaptionRow(row: CaptionRow): CaptionRow[] {
+  const words = row.text.trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const chunks: string[][] = []
+  let cur: string[] = []
+  for (const word of words) {
+    if (cur.length && (cur.length >= 6 || `${cur.join(' ')} ${word}`.length > 38)) {
+      chunks.push(cur); cur = []
+    }
+    cur.push(word)
+    if (/[.!?]$/.test(word) && cur.length >= 3) { chunks.push(cur); cur = [] }
+  }
+  if (cur.length) chunks.push(cur)
+  const span = Math.max(0.01, row.end - row.start)
+  let used = 0
+  return chunks.map((chunk) => {
+    const start = row.start + span * (used / words.length)
+    used += chunk.length
+    const end = row.start + span * (used / words.length)
+    return { start, end, text: chunk.join(' ') }
+  })
+}
+
+/** Caption potongan yang sudah pendek-pendek; potongan lama dari simpanan ikut dipecah. */
+export function captionRowsForPiece(piece: CampaignPiece): CaptionRow[] {
+  const rows = piece.captions.length
+    ? piece.captions
+    : piece.text ? [{ start: 0, end: piece.end - piece.start, text: piece.text }] : []
+  return rows.flatMap(splitCaptionRow)
+}
+
+/** Caption yang sedang diucapkan pada waktu relatif potongan (detik). */
+export function activeCaption(piece: CampaignPiece | undefined, relativeSeconds: number): string {
+  if (!piece) return ''
+  const rows = captionRowsForPiece(piece)
+  if (!rows.length) return ''
+  const row = rows.find((r) => relativeSeconds >= r.start && relativeSeconds < r.end)
+    ?? [...rows].reverse().find((r) => relativeSeconds >= r.start)
+    ?? rows[0]
+  return row.text
+}
+
+/** Caption dari waktu kata Whisper asli, dikelompokkan pendek-pendek. */
+function captionsFromSegment(segment: TranscriptSegment, pieceStart: number): CaptionRow[] {
+  if (!segment.words?.length) {
+    return splitCaptionRow({ start: segment.start - pieceStart, end: segment.end - pieceStart, text: segment.text })
+  }
+  const rows: CaptionRow[] = []
+  let cur: typeof segment.words = []
+  const flush = () => {
+    if (!cur.length) return
+    rows.push({
+      start: cur[0].start - pieceStart,
+      end: cur[cur.length - 1].end - pieceStart,
+      text: cur.map((w) => w.word).join(' '),
+    })
+    cur = []
+  }
+  for (const word of segment.words) {
+    const text = [...cur.map((w) => w.word), word.word].join(' ')
+    if (cur.length && (cur.length >= 6 || text.length > 38)) flush()
+    cur.push(word)
+    if (/[.!?]$/.test(word.word) && cur.length >= 3) flush()
+  }
+  flush()
+  return rows
+}
+
 export interface RoleMark { segmentId: string; role: CampaignRole; reason: string; score: number }
 
 /** Gabung segmen berurutan dengan peran sama jadi satu potongan. */
@@ -64,7 +136,7 @@ export function piecesFromMarks(
       last.end = segment.end
       last.text = `${last.text} ${segment.text}`.trim()
       last.score = Math.max(last.score, mark.score)
-      last.captions.push({ start: segment.start - last.start, end: segment.end - last.start, text: segment.text })
+      last.captions.push(...captionsFromSegment(segment, last.start))
     } else {
       pieces.push({
         id: `${sourceName}-${segment.id}-${mark.role}`,
@@ -77,7 +149,7 @@ export function piecesFromMarks(
         reason: mark.reason,
         score: mark.score,
         status: 'pending',
-        captions: [{ start: 0, end: segment.end - segment.start, text: segment.text }],
+        captions: captionsFromSegment(segment, segment.start),
       })
     }
   }
@@ -127,9 +199,7 @@ export function combinationCaptions(combo: CampaignCombination) {
   let offset = 0
   for (const piece of [combo.hook, combo.isi, combo.cta]) {
     if (!piece) continue
-    const rows = piece.captions.length
-      ? piece.captions
-      : piece.text ? [{ start: 0, end: piece.end - piece.start, text: piece.text }] : []
+    const rows = captionRowsForPiece(piece)
     for (const row of rows) {
       if (row.text.trim()) out.push({ start: offset + row.start, end: offset + row.end, text: row.text.trim() })
     }
