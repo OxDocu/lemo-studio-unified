@@ -389,8 +389,63 @@ export function resumePlan(
 export function sanitizeSavedStatus(status: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(status).map(([path, text]) => [
     path,
-    /mentranskrip|memproses|merender/i.test(text)
+    /mentranskrip|memproses|merender|membenerin transkrip|mengoreksi transkrip|menandai ulang/i.test(text)
       ? 'Terputus saat app ditutup — klik Proses semua untuk lanjut dari sini'
       : text,
   ]))
+}
+
+
+const overlapSeconds = (a: { start: number; end: number }, b: { start: number; end: number }) =>
+  Math.max(0, Math.min(a.end, b.end) - Math.max(a.start, b.start))
+
+/**
+ * Sesudah transkrip dibenerin dan ditandai ulang, keputusan review lama
+ * jangan hilang: potongan baru yang tumpang tindih potongan lama mewarisi
+ * Setuju/Buang. cutPath hanya ikut bila rentangnya persis sama, karena
+ * file potongan mentah lama tidak cocok untuk rentang baru.
+ */
+export function preservePieceDecisions(
+  oldPieces: CampaignPiece[],
+  freshPieces: CampaignPiece[],
+): CampaignPiece[] {
+  const usedCutPaths = new Set<string>()
+  return freshPieces.map((fresh) => {
+    const candidates = oldPieces
+      .filter((old) => old.sourcePath === fresh.sourcePath)
+      .map((old) => ({ old, overlap: overlapSeconds(old, fresh) }))
+      .filter(({ old, overlap }) => overlap >= Math.min(old.end - old.start, fresh.end - fresh.start) * 0.5)
+      .sort((a, b) =>
+        Number(b.old.role === fresh.role) - Number(a.old.role === fresh.role)
+        || b.overlap - a.overlap)
+    const match = candidates[0]?.old
+    if (!match) return fresh
+    const sameRange = Math.abs(match.start - fresh.start) < 0.05 && Math.abs(match.end - fresh.end) < 0.05
+    const cutPath = sameRange && match.cutPath && !usedCutPaths.has(match.cutPath)
+      ? match.cutPath
+      : undefined
+    if (cutPath) usedCutPaths.add(cutPath)
+    return { ...fresh, status: match.status, ...(cutPath ? { cutPath } : {}) }
+  })
+}
+
+/**
+ * Cadangan bila tandai ulang AI gagal: peran/rentang/keputusan potongan
+ * tetap, teks dan caption diperbarui dari transkrip yang sudah dibenerin.
+ */
+export function refreshPieceTextFromSegments(
+  pieces: CampaignPiece[],
+  sourcePath: string,
+  segments: TranscriptSegment[],
+): CampaignPiece[] {
+  return pieces.map((piece) => {
+    if (piece.sourcePath !== sourcePath) return piece
+    const overlapping = segments.filter((segment) => segment.start < piece.end && segment.end > piece.start)
+    if (!overlapping.length) return piece
+    return {
+      ...piece,
+      text: overlapping.map((segment) => segment.text).join(' ').trim(),
+      captions: overlapping.flatMap((segment) => captionsFromSegment(segment, piece.start)),
+    }
+  })
 }

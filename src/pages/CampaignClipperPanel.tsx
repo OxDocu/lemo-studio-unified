@@ -17,6 +17,8 @@ import {
   piecePreviewRelative,
   piecePreviewWindow,
   piecesFromMarks,
+  preservePieceDecisions,
+  refreshPieceTextFromSegments,
   resumePlan,
   roleLabel,
   sanitizeSavedStatus,
@@ -31,7 +33,13 @@ import {
   correctTranscriptWithGemini,
   hasGeminiApiKey,
 } from '../lib/geminiDirector'
-import { diffWords, formatTimestamp, withCorrectedText, type TranscriptSegment } from '../lib/transcript'
+import {
+  applyTranscriptCorrectionsPreservingTimes,
+  diffWords,
+  formatTimestamp,
+  withCorrectedText,
+  type TranscriptSegment,
+} from '../lib/transcript'
 import './campaignClipper.css'
 
 const storageKey = 'lemo-campaign-clipper-v1'
@@ -54,6 +62,7 @@ interface Saved {
   proposals?: Record<string, string>
   reviewIndex?: number
   renderQueue?: { id: string; label: string; state: string; outputPath?: string; description?: string }[]
+  transcriptAiFixed?: Record<string, { corrections: number; fixedAt: string }>
 }
 
 function loadSaved(): Partial<Saved> {
@@ -102,6 +111,7 @@ export function CampaignClipperPanel() {
   const [error, setError] = useState('')
   const [status, setStatus] = useState<Record<string, string>>(() => sanitizeSavedStatus(saved.status ?? {}))
   const [reviewIndex, setReviewIndex] = useState(saved.reviewIndex ?? 0)
+  const [transcriptAiFixed, setTranscriptAiFixed] = useState(saved.transcriptAiFixed ?? {})
   const [comboIndex, setComboIndex] = useState(0)
   const [comboPart, setComboPart] = useState(0)
   const [reviewTime, setReviewTime] = useState(0)
@@ -130,7 +140,7 @@ export function CampaignClipperPanel() {
   useEffect(() => {
     const data: Saved = {
       campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
-      status, transcripts, activeSource, proposals, reviewIndex, renderQueue,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed,
     }
     try {
       localStorage.setItem(storageKey, JSON.stringify(data))
@@ -148,7 +158,7 @@ export function CampaignClipperPanel() {
       } catch { /* tetap penuh: lanjut di memori */ }
     }
   }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
-    status, transcripts, activeSource, proposals, reviewIndex, renderQueue])
+    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
@@ -162,6 +172,9 @@ export function CampaignClipperPanel() {
     ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
     : []
   const approvedCount = pieces.filter((p) => p.status === 'approved').length
+  const storedTranscriptPaths = sourceFiles.filter((path) =>
+    (path === activeSource && segments.length) || transcripts[path]?.length)
+  const unfixedTranscriptCount = storedTranscriptPaths.filter((path) => !transcriptAiFixed[path]).length
   const reviewProxyPath = currentPiece ? proxyByPiece[currentPiece.id] : undefined
   const reviewWindow = currentPiece ? piecePreviewWindow(currentPiece, true) : { start: 0, end: 0, duration: 0 }
 
@@ -302,6 +315,12 @@ export function CampaignClipperPanel() {
     setActiveSource(path)
     setStatus((s) => ({ ...s, [path]: 'Whisper mentranskrip…' }))
     const result = await clipperTranscribe(path)
+    setTranscriptAiFixed((prev) => {
+      if (!prev[path]) return prev
+      const next = { ...prev }
+      delete next[path]
+      return next
+    })
     setSegments(result.segments)
     setProposals({})
     setStatus((s) => ({
@@ -325,6 +344,94 @@ export function CampaignClipperPanel() {
     }
     setProposals(next)
     if (!Object.keys(next).length) setError('AI tidak menemukan koreksi kata. Transkrip sudah rapi.')
+  })
+
+  /**
+   * Benerin SEMUA transkrip tersimpan pakai AI (Gemini, cadangan Groq):
+   * hasil disimpan per file begitu selesai (aman ditutup di tengah),
+   * waktu segmen/kata tidak digeser, lalu potongan file itu ditandai
+   * ulang Hook/Isi/CTA dengan keputusan review lama tetap dipertahankan.
+   */
+  const handleFixAllTranscripts = () => guard('ai-fix-all', async () => {
+    if (!hasGeminiApiKey()) throw new Error('API key AI belum diisi. Tambahkan Gemini/Groq di Pengaturan dulu.')
+    const transcriptMap: Record<string, TranscriptSegment[]> = { ...transcripts }
+    if (activeSource && segments.length) transcriptMap[activeSource] = segments
+    const entries = sourceFiles
+      .filter((path) => transcriptMap[path]?.length && !transcriptAiFixed[path])
+      .map((path) => ({ path, segs: transcriptMap[path] }))
+    if (!storedTranscriptPaths.length) {
+      throw new Error('Belum ada transkrip tersimpan. Proses semua / transkrip file dulu, baru benerin pakai AI.')
+    }
+    if (!entries.length) {
+      notify('info', 'Semua transkrip tersimpan sudah dibenerin AI. Tidak ada yang perlu diulang.')
+      return
+    }
+    const total = entries.length
+    let ok = 0
+    let failed = 0
+    let changedFiles = 0
+    let workingPieces = pieces
+    setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: 0, ok: 0, failed: 0, current: fileName(entries[0].path), state: 'running' })
+    for (let i = 0; i < entries.length; i++) {
+      const { path, segs } = entries[i]
+      setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: i, ok, failed, current: fileName(path), state: 'running' })
+      setStatus((prev) => ({ ...prev, [path]: 'AI membenerin transkrip…' }))
+      try {
+        const corrections = await correctTranscriptWithGemini(
+          segs.map((seg) => ({ id: seg.id, text: seg.text })),
+          undefined,
+          { context: [campaignName, hashtags, tag, fileName(path)].filter(Boolean).join(' · ') },
+        )
+        const corrected = applyTranscriptCorrectionsPreservingTimes(segs, corrections)
+        const changed = corrected.filter((seg, j) => seg.text !== segs[j].text).length
+        if (changed) changedFiles += 1
+        // Simpan hasil file ini sekarang juga, jangan tunggu semua selesai.
+        setTranscripts((prev) => ({ ...prev, [path]: corrected }))
+        if (path === activeSource) {
+          setSegments(corrected)
+          setProposals({})
+        }
+        let note = changed ? `${changed} segmen dibenerin AI` : 'transkrip sudah rapi, tidak ada koreksi AI'
+        const hasPieces = workingPieces.some((piece) => piece.sourcePath === path)
+        if (changed && hasPieces && !isMandatoryHook(path)) {
+          try {
+            setStatus((prev) => ({ ...prev, [path]: 'Transkrip dibenerin AI, AI menandai ulang Hook/Isi/CTA…' }))
+            const marks = await classifyCampaignTranscript(corrected, campaignName)
+            const fresh = preservePieceDecisions(
+              workingPieces.filter((piece) => piece.sourcePath === path),
+              piecesFromMarks(path, corrected, marks),
+            )
+            workingPieces = [...workingPieces.filter((piece) => piece.sourcePath !== path), ...fresh]
+            note += `, ditandai ulang jadi ${fresh.length} potongan`
+          } catch (retagCause) {
+            workingPieces = refreshPieceTextFromSegments(workingPieces, path, corrected)
+            note += `, tandai ulang gagal (${retagCause instanceof Error ? retagCause.message : String(retagCause)}), teks potongan diperbarui`
+          }
+          setPieces(workingPieces)
+        } else if (changed && hasPieces) {
+          workingPieces = refreshPieceTextFromSegments(workingPieces, path, corrected)
+          setPieces(workingPieces)
+        }
+        setTranscriptAiFixed((prev) => ({
+          ...prev,
+          [path]: { corrections: changed, fixedAt: new Date().toISOString() },
+        }))
+        setStatus((prev) => ({ ...prev, [path]: `Transkrip dibenerin AI: ${note}` }))
+        ok += 1
+        notify('ok', `Transkrip beres ${i + 1}/${total}: ${fileName(path)} — ${note}`)
+      } catch (cause) {
+        failed += 1
+        const message = cause instanceof Error ? cause.message : String(cause)
+        setStatus((prev) => ({ ...prev, [path]: `Gagal benerin transkrip AI: ${message}` }))
+        notify('fail', `Gagal benerin transkrip ${i + 1}/${total}: ${fileName(path)} — ${message}`)
+      }
+      setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: i + 1, ok, failed, current: fileName(path), state: 'running' })
+    }
+    if (changedFiles) setReviewIndex(0)
+    setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: total, ok, failed, current: '', state: failed && !ok ? 'failed' : 'done' })
+    notify(failed ? 'fail' : 'ok', failed
+      ? `Benerin transkrip selesai: ${ok} berhasil, ${failed} gagal dari ${total} file. Yang gagal bisa diklik lagi, yang beres tidak diulang.`
+      : `Benerin transkrip selesai: ${ok} file beres, ${changedFiles} file ada koreksi kata. Lanjut review Tahap 1.`)
   })
 
   function acceptProposals(ids?: string[]) {
@@ -581,9 +688,17 @@ export function CampaignClipperPanel() {
             disabled={!!busy || !sourceFiles.length}>
             <Sparkles size={15} /> {busy === 'all' ? 'Memproses semua…' : `Proses semua (${sourceFiles.length} file)`}
           </button>
+          <button type="button" className="button" onClick={handleFixAllTranscripts}
+            disabled={!!busy || !storedTranscriptPaths.length || !unfixedTranscriptCount}>
+            <Sparkles size={15} /> {busy === 'ai-fix-all'
+              ? 'AI membenerin transkrip…'
+              : storedTranscriptPaths.length && !unfixedTranscriptCount
+                ? 'Transkrip semua sudah dibenerin AI'
+                : `Benerin transkrip semua pakai AI (${unfixedTranscriptCount} file)`}
+          </button>
         </div>
         <p className="clipper-hint">
-          Alur transkrip-dulu: Whisper mentranskrip, AI koreksi kata, AI tandai Hook/Isi/CTA.
+          Alur transkrip-dulu: Whisper mentranskrip, klik Benerin transkrip semua pakai AI buat koreksi kata semua file, lalu AI tandai ulang Hook/Isi/CTA. Waktu kata tidak digeser.
           File bernama hook/wajib dipakai utuh, tidak dipotong AI.
           State tersimpan otomatis: tutup app / git pull aman, buka lagi lanjut dari sini tanpa mengulang.
         </p>

@@ -98,3 +98,49 @@ export function formatTimestamp(seconds: number): string {
   const ss = String(s % 60).padStart(2, '0')
   return `${mm}:${ss}`
 }
+
+
+export interface TranscriptTextCorrection {
+  segmentId: string
+  correctedText: string
+}
+
+/**
+ * Terapkan koreksi AI tanpa menggeser waktu: id/start/end segmen tetap,
+ * dan batas waktu kata hanya memakai batas kata Whisper asli. Kata hasil
+ * koreksi yang jumlahnya beda digabung ke slot waktu asli terdekat,
+ * bukan diberi timestamp baru.
+ */
+export function applyTranscriptCorrectionsPreservingTimes(
+  segments: TranscriptSegment[],
+  corrections: TranscriptTextCorrection[],
+): TranscriptSegment[] {
+  const byId = new Map(corrections.map((c) => [c.segmentId, c.correctedText.trim()]))
+  return segments.map((segment) => {
+    const correctedText = byId.get(segment.id)
+    if (!correctedText || correctedText === segment.text.trim()) return segment
+    const words = tokens(correctedText)
+    if (!words.length || !segment.words.length) {
+      return { ...segment, text: correctedText, words: segment.words }
+    }
+    let remapped: TranscriptWord[]
+    if (words.length >= segment.words.length) {
+      remapped = segment.words.map((slot, i) => ({
+        ...slot,
+        word: i < segment.words.length - 1 ? words[i] : words.slice(i).join(' '),
+      }))
+    } else {
+      remapped = words.map((word, i) => {
+        const firstSlot = Math.floor((i * segment.words.length) / words.length)
+        const lastSlot = Math.floor(((i + 1) * segment.words.length) / words.length) - 1
+        return {
+          ...segment.words[firstSlot],
+          word,
+          start: segment.words[firstSlot].start,
+          end: segment.words[Math.max(firstSlot, lastSlot)].end,
+        }
+      })
+    }
+    return { ...segment, text: correctedText, words: remapped }
+  })
+}

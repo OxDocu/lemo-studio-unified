@@ -13,6 +13,8 @@ import {
   piecePreviewRelative,
   piecePreviewWindow,
   piecesFromMarks,
+  preservePieceDecisions,
+  refreshPieceTextFromSegments,
   resumePlan,
   sanitizeSavedStatus,
   sortForReview,
@@ -131,4 +133,36 @@ test('target durasi: Isi menyesuaikan, perkiraan durasi klip final tampil', () =
   assert.ok(combinationCaptions(combos[0]).every((c) => c.end <= 10))
   // Target 0 = apa adanya.
   assert.equal(buildCombinations(pieces, true, 30, 0)[0].plannedDuration, 12)
+})
+
+
+test('benerin transkrip + tandai ulang mempertahankan keputusan review', () => {
+  const oldPieces = piecesFromMarks('/footage/clara.mp4', segments, localMarks(segments))
+    .map((piece, i) => ({
+      ...piece,
+      status: i === 1 ? 'approved' : i === 2 ? 'rejected' : 'pending',
+      cutPath: `/review/${piece.role}.mp4`,
+    }))
+  const corrected = segments.map((segment) => segment.id === 's2'
+    ? { ...segment, text: 'Solnya empuk, dipakai jalan seharian tetap nyaman' }
+    : segment)
+  const fresh = piecesFromMarks('/footage/clara.mp4', corrected, [
+    { segmentId: 's1', role: 'hook', reason: 'kuat', score: 90 },
+    { segmentId: 's2', role: 'isi', reason: 'demo', score: 85 },
+    { segmentId: 's3', role: 'cta', reason: 'ajakan', score: 80 },
+  ])
+  const merged = preservePieceDecisions(oldPieces, fresh)
+  assert.equal(merged[1].status, 'approved')
+  assert.equal(merged[1].cutPath, '/review/isi.mp4')
+  assert.equal(merged[2].status, 'rejected')
+  assert.match(merged[1].text, /Solnya empuk,/)
+  // Rentang berubah sesudah tandai ulang: cutPath lama tidak boleh ikut.
+  const shifted = preservePieceDecisions(oldPieces, [{ ...fresh[1], start: 4, end: 9 }])
+  assert.equal(shifted[0].status, 'approved')
+  assert.equal(shifted[0].cutPath, undefined)
+  // Cadangan tandai ulang gagal: teks/caption diperbarui, peran tetap.
+  const refreshed = refreshPieceTextFromSegments(oldPieces, '/footage/clara.mp4', corrected)
+  assert.match(refreshed[1].text, /Solnya empuk,/)
+  assert.equal(refreshed[1].role, 'isi')
+  assert.equal(refreshed[1].status, 'approved')
 })
