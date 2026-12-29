@@ -3,6 +3,7 @@ import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import { Bell, Check, Copy, FolderOpen, Pause, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
 import {
   activeCaption,
+  approvePieces,
   buildCombinations,
   buildDescription,
   campaignCutPieces,
@@ -64,6 +65,7 @@ interface Saved {
   reviewIndex?: number
   renderQueue?: { id: string; label: string; state: string; outputPath?: string; description?: string }[]
   transcriptAiFixed?: Record<string, { corrections: number; fixedAt: string }>
+  maxFinalsDefault5?: boolean
 }
 
 function loadSaved(): Partial<Saved> {
@@ -98,7 +100,9 @@ export function CampaignClipperPanel() {
   const [hashtags, setHashtags] = useState(saved.hashtags ?? '')
   const [tag, setTag] = useState(saved.tag ?? '')
   const [includeCta, setIncludeCta] = useState(saved.includeCta ?? true)
-  const [maxFinals, setMaxFinals] = useState(saved.maxFinals ?? 30)
+  // Bawaan 5 video final saja; simpanan lama (bawaan 30) sekali dipindah ke 5,
+  // sesudah itu pilihan pengguna tersimpan seperti biasa.
+  const [maxFinals, setMaxFinals] = useState(saved.maxFinalsDefault5 ? (saved.maxFinals ?? 5) : 5)
   const [targetDuration, setTargetDuration] = useState(saved.targetDuration ?? 30)
   const [pieces, setPieces] = useState<CampaignPiece[]>(saved.pieces ?? [])
   const [activeSource, setActiveSource] = useState(saved.activeSource ?? '')
@@ -141,7 +145,7 @@ export function CampaignClipperPanel() {
   useEffect(() => {
     const data: Saved = {
       campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, targetDuration, pieces,
-      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true,
     }
     try {
       localStorage.setItem(storageKey, JSON.stringify(data))
@@ -164,6 +168,7 @@ export function CampaignClipperPanel() {
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
   const currentPiece = reviewPieces[Math.min(reviewIndex, Math.max(0, reviewPieces.length - 1))]
+  // Bawaan hanya 5 video final: kombinasi skor tertinggi yang diambil.
   const combinations = useMemo(
     () => buildCombinations(pieces, includeCta, maxFinals, targetDuration),
     [pieces, includeCta, maxFinals, targetDuration],
@@ -173,6 +178,8 @@ export function CampaignClipperPanel() {
     ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
     : []
   const approvedCount = pieces.filter((p) => p.status === 'approved').length
+  const pendingCount = pieces.filter((p) => p.status === 'pending').length
+  const pendingHighCount = pieces.filter((p) => p.status === 'pending' && p.score >= 80).length
   const storedTranscriptPaths = sourceFiles.filter((path) =>
     (path === activeSource && segments.length) || transcripts[path]?.length)
   const unfixedTranscriptCount = storedTranscriptPaths.filter((path) => !transcriptAiFixed[path]).length
@@ -597,8 +604,10 @@ export function CampaignClipperPanel() {
   const handleCutRaw = () => guard('cut', async () => {
     if (!reviewDir.trim()) throw new Error('Pilih folder review dulu.')
     if (!pieces.length) throw new Error('Belum ada potongan ditandai.')
-    setProgress({ label: 'Memotong mentah ke folder review', total: pieces.length, done: 0, ok: 0, failed: 0, current: pieces[0]?.sourceName ?? '', state: 'running' })
-    const result = await campaignCutPieces(reviewDir.trim(), pieces)
+    const toCut = pieces.filter((piece) => piece.status === 'approved')
+    if (!toCut.length) throw new Error('Belum ada potongan disetujui. Klik Setujui semua atau Setujui skor ≥80 dulu.')
+    setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: 0, ok: 0, failed: 0, current: toCut[0]?.sourceName ?? '', state: 'running' })
+    const result = await campaignCutPieces(reviewDir.trim(), toCut)
     const byId = new Map(result.results.map((r) => [r.id, r]))
     setPieces((prev) => prev.map((p) => {
       const row = byId.get(p.id)
@@ -606,7 +615,7 @@ export function CampaignClipperPanel() {
     }))
     const failed = result.results.filter((r) => !r.ok)
     const cutOk = result.results.length - failed.length
-    setProgress({ label: 'Memotong mentah ke folder review', total: pieces.length, done: pieces.length, ok: cutOk, failed: failed.length, current: '', state: failed.length && !cutOk ? 'failed' : 'done' })
+    setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: toCut.length, ok: cutOk, failed: failed.length, current: '', state: failed.length && !cutOk ? 'failed' : 'done' })
     notify(failed.length ? 'fail' : 'ok', failed.length
       ? `Potong mentah selesai: ${cutOk} berhasil, ${failed.length} gagal.`
       : `Potong mentah selesai: ${cutOk} potongan masuk folder review.`)
@@ -619,6 +628,18 @@ export function CampaignClipperPanel() {
     setPieces((prev) => prev.map((p) => (p.id === currentPiece.id ? { ...p, status: statusValue } : p)))
     if (reviewIndex < reviewPieces.length - 1) selectReview(reviewIndex + 1)
     else { reviewVideoRef.current?.pause(); setReviewTime(0) }
+  }
+
+  // Setujui massal biar tidak satu-satu: hanya yang masih menunggu review,
+  // yang sudah Dibuang tidak dihidupkan lagi. Keputusan masuk state pieces
+  // yang tersimpan otomatis; label MIRIP/DUPLIKAT tetap tampil.
+  function approveBulk(minScore: number) {
+    const count = pieces.filter((p) => p.status === 'pending' && p.score >= minScore).length
+    if (!count) return
+    setPieces((prev) => approvePieces(prev, minScore))
+    notify('info', minScore > 0
+      ? `${count} potongan skor ≥${minScore} disetujui. Keputusan tersimpan otomatis, duplikat tetap ditandai.`
+      : `${count} potongan disetujui semua. Keputusan tersimpan otomatis, duplikat tetap ditandai.`)
   }
 
   // Review keyboard: Spasi play/jeda, panah ganti, Enter setuju, Delete buang.
@@ -880,11 +901,21 @@ export function CampaignClipperPanel() {
           </button>
         </div>
         <div className="clipper-actions">
-          <button type="button" className="button button-primary" onClick={handleCutRaw}
-            disabled={!!busy || !pieces.length || !reviewDir.trim()}>
-            <Scissors size={15} /> {busy === 'cut' ? 'Memotong mentah…' : `Potong mentah ke folder review (${pieces.length})`}
+          <button type="button" className="button button-secondary" onClick={() => approveBulk(0)}
+            disabled={!!busy || !pendingCount}
+            title="Setujui semua potongan yang masih menunggu review sekaligus. Yang sudah Dibuang tetap dibuang, duplikat tetap ditandai, keputusan tersimpan otomatis.">
+            <Check size={15} /> Setujui semua ({pendingCount} menunggu)
           </button>
-          <span className="clipper-hint">Skor AI tertinggi tampil duluan · duplikat ditandai · Spasi play · panah ganti · Enter setuju · Delete buang</span>
+          <button type="button" className="button button-secondary" onClick={() => approveBulk(80)}
+            disabled={!!busy || !pendingHighCount}
+            title="Setujui hanya potongan menunggu review dengan skor AI 80 ke atas. Yang sudah Dibuang tetap dibuang, duplikat tetap ditandai, keputusan tersimpan otomatis.">
+            <Check size={15} /> Setujui skor ≥80 ({pendingHighCount})
+          </button>
+          <button type="button" className="button button-primary" onClick={handleCutRaw}
+            disabled={!!busy || !approvedCount || !reviewDir.trim()}>
+            <Scissors size={15} /> {busy === 'cut' ? 'Memotong mentah…' : `Potong mentah yang disetujui (${approvedCount})`}
+          </button>
+          <span className="clipper-hint">{approvedCount} disetujui · {pendingCount} menunggu · {dupIds.size} duplikat ditandai · Skor AI tertinggi tampil duluan · Spasi play · panah ganti · Enter setuju · Delete buang</span>
         </div>
         <div className="campaign-grid">
           <div className="campaign-list">
@@ -1001,7 +1032,7 @@ export function CampaignClipperPanel() {
               <option value="tidak">Tanpa CTA</option>
             </select>
           </label>
-          <label className="form-field"><span>Jumlah klip final maksimal</span>
+          <label className="form-field"><span>Jumlah video final maksimal (bawaan 5)</span>
             <input type="number" min={1} max={200} value={maxFinals}
               onChange={(e) => setMaxFinals(Number(e.target.value))} />
           </label>
@@ -1019,7 +1050,7 @@ export function CampaignClipperPanel() {
           </button>
         </div>
         <p className="clipper-hint">
-          {approvedCount} potongan disetujui · {combinations.length} kombinasi Hook + Isi/Ending{includeCta ? ' + CTA' : ''} siap.
+          {approvedCount} potongan disetujui · {combinations.length} video final Hook + Isi/Ending{includeCta ? ' + CTA' : ''} dari kombinasi skor tertinggi (maksimal {maxFinals}).
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
           Caption terbakar di atas zona keranjang, deskripsi + hashtag/tag wajib jadi file .txt.
         </p>

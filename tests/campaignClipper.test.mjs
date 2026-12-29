@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   activeCaption,
+  approvePieces,
   captionRowsForPiece,
   buildCombinations,
   buildDescription,
@@ -165,4 +166,49 @@ test('benerin transkrip + tandai ulang mempertahankan keputusan review', () => {
   assert.match(refreshed[1].text, /Solnya empuk,/)
   assert.equal(refreshed[1].role, 'isi')
   assert.equal(refreshed[1].status, 'approved')
+})
+
+test('setujui semua / skor >=80: yang dibuang tetap dibuang, duplikat tetap ditandai', () => {
+  const base = piecesFromMarks('/footage/clara.mp4', segments, [
+    { segmentId: 's1', role: 'hook', reason: 'kuat', score: 95 },
+    { segmentId: 's2', role: 'isi', reason: 'demo', score: 80 },
+    { segmentId: 's3', role: 'cta', reason: 'ajakan', score: 70 },
+  ])
+  const dup = { ...base[1], id: 'dup', score: 99 }
+  const rejected = { ...base[0], id: 'rejected-hook', score: 100, status: 'rejected' }
+  const all = [...base, dup, rejected]
+  const high = approvePieces(all, 80)
+  assert.equal(high.find((p) => p.id === base[0].id).status, 'approved')
+  assert.equal(high.find((p) => p.id === base[1].id).status, 'approved')
+  assert.equal(high.find((p) => p.id === base[2].id).status, 'pending')
+  assert.equal(high.find((p) => p.id === 'rejected-hook').status, 'rejected')
+  // Duplikat yang ikut disetujui tetap terdeteksi/ditandai.
+  assert.ok(duplicatePieceIds(high).has(base[1].id))
+  const everything = approvePieces(all)
+  assert.equal(everything.find((p) => p.id === base[2].id).status, 'approved')
+  assert.equal(everything.find((p) => p.id === 'rejected-hook').status, 'rejected')
+})
+
+test('5 video final saja: kombinasi skor tertinggi, pasangan Hook+Isi tidak diulang', () => {
+  const piece = (id, role, score) => ({
+    id, sourcePath: `/footage/${id}.mp4`, sourceName: `${id}.mp4`, role,
+    start: 0, end: 5, text: id, reason: '', score, status: 'approved',
+    cutPath: `/review/${id}.mp4`, captions: [],
+  })
+  const pieces = [
+    piece('hook-a', 'hook', 100), piece('hook-b', 'hook', 90), piece('hook-c', 'hook', 80),
+    piece('isi-a', 'isi', 100), piece('isi-b', 'isi', 90), piece('isi-c', 'isi', 80),
+    piece('cta-a', 'cta', 100), piece('cta-b', 'cta', 99), piece('cta-c', 'cta', 98),
+  ]
+  const combos = buildCombinations(pieces, true, 5, 30)
+  assert.equal(combos.length, 5)
+  // Skor total tertinggi duluan.
+  assert.equal(combos[0].hook.id, 'hook-a')
+  assert.equal(combos[0].isi.id, 'isi-a')
+  assert.equal(combos[0].cta.id, 'cta-a')
+  const totals = combos.map((c) => c.hook.score + c.isi.score + c.cta.score)
+  assert.deepEqual(totals, [...totals].sort((a, b) => b - a))
+  // Bukan 5 final yang sama beda CTA saja.
+  const pairs = combos.map((c) => `${c.hook.id}__${c.isi.id}`)
+  assert.equal(new Set(pairs).size, pairs.length)
 })
