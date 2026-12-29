@@ -4404,6 +4404,8 @@ async fn transcribe_affiliate_voice_over(
     app: AppHandle,
     store: State<'_, ProjectStore>,
     project_id: i64,
+    model: Option<String>,
+    model_dir: Option<String>,
 ) -> Result<serde_json::Value, String> {
     if project_id <= 0 {
         return Err("Proyek afiliasi tidak valid.".to_string());
@@ -4444,7 +4446,7 @@ async fn transcribe_affiliate_voice_over(
     };
     let transcribe_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        clipper::transcribe_audio_path(&transcribe_app, &audio_path, &initial_prompt)
+        clipper::transcribe_audio_path(&transcribe_app, &audio_path, &initial_prompt, model.as_deref(), model_dir.as_deref())
     })
     .await
     .map_err(|error| format!("Proses transkripsi berhenti: {error}"))?
@@ -6476,6 +6478,8 @@ pub fn run() {
             audio::analyze_audio,
             audio::process_audio,
             clipper::clipper_probe,
+            clipper::whisper_validate_model_dir,
+            clipper::whisper_download_model,
             clipper::run_clipper,
             clipper::clipper_transcribe,
             clipper::clipper_analyze,

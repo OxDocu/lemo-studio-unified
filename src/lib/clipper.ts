@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { TranscriptSegment } from './transcript'
-import { getWhisperModel, type WhisperModel } from './whisperSettings'
+import { getWhisperModel, getWhisperModelDir, type WhisperModel } from './whisperSettings'
 
 export type ReframeEngine = 'single' | 'dual' | 'multi' | 'auto'
 
@@ -24,6 +24,8 @@ export interface RunClipperRequest {
   maxClips: number | null
   segments?: TranscriptSegment[] | null
   moments?: ClipMoment[] | null
+  model?: WhisperModel
+  modelDir?: string
 }
 
 export interface TranscriptResult {
@@ -58,25 +60,51 @@ export interface RunClipperResult {
 }
 
 export function clipperProbe(model: WhisperModel = getWhisperModel()): Promise<ClipperProbe> {
-  return invoke<ClipperProbe>('clipper_probe', { model })
+  return invoke<ClipperProbe>('clipper_probe', { model, modelDir: getWhisperModelDir(model) })
+}
+
+export interface WhisperModelDirValidation {
+  ok: boolean
+  model: WhisperModel
+  modelDir: string
+  totalBytes: number
+  files: string[]
+}
+
+export function validateWhisperModelDir(
+  model: WhisperModel,
+  modelDir: string,
+): Promise<WhisperModelDirValidation> {
+  return invoke<WhisperModelDirValidation>('whisper_validate_model_dir', { model, modelDir })
+}
+
+export function downloadWhisperModel(
+  model: WhisperModel,
+): Promise<WhisperModelDirValidation & { downloaded: boolean }> {
+  return invoke('whisper_download_model', { model })
 }
 
 export function runClipper(
   request: RunClipperRequest,
 ): Promise<RunClipperResult> {
-  return invoke<RunClipperResult>('run_clipper', { request })
+  const model = getWhisperModel()
+  return invoke<RunClipperResult>('run_clipper', {
+    request: { ...request, model, modelDir: getWhisperModelDir(model) },
+  })
 }
 
 export function clipperTranscribe(
   inputPath: string,
   language = 'id',
-  options: { model?: WhisperModel; initialPrompt?: string } = {},
+  options: { model?: WhisperModel; modelDir?: string; initialPrompt?: string } = {},
 ): Promise<TranscriptResult> {
+  const model = options.model ?? getWhisperModel()
   return invoke<TranscriptResult>('clipper_transcribe', {
     request: {
       inputPath,
       language,
-      model: options.model ?? getWhisperModel(),
+      model,
+      modelDir: options.modelDir ?? getWhisperModelDir(model),
       initialPrompt: options.initialPrompt ?? '',
     },
   })

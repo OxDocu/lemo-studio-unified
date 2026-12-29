@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { getWhisperModel, getWhisperModelDir } from './whisperSettings'
 import type {
   AffiliateTextSync,
   AffiliateWorkflow,
@@ -361,5 +362,10 @@ export function syncTotalDuration(workflow: AffiliateWorkflow): number | null {
 }
 
 export function transcribeAffiliateVoiceOver(projectId: number): Promise<VoiceOverTranscript> {
-  return invoke<VoiceOverTranscript>('transcribe_affiliate_voice_over', { projectId })
+  const model = getWhisperModel()
+  return invoke<VoiceOverTranscript>('transcribe_affiliate_voice_over', {
+    projectId,
+    model,
+    modelDir: getWhisperModelDir(model),
+  })
 }
