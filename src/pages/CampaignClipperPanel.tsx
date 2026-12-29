@@ -19,6 +19,7 @@ import {
   hookTextSeconds,
   localMarks,
   neutralVariation,
+  normalizeCaptionByRole,
   renderVariationFor,
   variationSummary,
   piecePreviewRelative,
@@ -31,6 +32,7 @@ import {
   sanitizeSavedStatus,
   sortForReview,
   type CampaignPiece,
+  type CaptionByRole,
   type CampaignRole,
   type RenderVariation,
 } from '../lib/campaignClipper'
@@ -66,6 +68,7 @@ interface Saved {
   tag: string
   includeCta: boolean
   showCaptions?: boolean
+  captionByRole?: Partial<CaptionByRole>
   maxFinals: number
   targetDuration?: number
   pieces: CampaignPiece[]
@@ -114,8 +117,12 @@ export function CampaignClipperPanel() {
   const [hashtags, setHashtags] = useState(saved.hashtags ?? '')
   const [tag, setTag] = useState(saved.tag ?? '')
   const [includeCta, setIncludeCta] = useState(saved.includeCta ?? true)
-  // Saklar caption kita: bawaan hidup; matikan bila video sumber sudah ada teks bawaannya.
-  const [showCaptions, setShowCaptions] = useState(saved.showCaptions ?? true)
+  // Saklar caption kita per kolom Hook/Isi/CTA: bawaan hidup semua;
+  // matikan per peran bila bagian itu di video sumber sudah ada teks
+  // bawaannya. Simpanan lama (satu saklar global) jadi nilai awal ketiganya.
+  const [captionByRole, setCaptionByRole] = useState<CaptionByRole>(
+    () => normalizeCaptionByRole(saved.captionByRole, saved.showCaptions),
+  )
   // Bawaan 5 video final saja; simpanan lama (bawaan 30) sekali dipindah ke 5,
   // sesudah itu pilihan pengguna tersimpan seperti biasa.
   const [maxFinals, setMaxFinals] = useState(saved.maxFinalsDefault5 ? (saved.maxFinals ?? 5) : 5)
@@ -172,7 +179,7 @@ export function CampaignClipperPanel() {
 
   useEffect(() => {
     const data: Saved = {
-      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions, maxFinals, targetDuration, pieces,
+      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions: captionByRole.hook && captionByRole.isi && captionByRole.cta, captionByRole, maxFinals, targetDuration, pieces,
       status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.filter((combo) => !renderVariations[combo.id]).map((combo) => [combo.id, renderVariationFor(combo, combinations.indexOf(combo))])) } : renderVariations,
     }
     try {
@@ -190,7 +197,7 @@ export function CampaignClipperPanel() {
         localStorage.setItem(storageKey, JSON.stringify(slim))
       } catch { /* tetap penuh: lanjut di memori */ }
     }
-  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions, maxFinals, targetDuration, pieces,
+  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, captionByRole, maxFinals, targetDuration, pieces,
     status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, variationsEnabled, renderVariations, combinations])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
@@ -940,10 +947,10 @@ export function CampaignClipperPanel() {
           fileName: queue[i].label,
           piecePaths: combo.plan.map((row) => row.piece.cutPath as string),
           pieceDurations: combo.plan.map((row) => row.duration),
-          captions: combinationCaptions(combo, showCaptions),
+          captions: combinationCaptions(combo, captionByRole),
           description: queue[i].description,
           variation: variationFor(combo, i),
-          showHookText: showCaptions,
+          showHookText: captionByRole.hook,
           hookTextSeconds: hookTextSeconds(combo),
         })
         renderOk += 1
@@ -972,21 +979,25 @@ export function CampaignClipperPanel() {
 
   const previewSrc = (path?: string) => (path && isTauri() ? convertFileSrc(path) : '')
 
-  // Satu saklar caption kita untuk preview Tahap 1, preview gabungan, dan
-  // render final. Matikan bila video sumber sudah ada teks bawaannya.
-  const captionSwitch = (
-    <span className="campaign-caption-switch-wrap"
-      title="Caption kita hidup/mati. Matikan bila video sumber sudah ada teks bawaannya biar tidak dobel. Preview dan render final mengikuti.">
-      <button type="button" role="switch" aria-checked={showCaptions}
-        aria-label="Caption kita"
-        className={`campaign-caption-switch${showCaptions ? ' on' : ''}`}
-        onClick={() => setShowCaptions((v) => !v)}>
-        <span className="campaign-caption-switch-knob" />
-      </button>
-      Caption kita: {showCaptions ? 'Hidup' : 'Mati'}
+  // Tiga saklar caption kita per kolom Hook/Isi/CTA, dipakai di Tahap 1
+  // dan Tahap 2 (selalu sinkron). Preview potongan, preview gabungan,
+  // teks hook cover, dan render final mengikuti per peran.
+  const captionSwitches = (
+    <span className="campaign-caption-switches"
+      title="Caption kita per kolom. Matikan peran yang di video sumbernya sudah ada teks bawaan biar tidak dobel. Preview dan render final mengikuti per peran.">
+      {(['hook', 'isi', 'cta'] as CampaignRole[]).map((role) => (
+        <span key={role} className="campaign-caption-switch-wrap">
+          <button type="button" role="switch" aria-checked={captionByRole[role]}
+            aria-label={`Caption ${roleLabel[role]}`}
+            className={`campaign-caption-switch${captionByRole[role] ? ' on' : ''}`}
+            onClick={() => setCaptionByRole((prev) => ({ ...prev, [role]: !prev[role] }))}>
+            <span className="campaign-caption-switch-knob" />
+          </button>
+          Caption {roleLabel[role]}: {captionByRole[role] ? 'Hidup' : 'Mati'}
+        </span>
+      ))}
     </span>
   )
-
   return (
     <div className="campaign-clipper">
       {error && <p className="storage-notice" role="alert"><TriangleAlert size={15} /> {error}</p>}
@@ -1219,7 +1230,7 @@ export function CampaignClipperPanel() {
             disabled={!!busy || !approvedCount || !reviewDir.trim()}>
             <Scissors size={15} /> {busy === 'cut' ? 'Memotong mentah…' : `Potong mentah yang disetujui (${approvedCount})`}
           </button>
-          {captionSwitch}
+          {captionSwitches}
           <span className="clipper-hint">{approvedCount} disetujui · {pendingCount} menunggu · {dupIds.size} duplikat ditandai · Skor AI tertinggi tampil duluan · Spasi play · panah ganti · Enter setuju · Delete buang</span>
         </div>
         <div className="campaign-grid">
@@ -1290,7 +1301,7 @@ export function CampaignClipperPanel() {
                   )}
                 </div>
               )}
-              {showCaptions && activeCaption(currentPiece, reviewTime) && (
+              {currentPiece && captionByRole[currentPiece.role] && activeCaption(currentPiece, reviewTime) && (
                 <div className="campaign-caption">{activeCaption(currentPiece, reviewTime)}</div>
               )}
             </div>
@@ -1345,8 +1356,8 @@ export function CampaignClipperPanel() {
             <input type="number" min={0} max={600} step={1} value={targetDuration}
               onChange={(e) => setTargetDuration(Math.max(0, Number(e.target.value)))} />
           </label>
-          <label className="form-field"><span>Caption kita (preview + render final)</span>
-            {captionSwitch}
+          <label className="form-field"><span>Caption kita per kolom (preview + render final)</span>
+            {captionSwitches}
           </label>
           <label className="form-field"><span>Variasi render anti konten berulang</span>
             <span className="campaign-caption-switch-wrap"
@@ -1372,7 +1383,7 @@ export function CampaignClipperPanel() {
         <p className="clipper-hint">
           {approvedCount} potongan disetujui · {combinations.length} video final (maksimal {maxFinals}). Video yang sudah lengkap Hook + Isi/Ending{includeCta ? ' + CTA' : ''} jadi klip utuh dipendekin, tidak disambung video lain; yang kurang bagian baru digabung lintas video skor tinggi menyebar footage/produk. Skornya ikut menilai produk yang sama, Hook 3 detik pertama, dan suara/gambar bersih.
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
-          {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'}
+          {`Caption kita per kolom — Hook ${captionByRole.hook ? 'hidup' : 'mati'}, Isi/Ending ${captionByRole.isi ? 'hidup' : 'mati'}, CTA ${captionByRole.cta ? 'hidup' : 'mati'}; yang hidup terbakar di atas zona keranjang, yang mati pakai teks bawaan video sumber saja.`}
           {variationsEnabled ? ' Variasi render hidup: tiap klip final crop/zoom, warna, posisi caption, dan teks hook 3 detik pertamanya beda dikit (tersimpan, preview mengikuti) biar tidak kelihatan konten berulang.' : ' Variasi render mati: semua klip final tampil apa adanya.'}
           {' '}Cover otomatis: teks hook/judul tampil 2–3 detik pertama dan frame cover JPG dibuat per klip final di folder hasil. Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
@@ -1412,13 +1423,13 @@ export function CampaignClipperPanel() {
                   <span>Proxy ringan dibuat dulu biar preview gabungan bisa diputar.</span>
                 </div>
               )}
-              {showCaptions && currentCombo && currentVariation?.hookText && (currentCombo.plan.slice(0, comboPart).reduce((sum, row) => sum + row.duration, 0) + comboTime) < hookTextSeconds(currentCombo) && (
+              {captionByRole.hook && currentCombo && currentVariation?.hookText && (currentCombo.plan.slice(0, comboPart).reduce((sum, row) => sum + row.duration, 0) + comboTime) < hookTextSeconds(currentCombo) && (
                 <div className="campaign-hook-text"
                   style={{ top: `${currentVariation.hookTopPercent}%`, color: currentVariation.hookColor }}>
                   {currentVariation.hookText}
                 </div>
               )}
-              {showCaptions && activeCaption(comboParts[comboPart], comboTime) && (
+              {comboParts[comboPart] && captionByRole[comboParts[comboPart].role] && activeCaption(comboParts[comboPart], comboTime) && (
                 <div className="campaign-caption"
                   style={currentVariation ? { bottom: `${currentVariation.captionBottomPercent}%`, color: currentVariation.captionColor } : undefined}>
                   {activeCaption(comboParts[comboPart], comboTime)}

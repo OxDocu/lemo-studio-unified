@@ -2,6 +2,15 @@ import { invoke } from '@tauri-apps/api/core'
 import type { TranscriptSegment } from './transcript'
 
 export type CampaignRole = 'hook' | 'isi' | 'cta'
+/** Saklar caption kita per kolom/peran: Hook, Isi/Ending, CTA sendiri-sendiri. */
+export type CaptionByRole = Record<CampaignRole, boolean>
+export const defaultCaptionByRole = (legacy?: boolean): CaptionByRole => ({
+  hook: legacy ?? true, isi: legacy ?? true, cta: legacy ?? true,
+})
+export function normalizeCaptionByRole(saved?: Partial<CaptionByRole> | null, legacy?: boolean): CaptionByRole {
+  const base = defaultCaptionByRole(legacy)
+  return { hook: saved?.hook ?? base.hook, isi: saved?.isi ?? base.isi, cta: saved?.cta ?? base.cta }
+}
 export type ReviewStatus = 'pending' | 'approved' | 'rejected'
 
 export interface CampaignPiece {
@@ -489,13 +498,20 @@ export function combinationDuration(combo: CampaignCombination): number {
 }
 
 /** Caption final: digeser mengikuti rencana durasi, yang lewat pangkasan dibuang. */
-export function combinationCaptions(combo: CampaignCombination, showCaptions = true) {
-  // Saklar caption mati: render final tanpa caption kita (video sumber
-  // yang sudah ada teks bawaannya tidak jadi dobel).
-  if (!showCaptions) return []
+export function combinationCaptions(
+  combo: CampaignCombination,
+  showCaptions: boolean | Partial<CaptionByRole> = true,
+) {
+  // Saklar caption per peran: peran yang mati tidak ikut caption final
+  // (video sumber yang sudah ada teks bawaannya tidak jadi dobel),
+  // peran lain tetap. Boolean lama tetap diterima (semua hidup/mati).
+  const byRole = typeof showCaptions === 'boolean'
+    ? defaultCaptionByRole(showCaptions)
+    : normalizeCaptionByRole(showCaptions)
   const out: { start: number; end: number; text: string }[] = []
   let offset = 0
   for (const row of combo.plan) {
+    if (!byRole[row.piece.role]) { offset += row.duration; continue }
     for (const caption of captionRowsForPiece(row.piece)) {
       if (!caption.text.trim() || caption.start >= row.duration) continue
       out.push({

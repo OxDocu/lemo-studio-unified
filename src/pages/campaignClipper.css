@@ -53,6 +53,7 @@ button.campaign-row { cursor: pointer; }
 .campaign-proxy-status { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; padding: 24px; text-align: center; color: #fff; background: rgba(0,0,0,.72); z-index: 2; }
 .campaign-proxy-status span { color: rgba(255,255,255,.78); font-size: .9rem; line-height: 1.45; }
 .campaign-proxy-status button { justify-self: center; border: 0; border-radius: 999px; padding: 8px 16px; background: #f59e0b; color: #111; font-weight: 800; cursor: pointer; }
+.campaign-caption-switches { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .campaign-caption-switch-wrap { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: .9rem; }
 .campaign-caption-switch { width: 40px; height: 22px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12); padding: 2px; cursor: pointer; display: inline-flex; align-items: center; flex: none; }
 .campaign-caption-switch-knob { width: 16px; height: 16px; border-radius: 999px; background: #d6d3d1; transition: transform .18s ease, background .18s ease; }
