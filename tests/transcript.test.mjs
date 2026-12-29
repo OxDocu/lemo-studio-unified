@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { diffWords, remapSegmentWords, withCorrectedText } from '../src/lib/transcript.ts'
+import { applyTranscriptCorrectionsPreservingTimes, diffWords, remapSegmentWords, withCorrectedText } from '../src/lib/transcript.ts'
 
 test('diff menandai kata salah dan koreksinya', () => {
   const parts = diffWords('sten holder buat vidio kol', 'stand holder buat video call')
@@ -49,4 +49,34 @@ test('remap kata digabung menyebar di rentang segmen', () => {
   assert.equal(fixed.words[0].start, 0)
   assert.ok(fixed.words[1].end <= 3.001)
   assert.ok(fixed.words[1].start > fixed.words[0].start)
+})
+
+
+test('koreksi AI massal tidak menggeser waktu segmen dan kata', () => {
+  const segments = [{
+    id: 's1', start: 4, end: 8, text: 'warnas mokkoin di topok',
+    words: [
+      { word: 'warnas', start: 4, end: 4.8 },
+      { word: 'mokkoin', start: 4.8, end: 5.7 },
+      { word: 'di', start: 5.7, end: 6 },
+      { word: 'topok', start: 6, end: 6.9 },
+    ],
+  }]
+  const fixed = applyTranscriptCorrectionsPreservingTimes(segments, [
+    { segmentId: 's1', correctedText: 'warna moccasin-nya di toko' },
+    { segmentId: 'tidak-ada', correctedText: 'abaikan' },
+  ])
+  assert.equal(fixed[0].start, 4)
+  assert.equal(fixed[0].end, 8)
+  assert.equal(fixed[0].text, 'warna moccasin-nya di toko')
+  assert.deepEqual(
+    fixed[0].words.map((w) => [w.start, w.end]),
+    segments[0].words.map((w) => [w.start, w.end]),
+  )
+  // Jumlah kata hasil koreksi lebih sedikit: tetap hanya batas waktu asli.
+  const merged = applyTranscriptCorrectionsPreservingTimes(segments, [
+    { segmentId: 's1', correctedText: 'warna moccasin' },
+  ])
+  const originalBounds = new Set(segments[0].words.flatMap((w) => [w.start, w.end]))
+  assert.ok(merged[0].words.every((w) => originalBounds.has(w.start) && originalBounds.has(w.end)))
 })

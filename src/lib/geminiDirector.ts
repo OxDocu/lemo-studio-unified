@@ -690,6 +690,7 @@ const correctionSchema: GeminiSchema = {
 export async function correctTranscriptWithGemini(
   segments: { id: string; text: string }[],
   onProgress?: (done: number, total: number) => void,
+  options?: { context?: string },
 ): Promise<TranscriptCorrection[]> {
   const batchSize = 40
   const out: TranscriptCorrection[] = []
@@ -701,7 +702,9 @@ export async function correctTranscriptWithGemini(
       '- Hanya perbaiki ejaan, tanda baca, kapitalisasi, dan kata yang jelas salah dengar.',
       '- JANGAN mengubah makna, jangan menambah/mengurangi informasi, jangan meringkas.',
       '- Nama brand/produk: betulkan hanya bila konteksnya sangat jelas.',
+      '- Angka, harga, dan ukuran: jangan dikarang; bila tidak yakin, biarkan apa adanya.',
       '- Kembalikan HANYA segmen yang berubah, dengan segmentId yang sama persis.',
+      ...(options?.context?.trim() ? ['', `Konteks campaign/file: ${options.context.trim()}`] : []),
       '',
       'Segmen:',
       ...batch.map((s) => `[${s.id}] ${s.text}`),
