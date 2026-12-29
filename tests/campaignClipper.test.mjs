@@ -8,13 +8,17 @@ import {
   cancelledProgress,
   cancelSummary,
   buildDescription,
+  campaignMusicSummary,
   combinationCaptions,
   combinationDuration,
   hookBoxLines,
   normalizeVariation,
   renderVariationFor,
   duplicatePieceIds,
+  freshCampaignProject,
+  defaultCampaignMusic,
   localMarks,
+  normalizeCampaignMusic,
   normalizeCaptionByRole,
   needsPreviewProxy,
   piecePreviewRelative,
@@ -443,4 +447,46 @@ test('kotak hook ala Canva: baris mengikuti panjang kalimat, warna beda tiap kli
   const fixed = normalizeVariation(old)
   assert.equal(fixed.hookBoxColor, renderVariationFor(combo, 2).hookBoxColor)
   assert.equal(fixed.hookTextColor, renderVariationFor(combo, 2).hookTextColor)
+})
+
+test('musik latar: bawaan volume 12% + fade, pilihan tersimpan aman', () => {
+  assert.deepEqual(defaultCampaignMusic(), { path: '', volumePercent: 12, fadeSeconds: 1 })
+  assert.deepEqual(normalizeCampaignMusic(), defaultCampaignMusic())
+  assert.deepEqual(normalizeCampaignMusic({ path: 'F:\\musik\\lagu.mp3' }),
+    { path: 'F:\\musik\\lagu.mp3', volumePercent: 12, fadeSeconds: 1 })
+  // Nilai lebay/rusak dijepit agar musik tidak menutup suara orangnya.
+  assert.deepEqual(normalizeCampaignMusic({ path: '/musik/lagu.mp3', volumePercent: 100, fadeSeconds: 99 }),
+    { path: '/musik/lagu.mp3', volumePercent: 50, fadeSeconds: 3 })
+  assert.deepEqual(normalizeCampaignMusic({ volumePercent: 'ngaco', fadeSeconds: -2 }),
+    { path: '', volumePercent: 12, fadeSeconds: 0 })
+  assert.equal(campaignMusicSummary(defaultCampaignMusic()), 'Tanpa musik latar')
+  assert.match(campaignMusicSummary({ path: 'F:\\musik\\lagu.mp3', volumePercent: 12, fadeSeconds: 1 }),
+    /Musik latar: lagu\.mp3 · volume 12% · fade 1 detik/)
+})
+
+test('proyek baru/bersihkan: state campaign kosong dari nol', () => {
+  const fresh = freshCampaignProject()
+  assert.equal(fresh.campaignName, '')
+  assert.deepEqual(fresh.sourceFiles, [])
+  assert.equal(fresh.reviewDir, '')
+  assert.equal(fresh.outputDir, '')
+  assert.equal(fresh.hashtags, '')
+  assert.equal(fresh.tag, '')
+  assert.deepEqual(fresh.captionByRole, { hook: true, isi: true, cta: true })
+  assert.equal(fresh.maxFinals, 5)
+  assert.equal(fresh.targetDuration, 30)
+  assert.deepEqual(fresh.renderVariations, {})
+  assert.equal(fresh.music.path, '')
+  assert.deepEqual(fresh.pieces, [])
+  assert.deepEqual(fresh.transcripts, {})
+  assert.deepEqual(fresh.segments, [])
+  assert.deepEqual(fresh.proposals, {})
+  assert.deepEqual(fresh.status, {})
+  assert.deepEqual(fresh.renderQueue, [])
+  assert.deepEqual(fresh.transcriptAiFixed, {})
+  // Tiap panggilan objek baru: mengubah satu tidak mengotori berikutnya.
+  fresh.sourceFiles.push('/footage/clara.mp4')
+  fresh.transcripts['/footage/clara.mp4'] = segments
+  assert.deepEqual(freshCampaignProject().sourceFiles, [])
+  assert.deepEqual(freshCampaignProject().transcripts, {})
 })

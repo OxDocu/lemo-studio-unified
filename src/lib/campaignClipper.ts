@@ -13,6 +13,96 @@ export function normalizeCaptionByRole(saved?: Partial<CaptionByRole> | null, le
 }
 export type ReviewStatus = 'pending' | 'approved' | 'rejected'
 
+/** Musik latar klip final: pelan di bawah suara orangnya, fade in/out. */
+export interface CampaignMusicSettings {
+  path: string
+  /** Volume musik 0-50%; bawaan 12% agar tidak menutup omongan. */
+  volumePercent: number
+  /** Fade in dan fade out (detik), 0-3; bawaan 1 detik. */
+  fadeSeconds: number
+}
+export const defaultCampaignMusic = (): CampaignMusicSettings => ({
+  path: '', volumePercent: 12, fadeSeconds: 1,
+})
+export function normalizeCampaignMusic(
+  saved?: Partial<CampaignMusicSettings> | null,
+): CampaignMusicSettings {
+  const base = defaultCampaignMusic()
+  const volume = Number(saved?.volumePercent)
+  const fade = Number(saved?.fadeSeconds)
+  return {
+    path: typeof saved?.path === 'string' ? saved.path : base.path,
+    volumePercent: Number.isFinite(volume)
+      ? Math.min(50, Math.max(0, Math.round(volume))) : base.volumePercent,
+    fadeSeconds: Number.isFinite(fade)
+      ? Math.min(3, Math.max(0, fade)) : base.fadeSeconds,
+  }
+}
+export function campaignMusicSummary(settings: CampaignMusicSettings): string {
+  const music = normalizeCampaignMusic(settings)
+  if (!music.path.trim()) return 'Tanpa musik latar'
+  const name = music.path.split(/[\\/]/).pop() ?? music.path
+  return `Musik latar: ${name} · volume ${music.volumePercent}% · fade ${music.fadeSeconds} detik`
+}
+
+/** State proyek campaign kosong buat Proyek Baru/Bersihkan: mulai dari nol. */
+export interface FreshCampaignProject {
+  campaignName: string
+  sourceFiles: string[]
+  reviewDir: string
+  outputDir: string
+  hashtags: string
+  tag: string
+  includeCta: boolean
+  captionByRole: CaptionByRole
+  maxFinals: number
+  targetDuration: number
+  variationsEnabled: boolean
+  renderVariations: Record<string, RenderVariation>
+  music: CampaignMusicSettings
+  pieces: CampaignPiece[]
+  activeSource: string
+  transcripts: Record<string, TranscriptSegment[]>
+  segments: TranscriptSegment[]
+  proposals: Record<string, string>
+  status: Record<string, string>
+  reviewIndex: number
+  renderQueue: { id: string; label: string; state: string; outputPath?: string; description?: string; variation?: string; coverPath?: string }[]
+  transcriptAiFixed: Record<string, { corrections: number; fixedAt: string }>
+}
+
+/**
+ * Proyek campaign bersih dari nol. Hanya state di app yang dikosongkan;
+ * file footage, potongan mentah, dan hasil render di folder pengguna
+ * tidak disentuh sama sekali.
+ */
+export function freshCampaignProject(): FreshCampaignProject {
+  return {
+    campaignName: '',
+    sourceFiles: [],
+    reviewDir: '',
+    outputDir: '',
+    hashtags: '',
+    tag: '',
+    includeCta: true,
+    captionByRole: defaultCaptionByRole(),
+    maxFinals: 5,
+    targetDuration: 30,
+    variationsEnabled: true,
+    renderVariations: {},
+    music: defaultCampaignMusic(),
+    pieces: [],
+    activeSource: '',
+    transcripts: {},
+    segments: [],
+    proposals: {},
+    status: {},
+    reviewIndex: 0,
+    renderQueue: [],
+    transcriptAiFixed: {},
+  }
+}
+
 export interface CampaignPiece {
   id: string
   sourcePath: string
@@ -690,6 +780,9 @@ export function campaignRenderOne(request: {
   variation?: RenderVariation
   showHookText?: boolean
   hookTextSeconds?: number
+  musicPath?: string
+  musicVolumePercent?: number
+  musicFadeSeconds?: number
 }): Promise<{ ok: boolean; outputPath: string; descriptionPath: string; coverPath?: string }> {
   return invoke('campaign_render_one', { request })
 }

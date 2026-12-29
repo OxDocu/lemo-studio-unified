@@ -794,6 +794,15 @@ pub struct CampaignRenderRequest {
     /// Teks hook/judul cover tampil 2-3 detik pertama.
     #[serde(default = "default_hook_seconds")]
     pub hook_text_seconds: f64,
+    /// Musik latar opsional; kosong = tanpa musik.
+    #[serde(default)]
+    pub music_path: String,
+    /// Volume musik 0-50%; bawaan pelan 12% di bawah suara orangnya.
+    #[serde(default = "default_music_volume")]
+    pub music_volume_percent: f64,
+    /// Fade in/out musik (detik), dijepit 0-3 dan maksimal separuh klip.
+    #[serde(default = "default_music_fade")]
+    pub music_fade_seconds: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -839,6 +848,44 @@ fn default_one() -> f64 { 1.0 }
 fn default_caption_bottom() -> f64 { 22.0 }
 fn default_hook_top() -> f64 { 6.0 }
 fn default_hook_seconds() -> f64 { 3.0 }
+fn default_music_volume() -> f64 { 12.0 }
+fn default_music_fade() -> f64 { 1.0 }
+
+/// Filter musik latar: diulang dari input `-stream_loop -1`, dipotong
+/// pas durasi klip, volume pelan, fade in/out. `None` bila tanpa musik.
+fn campaign_music_filter(
+    input_index: usize,
+    total_duration: f64,
+    volume_percent: f64,
+    fade_seconds: f64,
+) -> Option<String> {
+    if total_duration <= 0.1 {
+        return None;
+    }
+    let volume = volume_percent.clamp(0.0, 50.0) / 100.0;
+    let fade = fade_seconds.clamp(0.0, 3.0).min(total_duration / 2.0);
+    let mut filter = format!(
+        "[{input_index}:a]aresample=48000,atrim=duration={total_duration:.3},asetpts=PTS-STARTPTS,volume={volume:.3}"
+    );
+    if fade > 0.01 {
+        let fade_out_start = (total_duration - fade).max(0.0);
+        filter.push_str(&format!(
+            ",afade=t=in:st=0:d={fade:.3},afade=t=out:st={fade_out_start:.3}:d={fade:.3}"
+        ));
+    }
+    filter.push_str("[music]");
+    Some(filter)
+}
+
+fn media_duration_seconds(path: &str) -> Option<f64> {
+    let output = std::process::Command::new(ffprobe_bin())
+        .args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"])
+        .arg(path)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout).trim().parse::<f64>().ok()
+        .filter(|duration| *duration > 0.1)
+}
 
 impl CampaignRenderVariation {
     /// Semua nilai dijepit ke rentang masuk akal di backend, jadi
@@ -978,6 +1025,10 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
             return Err(format!("Potongan tidak ditemukan: {path}"));
         }
     }
+    let music_path = request.music_path.trim();
+    if !music_path.is_empty() && !std::path::Path::new(music_path).is_file() {
+        return Err(format!("File musik latar tidak ditemukan: {music_path}"));
+    }
     let out_dir = std::path::Path::new(&request.output_dir);
     std::fs::create_dir_all(out_dir).map_err(|e| format!("Folder hasil gagal dibuat: {e}"))?;
     let stem = safe_name(&request.file_name);
@@ -992,6 +1043,16 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
         cmd.arg("-i").arg(path);
     }
     let n = request.piece_paths.len();
+    // Musik latar jadi input terakhir dan diulang bila lebih pendek
+    // dari klip final; filter-nya memotong pas durasi total.
+    if !music_path.is_empty() {
+        cmd.args(["-stream_loop", "-1", "-i"]).arg(music_path);
+    }
+    let planned_total: f64 = request.piece_paths.iter().enumerate().map(|(i, path)| {
+        request.piece_durations.get(i).copied().filter(|d| *d > 0.1)
+            .or_else(|| media_duration_seconds(path))
+            .unwrap_or(0.0)
+    }).sum();
     let mut filter = String::new();
     for i in 0..n {
         // Durasi rencana per bagian (target durasi klip final): pangkas
@@ -1028,8 +1089,23 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
     filter.push_str(&format!(
         "concat=n={n}:v=1:a=1[vcat][acat];[vcat]subtitles='{ass_escaped}'[vout]"
     ));
+    // Campur musik pelan di bawah suara asli; limiter menjaga hasil
+    // campuran tidak pecah. Tanpa musik, audio concat apa adanya.
+    let music_filter = if music_path.is_empty() {
+        None
+    } else {
+        campaign_music_filter(n, planned_total, request.music_volume_percent, request.music_fade_seconds)
+    };
+    let audio_map = if let Some(music_filter) = music_filter {
+        filter.push_str(&format!(
+            ";{music_filter};[acat][music]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
+        ));
+        "[aout]"
+    } else {
+        "[acat]"
+    };
     let status = cmd
-        .args(["-filter_complex", &filter, "-map", "[vout]", "-map", "[acat]"])
+        .args(["-filter_complex", &filter, "-map", "[vout]", "-map", audio_map])
         .args(["-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart"])
         .arg(&output)
         .stderr(Stdio::null()).stdout(Stdio::null())
@@ -1062,6 +1138,9 @@ pub fn campaign_render_one(app: tauri::AppHandle, request: CampaignRenderRequest
         "outputPath": output.to_string_lossy(),
         "descriptionPath": description_path.to_string_lossy(),
         "coverPath": if cover_ok { cover_path.to_string_lossy().to_string() } else { String::new() },
+        "musicPath": music_path,
+        "musicVolumePercent": request.music_volume_percent.clamp(0.0, 50.0),
+        "musicFadeSeconds": request.music_fade_seconds.clamp(0.0, 3.0),
     }))
 }
 
@@ -1090,5 +1169,38 @@ mod campaign_hook_box_tests {
         assert!(ass.contains(",3,16,0,8,"), "{ass}");
         assert!(ass.contains("&H001FD2FF"), "{ass}");
         assert!(ass.contains("Stop jangan beli heels\\Nsebelum lihat ini"), "{ass}");
+    }
+}
+
+#[cfg(test)]
+mod campaign_music_tests {
+    use super::{campaign_music_filter, CampaignRenderRequest};
+
+    #[test]
+    fn music_defaults_are_quiet_with_fade() {
+        let request: CampaignRenderRequest = serde_json::from_value(serde_json::json!({
+            "outputDir": "/tmp/hasil",
+            "fileName": "klip-01",
+            "piecePaths": ["/tmp/hook.mp4"],
+        })).expect("request lama tetap terbaca");
+        assert_eq!(request.music_path, "");
+        assert_eq!(request.music_volume_percent, 12.0);
+        assert_eq!(request.music_fade_seconds, 1.0);
+    }
+
+    #[test]
+    fn music_filter_trims_volume_and_fades() {
+        let filter = campaign_music_filter(3, 30.0, 12.0, 1.0).expect("filter musik");
+        assert!(filter.contains("[3:a]aresample=48000,atrim=duration=30.000"), "{filter}");
+        assert!(filter.contains("volume=0.120"), "{filter}");
+        assert!(filter.contains("afade=t=in:st=0:d=1.000"), "{filter}");
+        assert!(filter.contains("afade=t=out:st=29.000:d=1.000"), "{filter}");
+        // Volume/fade lebay dijepit; klip pendek fade maksimal separuhnya.
+        let clamped = campaign_music_filter(1, 4.0, 100.0, 99.0).expect("filter jepit");
+        assert!(clamped.contains("volume=0.500"), "{clamped}");
+        assert!(clamped.contains("afade=t=out:st=2.000:d=2.000"), "{clamped}");
+        // Fade 0 = tanpa afade.
+        let no_fade = campaign_music_filter(1, 10.0, 12.0, 0.0).expect("filter tanpa fade");
+        assert!(!no_fade.contains("afade"), "{no_fade}");
     }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
-import { Bell, Check, Copy, Download, FolderOpen, Pause, Play, Scissors, Sparkles, TriangleAlert, Upload, X } from 'lucide-react'
+import { Bell, Check, Copy, Download, FolderOpen, Music, Pause, Play, Plus, Scissors, Sparkles, TriangleAlert, Upload, X } from 'lucide-react'
 import {
   activeCaption,
   approvePieces,
@@ -16,10 +16,13 @@ import {
   combinationCaptions,
   combinationDuration,
   duplicatePieceIds,
+  freshCampaignProject,
+  campaignMusicSummary,
   hookBoxLines,
   hookTextSeconds,
   localMarks,
   neutralVariation,
+  normalizeCampaignMusic,
   normalizeCaptionByRole,
   normalizeVariation,
   renderVariationFor,
@@ -33,6 +36,7 @@ import {
   roleLabel,
   sanitizeSavedStatus,
   sortForReview,
+  type CampaignMusicSettings,
   type CampaignPiece,
   type CaptionByRole,
   type CampaignRole,
@@ -40,7 +44,7 @@ import {
 } from '../lib/campaignClipper'
 import { clipperTranscribe } from '../lib/clipper'
 import { buildCampaignInitialPrompt, getWhisperModel } from '../lib/whisperSettings'
-import { pickFiles, pickFolder } from '../lib/filePicker'
+import { pickFile, pickFiles, pickFolder } from '../lib/filePicker'
 import {
   classifyCampaignTranscript,
   correctTranscriptWithGemini,
@@ -85,6 +89,7 @@ interface Saved {
   maxFinalsDefault5?: boolean
   variationsEnabled?: boolean
   renderVariations?: Record<string, RenderVariation>
+  music?: Partial<CampaignMusicSettings>
 }
 
 function loadSaved(): Partial<Saved> {
@@ -131,7 +136,10 @@ export function CampaignClipperPanel() {
   const [targetDuration, setTargetDuration] = useState(saved.targetDuration ?? 30)
   // Variasi render anti konten berulang: bawaan hidup, tersimpan per klip final.
   const [variationsEnabled, setVariationsEnabled] = useState(saved.variationsEnabled ?? true)
-  const [renderVariations] = useState<Record<string, RenderVariation>>(saved.renderVariations ?? {})
+  const [renderVariations, setRenderVariations] = useState<Record<string, RenderVariation>>(saved.renderVariations ?? {})
+  // Musik latar opsional: bawaan volume pelan 12% + fade 1 detik,
+  // pilihan file/volume/fade tersimpan dan dipakai semua render final.
+  const [music, setMusic] = useState<CampaignMusicSettings>(() => normalizeCampaignMusic(saved.music))
   const [pieces, setPieces] = useState<CampaignPiece[]>(saved.pieces ?? [])
   const [activeSource, setActiveSource] = useState(saved.activeSource ?? '')
   const [transcripts, setTranscripts] = useState<Record<string, TranscriptSegment[]>>(saved.transcripts ?? {})
@@ -182,7 +190,7 @@ export function CampaignClipperPanel() {
   useEffect(() => {
     const data: Saved = {
       campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions: captionByRole.hook && captionByRole.isi && captionByRole.cta, captionByRole, maxFinals, targetDuration, pieces,
-      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.filter((combo) => !renderVariations[combo.id]).map((combo) => [combo.id, renderVariationFor(combo, combinations.indexOf(combo))])) } : renderVariations,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, music, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.filter((combo) => !renderVariations[combo.id]).map((combo) => [combo.id, renderVariationFor(combo, combinations.indexOf(combo))])) } : renderVariations,
     }
     try {
       localStorage.setItem(storageKey, JSON.stringify(data))
@@ -200,7 +208,7 @@ export function CampaignClipperPanel() {
       } catch { /* tetap penuh: lanjut di memori */ }
     }
   }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, captionByRole, maxFinals, targetDuration, pieces,
-    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, variationsEnabled, renderVariations, combinations])
+    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, variationsEnabled, music, renderVariations, combinations])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
@@ -364,6 +372,61 @@ export function CampaignClipperPanel() {
 
   const addFiles = (files: string[]) =>
     setSourceFiles((prev) => [...new Set([...prev, ...files])])
+
+  // Proyek Baru/Bersihkan: kosongkan state campaign di app saja
+  // (nama, footage, transkrip, potongan, keputusan Setuju/Buang,
+  // antrean render, variasi, musik) biar mulai bersih dari nol.
+  // File footage, potongan mentah, dan hasil render di folder
+  // pengguna TIDAK dihapus.
+  function handleNewProject() {
+    if (busy) return
+    const confirmed = window.confirm(
+      'Mulai proyek Clipper baru dari nol?\n\n'
+      + 'State campaign di app dibersihkan: nama campaign, daftar footage, transkrip, potongan Hook/Isi/CTA, keputusan Setuju/Buang, dan antrean render.\n\n'
+      + 'File footage, potongan mentah, dan hasil render di folder kamu TIDAK dihapus.',
+    )
+    if (!confirmed) return
+    const fresh = freshCampaignProject()
+    reviewVideoRef.current?.pause()
+    comboVideoRef.current?.pause()
+    pendingReviewPlayRef.current = false
+    cancelRef.current = false
+    setCancelRequested(false)
+    setCampaignName(fresh.campaignName)
+    setSourceFiles(fresh.sourceFiles)
+    setReviewDir(fresh.reviewDir)
+    setOutputDir(fresh.outputDir)
+    setHashtags(fresh.hashtags)
+    setTag(fresh.tag)
+    setIncludeCta(fresh.includeCta)
+    setCaptionByRole(fresh.captionByRole)
+    setMaxFinals(fresh.maxFinals)
+    setTargetDuration(fresh.targetDuration)
+    setVariationsEnabled(fresh.variationsEnabled)
+    setRenderVariations(fresh.renderVariations)
+    setMusic(fresh.music)
+    setPieces(fresh.pieces)
+    setActiveSource(fresh.activeSource)
+    setTranscripts(fresh.transcripts)
+    setSegments(fresh.segments)
+    setProposals(fresh.proposals)
+    setEditingId(null)
+    setError('')
+    setStatus(fresh.status)
+    setReviewIndex(fresh.reviewIndex)
+    setTranscriptAiFixed(fresh.transcriptAiFixed)
+    setComboIndex(0)
+    setComboPart(0)
+    setReviewTime(0)
+    setReviewPlaying(false)
+    setComboTime(0)
+    setProxyByPiece({})
+    setProxyState({})
+    setProgress(null)
+    setRenderQueue(fresh.renderQueue)
+    try { localStorage.removeItem(storageKey) } catch { /* effect simpan menulis state kosong */ }
+    notify('info', 'Proyek Clipper baru: state dibersihkan dari nol. File hasil di folder kamu tidak dihapus.')
+  }
 
   async function handlePickFolder() {
     const folder = await pickFolder({ title: 'Pilih folder footage campaign' })
@@ -925,7 +988,7 @@ export function CampaignClipperPanel() {
       label: `${campaignName || 'campaign'}-${String(i + 1).padStart(2, '0')}`,
       state: 'Menunggu',
       description: buildDescription({ campaignName, combo, hashtags, tag }),
-      variation: variationSummary(variationFor(combo, i)),
+      variation: `${variationSummary(variationFor(combo, i))} · ${campaignMusicSummary(music)}`,
     }))
     setRenderQueue(queue)
     let renderOk = 0
@@ -954,6 +1017,9 @@ export function CampaignClipperPanel() {
           variation: variationFor(combo, i),
           showHookText: captionByRole.hook,
           hookTextSeconds: hookTextSeconds(combo),
+          musicPath: music.path.trim(),
+          musicVolumePercent: music.volumePercent,
+          musicFadeSeconds: music.fadeSeconds,
         })
         renderOk += 1
         setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Selesai', outputPath: result.outputPath, coverPath: result.coverPath || undefined } : row)))
@@ -1068,6 +1134,10 @@ export function CampaignClipperPanel() {
           </label>
         </div>
         <div className="clipper-actions">
+          <button type="button" className="button" onClick={handleNewProject} disabled={!!busy}
+            title="Bersihkan state campaign di app dan mulai dari nol. File footage, potongan mentah, dan hasil render di folder kamu tidak dihapus.">
+            <Plus size={15} /> Proyek baru / Bersihkan
+          </button>
           <button type="button" className="button" onClick={handlePickFolder} disabled={!!busy}>
             <FolderOpen size={15} /> Pilih folder footage
           </button>
@@ -1373,6 +1443,46 @@ export function CampaignClipperPanel() {
               Variasi render: {variationsEnabled ? 'Hidup' : 'Mati'}
             </span>
           </label>
+          <div className="form-field campaign-music-field">
+            <span>Musik latar (opsional, pelan di bawah suara)</span>
+            <div className="path-field">
+              <input value={music.path} aria-label="File musik latar"
+                onChange={(e) => setMusic((prev) => ({ ...prev, path: e.target.value }))}
+                placeholder="Kosong = tanpa musik latar" />
+              <button type="button" className="button button-secondary" disabled={!!busy}
+                onClick={async () => {
+                  const picked = await pickFile(
+                    [{ name: 'Musik', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }],
+                    { title: 'Pilih file musik latar' },
+                  )
+                  if (picked) setMusic((prev) => ({ ...prev, path: picked }))
+                }}>
+                <Music size={15} /> Pilih musik…
+              </button>
+              {music.path.trim() && (
+                <button type="button" className="button button-secondary" disabled={!!busy}
+                  aria-label="Hapus musik latar" title="Hapus musik latar"
+                  onClick={() => setMusic((prev) => ({ ...prev, path: '' }))}>
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+            <div className="campaign-music-controls">
+              <label>
+                <span>Volume musik <strong>{music.volumePercent}%</strong></span>
+                <input type="range" min={0} max={50} step={1} value={music.volumePercent}
+                  aria-label="Volume musik latar"
+                  onChange={(e) => setMusic((prev) => ({ ...prev, volumePercent: Number(e.target.value) }))} />
+              </label>
+              <label>
+                <span>Fade in/out <strong>{music.fadeSeconds} detik</strong></span>
+                <input type="range" min={0} max={3} step={0.5} value={music.fadeSeconds}
+                  aria-label="Fade musik latar"
+                  onChange={(e) => setMusic((prev) => ({ ...prev, fadeSeconds: Number(e.target.value) }))} />
+              </label>
+            </div>
+            <span className="campaign-meta">{campaignMusicSummary(music)}. Musik diulang bila lebih pendek dari klip, dipotong pas durasi klip, pilihan tersimpan otomatis.</span>
+          </div>
         </div>
         <div className="path-field">
           <input value={outputDir} onChange={(e) => setOutputDir(e.target.value)}
@@ -1388,6 +1498,7 @@ export function CampaignClipperPanel() {
           {`Caption kita per kolom — Hook ${captionByRole.hook ? 'hidup' : 'mati'}, Isi/Ending ${captionByRole.isi ? 'hidup' : 'mati'}, CTA ${captionByRole.cta ? 'hidup' : 'mati'}; yang hidup terbakar di atas zona keranjang, yang mati pakai teks bawaan video sumber saja.`}
           {variationsEnabled ? ' Variasi render hidup: tiap klip final crop/zoom, warna, posisi caption, dan teks hook kotak warna ala Canva 3 detik pertamanya beda dikit (tersimpan, preview mengikuti) biar tidak kelihatan konten berulang.' : ' Variasi render mati: semua klip final tampil apa adanya.'}
           {' '}Cover otomatis: teks hook/judul tampil 2–3 detik pertama dan frame cover JPG dibuat per klip final di folder hasil. Deskripsi + hashtag/tag wajib jadi file .txt.
+          {' '}{music.path.trim() ? `Render final memakai ${campaignMusicSummary(music).toLowerCase()}, suara orangnya tetap di depan.` : 'Render final tanpa musik latar sampai file musik dipilih.'}
         </p>
         <div className="campaign-grid">
           <div className="campaign-list">
