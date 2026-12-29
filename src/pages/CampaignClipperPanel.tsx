@@ -355,7 +355,7 @@ export function CampaignClipperPanel() {
 
   /** Hook wajib: dipakai utuh satu file, tidak dipotong AI. */
   async function mandatoryHookPiece(path: string): Promise<CampaignPiece> {
-    const { durationSeconds } = await campaignProbeMedia(path)
+    const { durationSeconds, height } = await campaignProbeMedia(path)
     return {
       id: `${fileName(path)}-hook-wajib`,
       sourcePath: path,
@@ -367,6 +367,7 @@ export function CampaignClipperPanel() {
       reason: 'Hook wajib campaign, dipakai utuh tanpa dipotong AI',
       score: 100,
       status: 'pending',
+      sourceHeight: height,
       captions: [],
     }
   }
@@ -713,7 +714,8 @@ export function CampaignClipperPanel() {
     } else {
       marks = localMarks(segs)
     }
-    const fresh = piecesFromMarks(path, segs, marks)
+    const probe = await campaignProbeMedia(path).catch(() => null)
+    const fresh = piecesFromMarks(path, segs, marks, { sourceHeight: probe?.height })
     setPieces((prev) => [...prev.filter((p) => p.sourcePath !== path), ...fresh])
     setStatus((s) => ({ ...s, [path]: `${fresh.length} potongan ditandai ${useAi ? 'AI' : 'lokal (estimasi)'}` }))
     return fresh
@@ -1332,7 +1334,7 @@ export function CampaignClipperPanel() {
           </button>
         </div>
         <p className="clipper-hint">
-          {approvedCount} potongan disetujui · {combinations.length} video final (maksimal {maxFinals}). Video yang sudah lengkap Hook + Isi/Ending{includeCta ? ' + CTA' : ''} jadi klip utuh dipendekin, tidak disambung video lain; yang kurang bagian baru digabung lintas video skor tinggi menyebar footage/produk.
+          {approvedCount} potongan disetujui · {combinations.length} video final (maksimal {maxFinals}). Video yang sudah lengkap Hook + Isi/Ending{includeCta ? ' + CTA' : ''} jadi klip utuh dipendekin, tidak disambung video lain; yang kurang bagian baru digabung lintas video skor tinggi menyebar footage/produk. Skornya ikut menilai produk yang sama, Hook 3 detik pertama, dan suara/gambar bersih.
           {targetDuration > 0 ? ` Target ${targetDuration} detik: Hook/CTA utuh, Isi/Ending menyesuaikan.` : ''}
           {showCaptions ? 'Caption kita terbakar di atas zona keranjang.' : 'Caption kita mati: render final tanpa caption kita (teks bawaan video sumber saja).'} Deskripsi + hashtag/tag wajib jadi file .txt.
         </p>
