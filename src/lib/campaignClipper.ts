@@ -484,6 +484,31 @@ export function resumePlan(
 }
 
 /** Status "sedang jalan" dari sesi yang ditutup paksa tidak boleh tampil seolah masih jalan. */
+/** Keadaan bar progress sesudah proses panjang dibatalkan pengguna. */
+export interface CampaignProgressState {
+  label: string
+  total: number
+  done: number
+  ok: number
+  failed: number
+  current: string
+  state: 'running' | 'done' | 'failed' | 'cancelled'
+}
+
+export function cancelledProgress(
+  label: string, total: number, done: number, ok: number, failed: number,
+): CampaignProgressState {
+  return { label, total, done, ok, failed, current: '', state: 'cancelled' }
+}
+
+/** Ringkasan batal: yang beres tersimpan, sisanya bisa dilanjut tanpa ulang. */
+export function cancelSummary(label: string, total: number, done: number, ok: number, failed: number): string {
+  const remaining = Math.max(0, total - done)
+  return `${label} dibatalkan: ${ok} berhasil dan tersimpan`
+    + (failed ? `, ${failed} gagal` : '')
+    + `, ${remaining} belum diproses. Klik lagi buat lanjut — yang sudah beres tidak diulang.`
+}
+
 export function sanitizeSavedStatus(status: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(status).map(([path, text]) => [
     path,
