@@ -14,7 +14,9 @@ import {
   duplicatePieceIds,
   localMarks,
   piecesFromMarks,
+  resumePlan,
   roleLabel,
+  sanitizeSavedStatus,
   sortForReview,
   type CampaignPiece,
   type CampaignRole,
@@ -41,6 +43,13 @@ interface Saved {
   includeCta: boolean
   maxFinals: number
   pieces: CampaignPiece[]
+  // Resume sesudah tutup app / git pull: semua opsional agar simpanan lama tetap terbaca.
+  status?: Record<string, string>
+  transcripts?: Record<string, TranscriptSegment[]>
+  activeSource?: string
+  proposals?: Record<string, string>
+  reviewIndex?: number
+  renderQueue?: { id: string; label: string; state: string; outputPath?: string; description?: string }[]
 }
 
 function loadSaved(): Partial<Saved> {
@@ -77,28 +86,59 @@ export function CampaignClipperPanel() {
   const [includeCta, setIncludeCta] = useState(saved.includeCta ?? true)
   const [maxFinals, setMaxFinals] = useState(saved.maxFinals ?? 30)
   const [pieces, setPieces] = useState<CampaignPiece[]>(saved.pieces ?? [])
-  const [activeSource, setActiveSource] = useState('')
-  const [segments, setSegments] = useState<TranscriptSegment[]>([])
-  const [proposals, setProposals] = useState<Record<string, string>>({})
+  const [activeSource, setActiveSource] = useState(saved.activeSource ?? '')
+  const [transcripts, setTranscripts] = useState<Record<string, TranscriptSegment[]>>(saved.transcripts ?? {})
+  const [segments, setSegments] = useState<TranscriptSegment[]>(
+    saved.activeSource ? (saved.transcripts?.[saved.activeSource] ?? []) : [],
+  )
+  const [proposals, setProposals] = useState<Record<string, string>>(saved.proposals ?? {})
   const [editingId, setEditingId] = useState<string | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
-  const [status, setStatus] = useState<Record<string, string>>({})
-  const [reviewIndex, setReviewIndex] = useState(0)
+  const [status, setStatus] = useState<Record<string, string>>(() => sanitizeSavedStatus(saved.status ?? {}))
+  const [reviewIndex, setReviewIndex] = useState(saved.reviewIndex ?? 0)
   const [comboIndex, setComboIndex] = useState(0)
   const [comboPart, setComboPart] = useState(0)
   const [reviewTime, setReviewTime] = useState(0)
   const [comboTime, setComboTime] = useState(0)
   const [progress, setProgress] = useState<CampaignProgress | null>(null)
   const [notices, setNotices] = useState<CampaignNotice[]>([])
-  const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>([])
+  const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>(
+    (saved.renderQueue ?? []).map((row) => row.state === 'Merender…' || row.state === 'Menunggu'
+      ? { ...row, state: 'Terputus saat app ditutup — render ulang' }
+      : row),
+  )
   const reviewVideoRef = useRef<HTMLVideoElement | null>(null)
   const comboVideoRef = useRef<HTMLVideoElement | null>(null)
 
+  // Transkrip aktif (termasuk edit manual/koreksi AI) ikut tersimpan per file.
   useEffect(() => {
-    const data: Saved = { campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces }
-    try { localStorage.setItem(storageKey, JSON.stringify(data)) } catch { /* penuh: lanjut di memori */ }
-  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces])
+    if (!activeSource || !segments.length) return
+    setTranscripts((prev) => (prev[activeSource] === segments ? prev : { ...prev, [activeSource]: segments }))
+  }, [activeSource, segments])
+
+  useEffect(() => {
+    const data: Saved = {
+      campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue,
+    }
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(data))
+    } catch {
+      // localStorage penuh: simpan versi ramping (transkrip tanpa waktu per kata,
+      // caption nanti proporsional) agar state inti tetap tidak hilang.
+      try {
+        const slim: Saved = {
+          ...data,
+          transcripts: Object.fromEntries(Object.entries(transcripts).map(([path, segs]) => [
+            path, segs.map((seg) => ({ ...seg, words: [] })),
+          ])),
+        }
+        localStorage.setItem(storageKey, JSON.stringify(slim))
+      } catch { /* tetap penuh: lanjut di memori */ }
+    }
+  }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, maxFinals, pieces,
+    status, transcripts, activeSource, proposals, reviewIndex, renderQueue])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
@@ -242,23 +282,33 @@ export function CampaignClipperPanel() {
   /** Semua file: hook wajib utuh, sisanya Whisper -> AI tandai. */
   const handleProcessAll = () => guard('all', async () => {
     const total = sourceFiles.length
-    let ok = 0
+    const plan = resumePlan(sourceFiles, pieces, transcripts)
+    const alreadyDone = new Set(plan.done)
+    let ok = plan.done.length
     let failed = 0
+    if (plan.done.length) {
+      notify('info', `Resume: ${plan.done.length} file sudah punya potongan, dilewati. ${plan.reuseTranscript.length} transkrip tersimpan dipakai lagi tanpa Whisper ulang.`)
+    }
     setProgress({ label: 'Memproses semua footage', total, done: 0, ok: 0, failed: 0, current: '', state: 'running' })
     for (let i = 0; i < sourceFiles.length; i++) {
       const path = sourceFiles[i]
       setProgress({ label: 'Memproses semua footage', total, done: i, ok, failed, current: fileName(path), state: 'running' })
       try {
-        if (isMandatoryHook(path)) {
+        if (alreadyDone.has(path)) {
+          // Sudah diproses di sesi sebelumnya: jangan transkrip ulang.
+        } else if (isMandatoryHook(path)) {
           const piece = await mandatoryHookPiece(path)
           setPieces((prev) => [...prev.filter((p) => p.id !== piece.id), piece])
           setStatus((s) => ({ ...s, [path]: 'Hook wajib utuh, tidak dipotong AI' }))
         } else {
-          const segs = await transcribeSource(path)
+          const savedSegs = transcripts[path]
+          const segs = savedSegs?.length
+            ? (setActiveSource(path), setSegments(savedSegs), savedSegs)
+            : await transcribeSource(path)
           if (segs.length) await markPieces(path, segs, hasGeminiApiKey())
           else await wholePiece(path, 'isi')
         }
-        ok += 1
+        if (!alreadyDone.has(path)) ok += 1
         notify('ok', `Selesai ${i + 1}/${total}: ${fileName(path)}`)
       } catch (cause) {
         failed += 1
@@ -448,6 +498,7 @@ export function CampaignClipperPanel() {
         <p className="clipper-hint">
           Alur transkrip-dulu: Whisper mentranskrip, AI koreksi kata, AI tandai Hook/Isi/CTA.
           File bernama hook/wajib dipakai utuh, tidak dipotong AI.
+          State tersimpan otomatis: tutup app / git pull aman, buka lagi lanjut dari sini tanpa mengulang.
         </p>
         <div className="campaign-list">
           {sourceFiles.map((path) => (
@@ -455,7 +506,7 @@ export function CampaignClipperPanel() {
               <strong>{fileName(path)}</strong>
               <div className="campaign-meta">
                 {isMandatoryHook(path) && <span className="campaign-badge hook">HOOK WAJIB UTUH</span>}
-                <span>{status[path] ?? 'Belum diproses'}</span>
+                <span>{status[path] ?? (pieces.some((piece) => piece.sourcePath === path) ? 'Sudah diproses (tersimpan)' : 'Belum diproses')}</span>
               </div>
               <div className="clipper-actions">
                 <button type="button" className="button button-secondary" disabled={!!busy}
