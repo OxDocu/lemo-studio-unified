@@ -58,3 +58,10 @@ button.campaign-row { cursor: pointer; }
 .campaign-caption-switch-knob { width: 16px; height: 16px; border-radius: 999px; background: #d6d3d1; transition: transform .18s ease, background .18s ease; }
 .campaign-caption-switch.on { background: #f59e0b; border-color: #f59e0b; }
 .campaign-caption-switch.on .campaign-caption-switch-knob { transform: translateX(18px); background: #111; }
+
+.campaign-progress.cancelled { border-color: rgba(148,163,184,.65); }
+.campaign-progress.cancelled .campaign-progress-head span { color: #cbd5e1; }
+.campaign-progress.cancelled .campaign-progress-bar span { background: linear-gradient(90deg,#64748b,#94a3b8); }
+.campaign-cancel { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid rgba(220,38,38,.65); background: rgba(220,38,38,.14); color: #fca5a5; font-weight: 800; cursor: pointer; }
+.campaign-cancel:hover:not(:disabled) { background: rgba(220,38,38,.28); }
+.campaign-cancel:disabled { opacity: .55; cursor: wait; }

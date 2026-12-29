@@ -5,6 +5,8 @@ import {
   approvePieces,
   captionRowsForPiece,
   buildCombinations,
+  cancelledProgress,
+  cancelSummary,
   buildDescription,
   combinationCaptions,
   combinationDuration,
@@ -259,4 +261,16 @@ test('5 final menyebar footage/produk: sumber sama berulang kena penalti', () =>
   assert.ok(new Set(combos.map((c) => c.cta.sourcePath)).size >= 4)
   const allSources = combos.flatMap((c) => [c.hook.sourcePath, c.isi.sourcePath, c.cta.sourcePath])
   assert.ok(new Set(allSources).size >= 12)
+})
+
+test('batalkan proses panjang: hasil beres tersimpan, sisa belum diproses', () => {
+  const progress = cancelledProgress('Transkrip ulang semua pakai Whisper medium', 33, 12, 11, 1)
+  assert.equal(progress.state, 'cancelled')
+  assert.equal(progress.done, 12)
+  assert.equal(progress.ok, 11)
+  const summary = cancelSummary('Transkrip ulang', 33, 12, 11, 1)
+  assert.match(summary, /11 berhasil dan tersimpan/)
+  assert.match(summary, /1 gagal/)
+  assert.match(summary, /21 belum diproses/)
+  assert.match(summary, /tidak diulang/)
 })

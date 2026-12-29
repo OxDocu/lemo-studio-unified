@@ -5,6 +5,8 @@ import {
   activeCaption,
   approvePieces,
   buildCombinations,
+  cancelledProgress,
+  cancelSummary,
   buildDescription,
   campaignCutPieces,
   campaignListVideos,
@@ -90,7 +92,7 @@ interface CampaignProgress {
   ok: number
   failed: number
   current: string
-  state: 'running' | 'done' | 'failed'
+  state: 'running' | 'done' | 'failed' | 'cancelled'
 }
 
 interface CampaignNotice { id: number; kind: 'ok' | 'fail' | 'info'; text: string }
@@ -133,6 +135,8 @@ export function CampaignClipperPanel() {
   const [proxyState, setProxyState] = useState<Record<string, string>>({})
   const [proxyNonce, setProxyNonce] = useState(0)
   const [progress, setProgress] = useState<CampaignProgress | null>(null)
+  const [cancelRequested, setCancelRequested] = useState(false)
+  const cancelRef = useRef(false)
   const [notices, setNotices] = useState<CampaignNotice[]>([])
   const [renderQueue, setRenderQueue] = useState<{ id: string; label: string; state: string; outputPath?: string; description?: string }[]>(
     (saved.renderQueue ?? []).map((row) => row.state === 'Merender…' || row.state === 'Menunggu'
@@ -272,12 +276,28 @@ export function CampaignClipperPanel() {
   }, [reviewPlaying, currentPiece, reviewWindow.start, reviewWindow.end])
 
   async function guard(label: string, work: () => Promise<void>) {
+    cancelRef.current = false
+    setCancelRequested(false)
     setBusy(label)
     setError('')
     try { await work() } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
-    } finally { setBusy('') }
+    } finally {
+      setBusy('')
+      cancelRef.current = false
+      setCancelRequested(false)
+    }
   }
+
+  // Batalkan proses panjang (transkrip/benerin AI/potong/render): file
+  // yang sedang jalan diselesaikan dulu (invoke Whisper/FFmpeg tidak bisa
+  // diputus di tengah), sisanya berhenti. Hasil yang beres sudah tersimpan
+  // per file, jadi lanjut lagi tidak mengulang yang selesai.
+  function requestCancel() {
+    cancelRef.current = true
+    setCancelRequested(true)
+  }
+  const isCancelled = () => cancelRef.current
 
   // Satu ringkasan saja: notif baru menggantikan yang lama, tidak menumpuk
   // ke bawah. Sukses/info hilang otomatis; error penting tetap tampil
@@ -295,7 +315,7 @@ export function CampaignClipperPanel() {
   // Bar progress yang sudah selesai juga hilang otomatis biar tidak
   // menghalangi layar; yang gagal tetap tampil sebagai peringatan.
   useEffect(() => {
-    if (!progress || progress.state !== 'done') return
+    if (!progress || (progress.state !== 'done' && progress.state !== 'cancelled')) return
     const timer = window.setTimeout(() => setProgress(null), 8000)
     return () => window.clearTimeout(timer)
   }, [progress])
@@ -418,9 +438,17 @@ export function CampaignClipperPanel() {
     let ok = 0
     let failed = 0
     let changedFiles = 0
+    let cancelled = false
     let workingPieces = pieces
     setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: 0, ok: 0, failed: 0, current: fileName(entries[0].path), state: 'running' })
     for (let i = 0; i < entries.length; i++) {
+      if (isCancelled()) {
+        cancelled = true
+        for (const rest of entries.slice(i)) {
+          setStatus((prev) => ({ ...prev, [rest.path]: 'Dibatalkan sebelum dibenerin AI — klik Benerin transkrip semua buat lanjut' }))
+        }
+        break
+      }
       const { path, segs } = entries[i]
       setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: i, ok, failed, current: fileName(path), state: 'running' })
       setStatus((prev) => ({ ...prev, [path]: 'AI membenerin transkrip…' }))
@@ -476,6 +504,11 @@ export function CampaignClipperPanel() {
       setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: i + 1, ok, failed, current: fileName(path), state: 'running' })
     }
     if (changedFiles) setReviewIndex(0)
+    if (cancelled) {
+      setProgress(cancelledProgress('Membenerin transkrip semua pakai AI', total, ok + failed, ok, failed))
+      notify('info', cancelSummary('Benerin transkrip pakai AI', total, ok + failed, ok, failed))
+      return
+    }
     setProgress({ label: 'Membenerin transkrip semua pakai AI', total, done: total, ok, failed, current: '', state: failed && !ok ? 'failed' : 'done' })
     notify(failed ? 'fail' : 'ok', failed
       ? `Benerin transkrip selesai: ${ok} berhasil, ${failed} gagal dari ${total} file. Yang gagal bisa diklik lagi, yang beres tidak diulang.`
@@ -538,11 +571,13 @@ export function CampaignClipperPanel() {
     let workingPieces = pieces
     let retagged = 0
     let localFallback = 0
+    let cancelled = false
     const total = changed.length
     if (total) {
       setProgress({ label: 'Menandai ulang transkrip impor', total, done: 0, ok: 0, failed: 0, current: fileName(changed[0].path), state: 'running' })
     }
     for (let i = 0; i < changed.length; i++) {
+      if (isCancelled()) { cancelled = true; break }
       const row = changed[i]
       setProgress({ label: 'Menandai ulang transkrip impor', total, done: i, ok: retagged, failed: 0, current: fileName(row.path), state: 'running' })
       setStatus((prev) => ({ ...prev, [row.path]: `Transkrip koreksi diimpor (${row.changedSegments} segmen berubah), menandai ulang Hook/Isi/CTA…` }))
@@ -570,11 +605,14 @@ export function CampaignClipperPanel() {
     }
     if (total) {
       setReviewIndex(0)
-      setProgress({ label: 'Menandai ulang transkrip impor', total, done: total, ok: retagged, failed: 0, current: '', state: 'done' })
+      setProgress(cancelled
+        ? cancelledProgress('Menandai ulang transkrip impor', total, retagged, retagged, 0)
+        : { label: 'Menandai ulang transkrip impor', total, done: total, ok: retagged, failed: 0, current: '', state: 'done' })
     }
     const changedSegments = changed.reduce((sum, row) => sum + row.changedSegments, 0)
-    notify(result.unmatched.length ? 'info' : 'ok',
-      `Impor transkrip beres: ${result.matched.length} file cocok, ${changed.length} file berubah (${changedSegments} segmen), waktu tidak digeser, tersimpan otomatis.`
+    notify(cancelled || result.unmatched.length ? 'info' : 'ok',
+      (cancelled ? `${cancelSummary('Menandai ulang transkrip impor', total, retagged, retagged, 0)} Transkrip koreksinya sendiri sudah tersimpan. ` : '')
+      + `Impor transkrip beres: ${result.matched.length} file cocok, ${changed.length} file berubah (${changedSegments} segmen), waktu tidak digeser, tersimpan otomatis.`
       + (localFallback ? ` ${localFallback} file ditandai lokal (estimasi) karena AI tidak tersedia/kuota habis.` : '')
       + (result.unmatched.length ? ` Tidak cocok dan dilewati: ${result.unmatched.join(', ')}.` : ''))
   })
@@ -593,9 +631,17 @@ export function CampaignClipperPanel() {
     const total = entries.length
     let ok = 0
     let failed = 0
+    let cancelled = false
     let workingPieces = pieces
     setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: 0, ok: 0, failed: 0, current: fileName(entries[0]), state: 'running' })
     for (let i = 0; i < entries.length; i++) {
+      if (isCancelled()) {
+        cancelled = true
+        for (const rest of entries.slice(i)) {
+          setStatus((prev) => ({ ...prev, [rest]: 'Dibatalkan sebelum transkrip ulang — hasil lama tetap ada, klik Transkrip ulang semua buat lanjut' }))
+        }
+        break
+      }
       const path = entries[i]
       setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: i, ok, failed, current: fileName(path), state: 'running' })
       try {
@@ -638,6 +684,11 @@ export function CampaignClipperPanel() {
       setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: i + 1, ok, failed, current: fileName(path), state: 'running' })
     }
     setReviewIndex(0)
+    if (cancelled) {
+      setProgress(cancelledProgress(`Transkrip ulang semua pakai Whisper ${model}`, total, ok + failed, ok, failed))
+      notify('info', cancelSummary('Transkrip ulang', total, ok + failed, ok, failed))
+      return
+    }
     setProgress({ label: `Transkrip ulang semua pakai Whisper ${model}`, total, done: total, ok, failed, current: '', state: failed && !ok ? 'failed' : 'done' })
     notify(failed ? 'fail' : 'ok', failed
       ? `Transkrip ulang selesai: ${ok} berhasil, ${failed} gagal dari ${total} file. Yang gagal hasil lamanya tetap ada, review tidak hilang.`
@@ -692,11 +743,23 @@ export function CampaignClipperPanel() {
     const alreadyDone = new Set(plan.done)
     let ok = plan.done.length
     let failed = 0
+    let cancelled = false
+    let cancelledAt = 0
     if (plan.done.length) {
       notify('info', `Resume: ${plan.done.length} file sudah punya potongan, dilewati. ${plan.reuseTranscript.length} transkrip tersimpan dipakai lagi tanpa Whisper ulang.`)
     }
     setProgress({ label: 'Memproses semua footage', total, done: 0, ok: 0, failed: 0, current: '', state: 'running' })
     for (let i = 0; i < sourceFiles.length; i++) {
+      if (isCancelled()) {
+        cancelled = true
+        cancelledAt = i
+        for (const rest of sourceFiles.slice(i)) {
+          if (!alreadyDone.has(rest)) {
+            setStatus((s) => ({ ...s, [rest]: 'Dibatalkan sebelum diproses — klik Proses semua buat lanjut' }))
+          }
+        }
+        break
+      }
       const path = sourceFiles[i]
       setProgress({ label: 'Memproses semua footage', total, done: i, ok, failed, current: fileName(path), state: 'running' })
       try {
@@ -724,6 +787,11 @@ export function CampaignClipperPanel() {
       }
       setProgress({ label: 'Memproses semua footage', total, done: i + 1, ok, failed, current: fileName(path), state: 'running' })
     }
+    if (cancelled) {
+      setProgress(cancelledProgress('Memproses semua footage', total, cancelledAt, ok, failed))
+      notify('info', cancelSummary('Proses semua', total, cancelledAt, ok, failed))
+      return
+    }
     setProgress({ label: 'Memproses semua footage', total, done: total, ok, failed, current: '', state: failed && !ok ? 'failed' : 'done' })
     notify(failed ? 'fail' : 'ok', failed
       ? `Proses semua selesai: ${ok} berhasil, ${failed} gagal dari ${total} file.`
@@ -735,19 +803,39 @@ export function CampaignClipperPanel() {
     if (!pieces.length) throw new Error('Belum ada potongan ditandai.')
     const toCut = pieces.filter((piece) => piece.status === 'approved')
     if (!toCut.length) throw new Error('Belum ada potongan disetujui. Klik Setujui semua atau Setujui skor ≥80 dulu.')
+    // Potong satu-satu: progress per potongan, bisa dibatalkan di tengah,
+    // dan cutPath yang sudah beres langsung tersimpan.
+    let cutOk = 0
+    let cancelled = false
+    const failed: { id: string; error?: string }[] = []
     setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: 0, ok: 0, failed: 0, current: toCut[0]?.sourceName ?? '', state: 'running' })
-    const result = await campaignCutPieces(reviewDir.trim(), toCut)
-    const byId = new Map(result.results.map((r) => [r.id, r]))
-    setPieces((prev) => prev.map((p) => {
-      const row = byId.get(p.id)
-      return row?.ok ? { ...p, cutPath: row.cutPath } : p
-    }))
-    const failed = result.results.filter((r) => !r.ok)
-    const cutOk = result.results.length - failed.length
-    setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: toCut.length, ok: cutOk, failed: failed.length, current: '', state: failed.length && !cutOk ? 'failed' : 'done' })
-    notify(failed.length ? 'fail' : 'ok', failed.length
-      ? `Potong mentah selesai: ${cutOk} berhasil, ${failed.length} gagal.`
-      : `Potong mentah selesai: ${cutOk} potongan masuk folder review.`)
+    for (let i = 0; i < toCut.length; i++) {
+      if (isCancelled()) { cancelled = true; break }
+      const piece = toCut[i]
+      setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: i, ok: cutOk, failed: failed.length, current: piece.sourceName, state: 'running' })
+      try {
+        const result = await campaignCutPieces(reviewDir.trim(), [piece])
+        const row = result.results[0]
+        if (row?.ok) {
+          cutOk += 1
+          setPieces((prev) => prev.map((p) => (p.id === piece.id ? { ...p, cutPath: row.cutPath } : p)))
+        } else {
+          failed.push({ id: piece.id, error: row?.error })
+        }
+      } catch (cause) {
+        failed.push({ id: piece.id, error: cause instanceof Error ? cause.message : String(cause) })
+      }
+      setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: i + 1, ok: cutOk, failed: failed.length, current: piece.sourceName, state: 'running' })
+    }
+    if (cancelled) {
+      setProgress(cancelledProgress('Memotong mentah ke folder review', toCut.length, cutOk + failed.length, cutOk, failed.length))
+      notify('info', cancelSummary('Potong mentah', toCut.length, cutOk + failed.length, cutOk, failed.length))
+    } else {
+      setProgress({ label: 'Memotong mentah ke folder review', total: toCut.length, done: toCut.length, ok: cutOk, failed: failed.length, current: '', state: failed.length && !cutOk ? 'failed' : 'done' })
+      notify(failed.length ? 'fail' : 'ok', failed.length
+        ? `Potong mentah selesai: ${cutOk} berhasil, ${failed.length} gagal.`
+        : `Potong mentah selesai: ${cutOk} potongan masuk folder review.`)
+    }
     if (failed.length) setError(`${failed.length} potongan gagal dipotong: ${failed[0].error ?? ''}`)
     setReviewIndex(0)
   })
@@ -810,8 +898,16 @@ export function CampaignClipperPanel() {
     setRenderQueue(queue)
     let renderOk = 0
     let renderFailed = 0
+    let cancelled = false
     setProgress({ label: 'Merender klip final', total: combinations.length, done: 0, ok: 0, failed: 0, current: queue[0]?.label ?? '', state: 'running' })
     for (let i = 0; i < combinations.length; i++) {
+      if (isCancelled()) {
+        cancelled = true
+        setRenderQueue((q) => q.map((row, j) => (j >= i && row.state === 'Menunggu'
+          ? { ...row, state: 'Dibatalkan — render ulang buat lanjut' }
+          : row)))
+        break
+      }
       const combo = combinations[i]
       setProgress({ label: 'Merender klip final', total: combinations.length, done: i, ok: renderOk, failed: renderFailed, current: queue[i].label, state: 'running' })
       setRenderQueue((q) => q.map((row, j) => (j === i ? { ...row, state: 'Merender…' } : row)))
@@ -836,6 +932,11 @@ export function CampaignClipperPanel() {
         notify('fail', `Render gagal ${i + 1}/${combinations.length}: ${queue[i].label} — ${message}`)
       }
       setProgress({ label: 'Merender klip final', total: combinations.length, done: i + 1, ok: renderOk, failed: renderFailed, current: queue[i].label, state: 'running' })
+    }
+    if (cancelled) {
+      setProgress(cancelledProgress('Merender klip final', combinations.length, renderOk + renderFailed, renderOk, renderFailed))
+      notify('info', cancelSummary('Render antrean', combinations.length, renderOk + renderFailed, renderOk, renderFailed))
+      return
     }
     setProgress({ label: 'Merender klip final', total: combinations.length, done: combinations.length, ok: renderOk, failed: renderFailed, current: '', state: renderFailed && !renderOk ? 'failed' : 'done' })
     notify(renderFailed ? 'fail' : 'ok', renderFailed
@@ -867,12 +968,19 @@ export function CampaignClipperPanel() {
       {progress && (
         <section className={`campaign-progress ${progress.state}`} aria-live="polite">
           <div className="campaign-progress-head">
-            <strong>{progress.state === 'running' ? progress.label : progress.state === 'done' ? `${progress.label} — selesai` : `${progress.label} — gagal`}</strong>
+            <strong>{progress.state === 'running' ? progress.label : progress.state === 'done' ? `${progress.label} — selesai` : progress.state === 'cancelled' ? `${progress.label} — dibatalkan` : `${progress.label} — gagal`}</strong>
             <span>
               {progress.total ? Math.round((progress.done / progress.total) * 100) : 100}%
               {' · '}file {Math.min(progress.done + (progress.state === 'running' ? 1 : 0), progress.total)} dari {progress.total}
               {' · '}{progress.ok} berhasil{progress.failed ? ` · ${progress.failed} gagal` : ''}
             </span>
+            {progress.state === 'running' && (
+              <button type="button" className="campaign-cancel" onClick={requestCancel}
+                disabled={cancelRequested}
+                title="Berhenti sesudah file yang sedang jalan selesai. Hasil yang sudah beres tetap tersimpan, sisanya bisa dilanjut tanpa mengulang.">
+                <X size={14} /> {cancelRequested ? 'Membatalkan…' : 'Batalkan'}
+              </button>
+            )}
           </div>
           <div className="campaign-progress-bar" role="progressbar"
             aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}
@@ -880,11 +988,15 @@ export function CampaignClipperPanel() {
             <span style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 100}%` }} />
           </div>
           <span className="campaign-meta">
-            {progress.state === 'running' && progress.current
-              ? `Sedang diproses: ${progress.current}`
-              : progress.state === 'done'
-                ? 'Semua beres. Hasilnya bisa direview di bawah.'
-                : 'Ada yang gagal. Lihat notif dan status per file di bawah.'}
+            {progress.state === 'running' && cancelRequested
+              ? `Membatalkan… ${progress.current || 'file ini'} diselesaikan dulu, sisanya berhenti. Yang sudah beres tetap tersimpan.`
+              : progress.state === 'running' && progress.current
+                ? `Sedang diproses: ${progress.current}`
+                : progress.state === 'done'
+                  ? 'Semua beres. Hasilnya bisa direview di bawah.'
+                  : progress.state === 'cancelled'
+                    ? 'Dibatalkan. Hasil yang sudah beres tersimpan — klik lagi buat lanjut dari sisanya.'
+                    : 'Ada yang gagal. Lihat notif dan status per file di bawah.'}
           </span>
         </section>
       )}
