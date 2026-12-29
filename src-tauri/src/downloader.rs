@@ -2161,8 +2161,20 @@ pub fn parse_nextcloud_propfind(
     xml: &str,
     share: &NextcloudShare,
 ) -> (Option<String>, Vec<ScannedDownloadItem>) {
+    let (title, items, _) = parse_nextcloud_propfind_entries(xml, share);
+    (title, items)
+}
+
+/// Sama seperti parse_nextcloud_propfind, plus daftar subfolder (relatif)
+/// supaya pindai bisa jalan Depth: 1 per folder. Depth: infinity sering
+/// ditolak/diputus server Nextcloud/Zodia.
+pub fn parse_nextcloud_propfind_entries(
+    xml: &str,
+    share: &NextcloudShare,
+) -> (Option<String>, Vec<ScannedDownloadItem>, Vec<String>) {
     let mut title: Option<String> = None;
     let mut items = Vec::new();
+    let mut collections = Vec::new();
     for block in xml_blocks(xml, "response") {
         let Some(href_raw) = xml_tag_text(&block, "href") else {
             continue;
@@ -2205,6 +2217,9 @@ pub fn parse_nextcloud_propfind(
             .unwrap_or(false)
             || block.contains("collection");
         if is_collection {
+            if safe_zip_entry_path(&relative).is_some() && !collections.contains(&relative) {
+                collections.push(relative);
+            }
             continue;
         }
         if safe_zip_entry_path(&relative).is_none() {
@@ -2237,7 +2252,8 @@ pub fn parse_nextcloud_propfind(
         }
     }
     items.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()));
-    (title, items)
+    collections.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    (title, items, collections)
 }
 
 fn percent_encode_segment(segment: &str) -> String {
@@ -2280,16 +2296,131 @@ fn nextcloud_webdav_url(
     endpoint
 }
 
-fn scan_nextcloud_share(
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+fn nextcloud_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .user_agent(BROWSER_USER_AGENT)
+        .http1_only()
+        .connect_timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(60))
+        .build()
+        .map_err(|error| format!("Tidak bisa menyiapkan pemindai link: {error}"))
+}
+
+fn cookie_header_from(response: &reqwest::blocking::Response) -> Option<String> {
+    let cookies: Vec<String> = response
+        .headers()
+        .get_all(reqwest::header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .filter_map(|value| value.split(';').next().map(str::trim).map(str::to_string))
+        .filter(|value| value.contains('='))
+        .collect();
+    (!cookies.is_empty()).then(|| cookies.join("; "))
+}
+
+/// Ambil halaman publik dulu (seperti browser): dapat cookie sesi +
+/// HTML untuk fallback parse daftar file. Server Zodia/Nextcloud lama
+/// sering memutus PROPFIND tanpa sesi/UA browser (error sending request).
+fn fetch_nextcloud_public_page(
+    client: &reqwest::blocking::Client,
+    url: &reqwest::Url,
+) -> (Option<String>, Option<String>, Option<String>) {
+    match client
+        .get(url.clone())
+        .header(reqwest::header::ACCEPT, "text/html,application/xhtml+xml")
+        .send()
+    {
+        Ok(mut response) => {
+            let cookie = cookie_header_from(&response);
+            if !response.status().is_success() {
+                return (cookie, None, Some(format!("halaman publik HTTP {}", response.status().as_u16())));
+            }
+            let mut bytes = Vec::new();
+            match response.by_ref().take(4 * 1024 * 1024).read_to_end(&mut bytes) {
+                Ok(_) => (cookie, Some(String::from_utf8_lossy(&bytes).into_owned()), None),
+                Err(error) => (cookie, None, Some(format!("halaman publik tidak terbaca ({error})"))),
+            }
+        }
+        Err(error) => (None, None, Some(format!("halaman publik tidak terhubung ({error})"))),
+    }
+}
+
+fn nextcloud_legacy_webdav_url(
     url: &reqwest::Url,
     share: &NextcloudShare,
-) -> Result<ScanDownloadLinkResult, String> {
-    let client = reqwest::blocking::Client::builder()
-        .user_agent("LemoStudio/0.1")
-        .connect_timeout(Duration::from_secs(30))
-        .timeout(Duration::from_secs(45))
-        .build()
-        .map_err(|error| format!("Tidak bisa menyiapkan pemindai link: {error}"))?;
+    relative_path: Option<&str>,
+) -> reqwest::Url {
+    let mut endpoint = url.clone();
+    endpoint.set_query(None);
+    endpoint.set_fragment(None);
+    let mut path = format!("{}/public.php/webdav", share.base_path);
+    if let Some(sub_path) = &share.sub_path {
+        for segment in sub_path.split('/').filter(|part| !part.is_empty()) {
+            path.push('/');
+            path.push_str(&percent_encode_segment(segment));
+        }
+    }
+    if let Some(relative) = relative_path {
+        for segment in relative.split('/').filter(|part| !part.is_empty()) {
+            path.push('/');
+            path.push_str(&percent_encode_segment(segment));
+        }
+    }
+    endpoint.set_path(&path);
+    endpoint
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum NextcloudDavKind {
+    /// Nextcloud 29+: /public.php/dav/files/<token>, tanpa auth.
+    DavFiles,
+    /// Nextcloud lama: /public.php/webdav, basic auth token:kosong.
+    LegacyWebdav,
+}
+
+fn propfind_once(
+    client: &reqwest::blocking::Client,
+    endpoint: reqwest::Url,
+    kind: NextcloudDavKind,
+    share: &NextcloudShare,
+    cookie: Option<&str>,
+    body: &str,
+) -> Result<String, String> {
+    let method = reqwest::Method::from_bytes(b"PROPFIND").expect("PROPFIND method valid");
+    let mut request = client
+        .request(method, endpoint)
+        .header("Depth", "1")
+        .header(reqwest::header::CONTENT_TYPE, "application/xml; charset=utf-8")
+        .header(reqwest::header::ACCEPT, "application/xml, text/xml, */*")
+        .header("X-Requested-With", "XMLHttpRequest")
+        .body(body.to_string());
+    if let Some(cookie) = cookie {
+        request = request.header(reqwest::header::COOKIE, cookie);
+    }
+    if kind == NextcloudDavKind::LegacyWebdav {
+        request = request.basic_auth(&share.token, Some(""));
+    }
+    let response = request
+        .send()
+        .map_err(|error| format!("tidak bisa terhubung ({error})"))?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("server menjawab HTTP {}", status.as_u16()));
+    }
+    response
+        .text()
+        .map_err(|error| format!("jawaban server tidak terbaca ({error})"))
+}
+
+fn scan_nextcloud_dav(
+    client: &reqwest::blocking::Client,
+    url: &reqwest::Url,
+    share: &NextcloudShare,
+    kind: NextcloudDavKind,
+    cookie: Option<&str>,
+) -> Result<(Option<String>, Vec<ScannedDownloadItem>), String> {
     let body = r#"<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns">
   <d:prop>
@@ -2300,71 +2431,324 @@ fn scan_nextcloud_share(
     <oc:size/>
   </d:prop>
 </d:propfind>"#;
-    let method = reqwest::Method::from_bytes(b"PROPFIND").expect("PROPFIND method valid");
-    let mut attempts: Vec<(reqwest::Url, bool)> =
-        vec![(nextcloud_webdav_url(url, share, None), false)];
-    let mut legacy = url.clone();
-    legacy.set_query(None);
-    legacy.set_fragment(None);
-    let mut legacy_path = format!("{}/public.php/webdav", share.base_path);
-    if let Some(sub_path) = &share.sub_path {
-        for segment in sub_path.split('/').filter(|part| !part.is_empty()) {
-            legacy_path.push('/');
-            legacy_path.push_str(&percent_encode_segment(segment));
+    // BFS Depth: 1 per folder; Depth: infinity diputus banyak server.
+    let mut queue: Vec<Option<String>> = vec![None];
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut title: Option<String> = None;
+    let mut items: Vec<ScannedDownloadItem> = Vec::new();
+    let mut seen_items: HashSet<String> = HashSet::new();
+    while let Some(dir) = queue.pop() {
+        let key = dir.clone().unwrap_or_default();
+        if !visited.insert(key) || visited.len() > 500 {
+            continue;
+        }
+        let endpoint = match kind {
+            NextcloudDavKind::DavFiles => nextcloud_webdav_url(url, share, dir.as_deref()),
+            NextcloudDavKind::LegacyWebdav => {
+                nextcloud_legacy_webdav_url(url, share, dir.as_deref())
+            }
+        };
+        let xml = propfind_once(client, endpoint, kind, share, cookie, body)?;
+        let (found_title, found_items, collections) =
+            parse_nextcloud_propfind_entries(&xml, share);
+        if title.is_none() {
+            title = found_title;
+        }
+        for item in found_items {
+            if seen_items.insert(item.id.clone()) {
+                items.push(item);
+            }
+        }
+        for collection in collections {
+            if !visited.contains(&collection) {
+                queue.push(Some(collection));
+            }
+        }
+        if items.len() >= MAX_ZIP_ENTRIES {
+            break;
         }
     }
-    legacy.set_path(&legacy_path);
-    attempts.push((legacy, true));
+    items.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()));
+    if items.is_empty() {
+        return Err("daftar file kosong".to_string());
+    }
+    Ok((title, items))
+}
 
-    let mut last_reason = String::new();
-    for (endpoint, use_token_auth) in attempts {
-        let mut request = client
-            .request(method.clone(), endpoint)
-            .header("Depth", "infinity")
-            .header(reqwest::header::CONTENT_TYPE, "application/xml")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .body(body);
-        if use_token_auth {
-            request = request.basic_auth(&share.token, Some(""));
-        }
-        let response = match request.send() {
-            Ok(response) => response,
-            Err(error) => {
-                last_reason = format!("tidak bisa terhubung ({error})");
-                continue;
-            }
-        };
-        let status = response.status();
-        if !status.is_success() {
-            last_reason = format!("server menjawab HTTP {}", status.as_u16());
+fn json_unescape_string(value: &str) -> String {
+    let mut out = String::new();
+    let mut chars = value.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
             continue;
         }
-        let xml = match response.text() {
-            Ok(xml) => xml,
-            Err(error) => {
-                last_reason = format!("jawaban server tidak terbaca ({error})");
-                continue;
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some('u') => {
+                let hex: String = chars.by_ref().take(4).collect();
+                if let Some(decoded) = u32::from_str_radix(&hex, 16)
+                    .ok()
+                    .and_then(char::from_u32)
+                {
+                    out.push(decoded);
+                }
             }
+            Some(other) => out.push(other),
+            None => {}
+        }
+    }
+    out
+}
+
+fn collect_json_file_items(
+    value: &serde_json::Value,
+    items: &mut Vec<ScannedDownloadItem>,
+    seen: &mut HashSet<String>,
+) {
+    match value {
+        serde_json::Value::Object(map) => {
+            let name = ["name", "basename", "displayname", "displayName", "filename"]
+                .iter()
+                .find_map(|key| map.get(*key).and_then(|v| v.as_str()))
+                .map(|v| percent_decode(v.trim()))
+                .filter(|v| !v.is_empty());
+            if let Some(name) = name {
+                let mime = ["mimetype", "mimeType", "contentType", "contenttype"]
+                    .iter()
+                    .find_map(|key| map.get(*key).and_then(|v| v.as_str()))
+                    .map(str::to_string);
+                let type_text = map
+                    .get("type")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_lowercase();
+                let is_dir = type_text == "dir"
+                    || type_text == "folder"
+                    || mime.as_deref() == Some("httpd/unix-directory");
+                let path = ["path", "relativePath", "relative_path"]
+                    .iter()
+                    .find_map(|key| map.get(*key).and_then(|v| v.as_str()))
+                    .map(|v| percent_decode(v.trim().trim_matches('/')))
+                    .filter(|v| !v.is_empty());
+                let relative = match &path {
+                    Some(path) if path.ends_with(&name) => path.clone(),
+                    Some(path) => format!("{path}/{name}"),
+                    None => name.clone(),
+                };
+                let has_ext = name.rsplit_once('.').is_some_and(|(_, ext)| {
+                    (2..=5).contains(&ext.len())
+                        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+                });
+                if !is_dir
+                    && (has_ext || mime.is_some())
+                    && safe_zip_entry_path(&relative).is_some()
+                    && seen.insert(relative.to_lowercase())
+                {
+                    let size_bytes = ["size", "getcontentlength", "contentLength"]
+                        .iter()
+                        .find_map(|key| map.get(*key))
+                        .and_then(|v| {
+                            v.as_u64().or_else(|| {
+                                v.as_str().and_then(|text| text.parse::<u64>().ok())
+                            })
+                        })
+                        .filter(|size| *size > 0);
+                    items.push(ScannedDownloadItem {
+                        id: relative.clone(),
+                        kind: download_file_kind(&name, mime.as_deref()),
+                        name,
+                        relative_path: Some(relative),
+                        url: None,
+                        size_bytes,
+                        content_type: mime,
+                    });
+                }
+            }
+            for child in map.values() {
+                collect_json_file_items(child, items, seen);
+            }
+        }
+        serde_json::Value::Array(values) => {
+            for child in values {
+                collect_json_file_items(child, items, seen);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Fallback: parse halaman publik Nextcloud (initial-state base64 JSON +
+/// string nama file tertanam) bila WebDAV diputus server.
+pub fn parse_nextcloud_public_page(
+    html: &str,
+    _share: &NextcloudShare,
+) -> (Option<String>, Vec<ScannedDownloadItem>) {
+    use base64::Engine as _;
+    let lower = html.to_lowercase();
+    let title = lower.find("<title").and_then(|start| {
+        let content_start = html[start..].find('>')? + start + 1;
+        let content_end = lower[content_start..].find("</title>")? + content_start;
+        let value = xml_unescape(html[content_start..content_end].trim());
+        let value = value
+            .split(" - ")
+            .next()
+            .unwrap_or(&value)
+            .trim()
+            .to_string();
+        (!value.is_empty()).then_some(value)
+    });
+    let mut items = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    // Hidden input initial-state: value="base64-json".
+    let mut search_from = 0;
+    while let Some(found_rel) = lower[search_from..].find("initial-state-") {
+        let found = search_from + found_rel;
+        let Some(value_rel) = lower[found..].find("value=") else {
+            break;
         };
-        let (title, items) = parse_nextcloud_propfind(&xml, share);
-        if items.is_empty() {
-            last_reason = "daftar file kosong".to_string();
+        let value_start = found + value_rel + "value=".len();
+        let bytes = html.as_bytes();
+        if value_start >= bytes.len() {
+            break;
+        }
+        let quote = bytes[value_start];
+        if quote != b'"' && quote != b'\'' {
+            search_from = value_start;
             continue;
         }
-        let total: u64 = items.iter().filter_map(|item| item.size_bytes).sum();
-        return Ok(ScanDownloadLinkResult {
-            kind: "folder-publik".to_string(),
-            title,
-            message: format!(
-                "Ketemu {} file di folder publik (total {}). Centang yang mau diunduh.",
-                items.len(),
-                format_bytes_id(total)
-            ),
-            items,
-        });
+        let start = value_start + 1;
+        let mut end = start;
+        while end < bytes.len() && bytes[end] != quote {
+            end += 1;
+        }
+        let encoded = xml_unescape(&html[start..end]);
+        search_from = end;
+        let decoded = base64::engine::general_purpose::STANDARD
+            .decode(encoded.trim())
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .or_else(|| serde_json::from_str::<serde_json::Value>(&encoded).ok());
+        if let Some(json) = decoded {
+            collect_json_file_items(&json, &mut items, &mut seen);
+        }
+    }
+    // String nama file tertanam di HTML/JSON mentah.
+    if items.is_empty() {
+        for extension in [
+            ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".mp3", ".m4a", ".wav",
+            ".jpg", ".jpeg", ".png", ".webp", ".zip", ".pdf",
+        ] {
+            let mut from = 0;
+            while let Some(found_rel) = lower[from..].find(extension) {
+                let found = from + found_rel;
+                from = found + extension.len();
+                // Mundur ke awal string (kutip / > / spasi).
+                let mut start = found;
+                while start > 0 {
+                    let ch = html[..start].chars().last().unwrap_or(' ');
+                    if matches!(ch, '"' | '\'' | '>' | '<' | '\n' | '\r' | '\t' | '=') {
+                        break;
+                    }
+                    start -= ch.len_utf8();
+                    if found - start > 300 {
+                        break;
+                    }
+                }
+                let raw = &html[start..found + extension.len()];
+                let cleaned = percent_decode(&json_unescape_string(&xml_unescape(raw.trim())));
+                let cleaned = cleaned
+                    .trim_matches(|c| matches!(c, '"' | '\'' | ' ' | ',' | ':'))
+                    .to_string();
+                if cleaned.contains("://")
+                    || cleaned.starts_with('/')
+                    || cleaned.to_lowercase().contains("/apps/")
+                    || cleaned.to_lowercase().contains("/core/")
+                    || cleaned.to_lowercase().contains("preview")
+                {
+                    continue;
+                }
+                let name = cleaned
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(&cleaned)
+                    .trim()
+                    .to_string();
+                if name.len() < 5 || safe_zip_entry_path(&cleaned).is_none() {
+                    continue;
+                }
+                if seen.insert(cleaned.to_lowercase()) {
+                    items.push(ScannedDownloadItem {
+                        id: cleaned.clone(),
+                        kind: download_file_kind(&name, None),
+                        name,
+                        relative_path: Some(cleaned),
+                        url: None,
+                        size_bytes: None,
+                        content_type: None,
+                    });
+                }
+                if items.len() >= MAX_ZIP_ENTRIES {
+                    break;
+                }
+            }
+        }
+    }
+    items.sort_by(|a, b| a.id.to_lowercase().cmp(&b.id.to_lowercase()));
+    (title, items)
+}
+
+fn scan_nextcloud_share(
+    url: &reqwest::Url,
+    share: &NextcloudShare,
+) -> Result<ScanDownloadLinkResult, String> {
+    let client = nextcloud_client()?;
+    let (cookie, page_html, page_error) = fetch_nextcloud_public_page(&client, url);
+    let mut reasons: Vec<String> = Vec::new();
+    if let Some(error) = page_error {
+        reasons.push(error);
+    }
+    for (kind, label) in [
+        (NextcloudDavKind::DavFiles, "WebDAV publik"),
+        (NextcloudDavKind::LegacyWebdav, "WebDAV lama"),
+    ] {
+        match scan_nextcloud_dav(&client, url, share, kind, cookie.as_deref()) {
+            Ok((title, items)) => {
+                let total: u64 = items.iter().filter_map(|item| item.size_bytes).sum();
+                return Ok(ScanDownloadLinkResult {
+                    kind: "folder-publik".to_string(),
+                    title,
+                    message: format!(
+                        "Ketemu {} file di folder publik (total {}). Centang yang mau diunduh.",
+                        items.len(),
+                        format_bytes_id(total)
+                    ),
+                    items,
+                });
+            }
+            Err(reason) => reasons.push(format!("{label}: {reason}")),
+        }
+    }
+    if let Some(html) = page_html {
+        let (title, items) = parse_nextcloud_public_page(&html, share);
+        if !items.is_empty() {
+            return Ok(ScanDownloadLinkResult {
+                kind: "folder-publik".to_string(),
+                title,
+                message: format!(
+                    "Ketemu {} file dari halaman publik (WebDAV ditolak server, ukuran mungkin tidak lengkap). Centang yang mau diunduh.",
+                    items.len()
+                ),
+                items,
+            });
+        }
+        reasons.push("halaman publik tidak memuat daftar file".to_string());
     }
     Err(format!(
-        "Folder publik tidak bisa dipindai: {last_reason}. Kamu tetap bisa klik Unduh untuk mengambil semua sebagai zip, atau periksa apakah link-nya publik tanpa password."
+        "Folder publik tidak bisa dipindai ({}). Kamu tetap bisa klik Unduh untuk mengambil semua sebagai zip, atau periksa apakah link-nya publik tanpa password.",
+        reasons.join("; ")
     ))
 }
 
@@ -2701,11 +3085,9 @@ pub fn download_selected_inner(
     let mut done_bytes: u64 = 0;
 
     if let Some(share) = parse_nextcloud_share(&url) {
-        let client = reqwest::blocking::Client::builder()
-            .user_agent("LemoStudio/0.1")
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|error| format!("Tidak bisa menyiapkan pengunduh: {error}"))?;
+        let client = nextcloud_client()
+            .map_err(|error| error.replace("pemindai link", "pengunduh"))?;
+        let (share_cookie, _, _) = fetch_nextcloud_public_page(&client, &url);
         for (index, item) in request.items.iter().enumerate() {
             let relative = item
                 .relative_path
@@ -2754,17 +3136,26 @@ pub fn download_selected_inner(
                 pairs.append_pair("files", &file_part);
             }
             let endpoints = [
-                nextcloud_webdav_url(&url, &share, Some(relative)),
-                legacy,
+                (nextcloud_webdav_url(&url, &share, Some(relative)), false),
+                (
+                    nextcloud_legacy_webdav_url(&url, &share, Some(relative)),
+                    true,
+                ),
+                (legacy, false),
             ];
             let mut downloaded: Option<u64> = None;
             let mut last_reason = String::new();
-            for endpoint in endpoints {
-                match client
+            for (endpoint, use_token_auth) in endpoints {
+                let mut request = client
                     .get(endpoint)
-                    .header("X-Requested-With", "XMLHttpRequest")
-                    .send()
-                {
+                    .header("X-Requested-With", "XMLHttpRequest");
+                if let Some(cookie) = &share_cookie {
+                    request = request.header(reqwest::header::COOKIE, cookie);
+                }
+                if use_token_auth {
+                    request = request.basic_auth(&share.token, Some(""));
+                }
+                match request.send() {
                     Ok(response) if response.status().is_success() => {
                         let content_type = response
                             .headers()
@@ -3963,8 +4354,9 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
-            // 1) PROPFIND daftar file, 2) GET file terpilih.
-            for round in 0..2 {
+            // 0) GET halaman publik (cookie sesi), 1) PROPFIND,
+            // 2) GET halaman publik lagi, 3) GET file terpilih.
+            for round in 0..4 {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = Vec::new();
                 let mut buffer = [0u8; 2048];
@@ -3991,8 +4383,19 @@ mod tests {
                     }
                 }
                 let request_text = String::from_utf8_lossy(&request).into_owned();
-                if round == 0 {
+                if round == 0 || round == 2 {
+                    assert!(request_text.starts_with("GET /index.php/s/AbCd1234EfGh5678 "));
+                    let body = "<html><head><title>Folder Campaign</title></head><body>publik</body></html>";
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: oc_session=abc123; path=/\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    stream.write_all(header.as_bytes()).unwrap();
+                    stream.write_all(body.as_bytes()).unwrap();
+                } else if round == 1 {
                     assert!(request_text.starts_with("PROPFIND /public.php/dav/files/AbCd1234EfGh5678 "));
+                    assert!(request_text.to_lowercase().contains("depth: 1"));
+                    assert!(request_text.to_lowercase().contains("cookie: oc_session=abc123"));
                     let xml = r#"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">
 <d:response><d:href>/public.php/dav/files/AbCd1234EfGh5678/</d:href><d:propstat><d:prop><d:displayname>Folder Campaign</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat></d:response>
 <d:response><d:href>/public.php/dav/files/AbCd1234EfGh5678/clara.mp4</d:href><d:propstat><d:prop><d:displayname>clara.mp4</d:displayname><d:getcontentlength>11</d:getcontentlength><d:getcontenttype>video/mp4</d:getcontenttype></d:prop></d:propstat></d:response>
@@ -4037,6 +4440,41 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("leona.mp4")).unwrap(), b"video-leona");
         assert!(!dir.join("clara.mp4").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_nextcloud_public_page_fallback() {
+        use base64::Engine as _;
+        let share = parse_nextcloud_share(
+            &validate_download_url("https://zodia.mybati.co.id/index.php/s/2rHzSek2fR3pez5")
+                .unwrap(),
+        )
+        .unwrap();
+        let state = serde_json::json!({
+            "files": [
+                {"name": "clara black.mp4", "size": 2097152, "mimetype": "video/mp4", "type": "file"},
+                {"name": "sub/leona.mov", "size": 1048576, "mimetype": "video/quicktime", "type": "file"},
+                {"name": "folder", "type": "dir"}
+            ]
+        });
+        let encoded = base64::engine::general_purpose::STANDARD
+            .encode(serde_json::to_vec(&state).unwrap());
+        let html = format!(
+            "<html><head><title>ASSET HOOK DAN FOOTAGE WAJIB - ZODIA</title></head><body><input type=\"hidden\" id=\"initial-state-files-sharing\" value=\"{encoded}\"></body></html>"
+        );
+        let (title, items) = parse_nextcloud_public_page(&html, &share);
+        assert_eq!(title.as_deref(), Some("ASSET HOOK DAN FOOTAGE WAJIB"));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].relative_path.as_deref(), Some("clara black.mp4"));
+        assert_eq!(items[0].size_bytes, Some(2097152));
+        assert_eq!(items[1].relative_path.as_deref(), Some("sub/leona.mov"));
+
+        // Tanpa initial-state: nama file tertanam tetap ketemu.
+        let (_, items) = parse_nextcloud_public_page(
+            r#"<script>var files=["hook wajib.mp4","leona cream.mov"];</script>"#,
+            &share,
+        );
+        assert_eq!(items.len(), 2);
     }
 
     #[test]
