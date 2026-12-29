@@ -44,3 +44,8 @@ button.campaign-row { cursor: pointer; }
 .campaign-notice.fail { border-color: rgba(220,38,38,.6); }
 .campaign-notice span { flex: 1; }
 .campaign-notice button { display: grid; place-items: center; border: 0; background: transparent; color: inherit; cursor: pointer; }
+.campaign-transport { display: flex; align-items: center; gap: 10px; width: min(340px, 100%); }
+.campaign-play { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 999px; border: 0; background: #f59e0b; color: #111; cursor: pointer; flex: none; }
+.campaign-transport input[type="range"] { flex: 1; accent-color: #f59e0b; }
+.campaign-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: .85rem; white-space: nowrap; }
+.campaign-stage video { cursor: pointer; }

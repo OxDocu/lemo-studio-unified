@@ -33,6 +33,24 @@ export const roleLabel: Record<CampaignRole, string> = {
   cta: 'CTA',
 }
 
+/**
+ * Jendela preview satu potongan di video sumbernya.
+ * Belum dipotong mentah: main dari start sampai end potongan saja
+ * (bukan video utuh). Sudah dipotong: file-nya memang cuma potongan itu.
+ */
+export function piecePreviewWindow(piece: CampaignPiece): { start: number; end: number; duration: number } {
+  const duration = Math.max(0, piece.end - piece.start)
+  return piece.cutPath
+    ? { start: 0, end: duration, duration }
+    : { start: piece.start, end: piece.end, duration }
+}
+
+/** Waktu video sumber -> waktu relatif potongan (0..durasi potongan). */
+export function piecePreviewRelative(piece: CampaignPiece, sourceSeconds: number): number {
+  const win = piecePreviewWindow(piece)
+  return Math.min(win.duration, Math.max(0, sourceSeconds - win.start))
+}
+
 const hookWords = ['stop', 'jangan', 'ternyata', 'rahasia', 'wajib', 'coba', 'lihat', 'pernah', 'kenapa', 'gimana', 'cara', 'baru', 'viral', 'bagus banget', 'enak banget']
 const ctaWords = ['cek keranjang', 'keranjang kuning', 'keranjang kiri bawah', 'link di bio', 'klik', 'beli sekarang', 'checkout', 'cek di bawah', 'buruan', 'promo', 'diskon', 'stok terbatas', 'follow', 'komen']
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
-import { Bell, Check, Copy, FolderOpen, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { Bell, Check, Copy, FolderOpen, Pause, Play, Scissors, Sparkles, TriangleAlert, X } from 'lucide-react'
 import {
   activeCaption,
   buildCombinations,
@@ -13,6 +13,8 @@ import {
   combinationDuration,
   duplicatePieceIds,
   localMarks,
+  piecePreviewRelative,
+  piecePreviewWindow,
   piecesFromMarks,
   resumePlan,
   roleLabel,
@@ -100,6 +102,7 @@ export function CampaignClipperPanel() {
   const [comboIndex, setComboIndex] = useState(0)
   const [comboPart, setComboPart] = useState(0)
   const [reviewTime, setReviewTime] = useState(0)
+  const [reviewPlaying, setReviewPlaying] = useState(false)
   const [comboTime, setComboTime] = useState(0)
   const [progress, setProgress] = useState<CampaignProgress | null>(null)
   const [notices, setNotices] = useState<CampaignNotice[]>([])
@@ -109,6 +112,7 @@ export function CampaignClipperPanel() {
       : row),
   )
   const reviewVideoRef = useRef<HTMLVideoElement | null>(null)
+  const pendingReviewPlayRef = useRef(false)
   const comboVideoRef = useRef<HTMLVideoElement | null>(null)
 
   // Transkrip aktif (termasuk edit manual/koreksi AI) ikut tersimpan per file.
@@ -152,6 +156,50 @@ export function CampaignClipperPanel() {
     ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
     : []
   const approvedCount = pieces.filter((p) => p.status === 'approved').length
+  const reviewWindow = currentPiece ? piecePreviewWindow(currentPiece) : { start: 0, end: 0, duration: 0 }
+
+  // Klik potongan: preview mulai persis di start potongan lalu jalan,
+  // berhenti/loop di end — bukan memutar video sumber utuh.
+  function selectReview(index: number) {
+    pendingReviewPlayRef.current = true
+    setReviewTime(0)
+    setReviewIndex(index)
+    // Potongan yang sama diklik lagi: video tidak remount, putar ulang dari start.
+    const video = reviewVideoRef.current
+    if (video && reviewPieces[index]?.id === currentPiece?.id) {
+      video.currentTime = reviewWindow.start
+      void video.play()
+    }
+  }
+
+  function toggleReviewPlay() {
+    const video = reviewVideoRef.current
+    if (!video || !currentPiece) return
+    if (video.paused) {
+      if (video.currentTime < reviewWindow.start || video.currentTime >= reviewWindow.end - 0.05) {
+        video.currentTime = reviewWindow.start
+      }
+      void video.play()
+    } else {
+      video.pause()
+    }
+  }
+
+  // Jaga batas end lebih rapat dari timeupdate: loop balik ke start potongan.
+  useEffect(() => {
+    if (!reviewPlaying || !currentPiece) return
+    const timer = window.setInterval(() => {
+      const video = reviewVideoRef.current
+      if (!video) return
+      if (video.currentTime >= reviewWindow.end - 0.03) {
+        video.currentTime = reviewWindow.start
+        setReviewTime(0)
+      } else {
+        setReviewTime(piecePreviewRelative(currentPiece, video.currentTime))
+      }
+    }, 50)
+    return () => window.clearInterval(timer)
+  }, [reviewPlaying, currentPiece, reviewWindow.start, reviewWindow.end])
 
   async function guard(label: string, work: () => Promise<void>) {
     setBusy(label)
@@ -347,8 +395,8 @@ export function CampaignClipperPanel() {
   function reviewDecision(statusValue: 'approved' | 'rejected') {
     if (!currentPiece) return
     setPieces((prev) => prev.map((p) => (p.id === currentPiece.id ? { ...p, status: statusValue } : p)))
-    setReviewTime(0)
-    setReviewIndex((i) => Math.min(i + 1, Math.max(0, reviewPieces.length - 1)))
+    if (reviewIndex < reviewPieces.length - 1) selectReview(reviewIndex + 1)
+    else { reviewVideoRef.current?.pause(); setReviewTime(0) }
   }
 
   // Review keyboard: Spasi play/jeda, panah ganti, Enter setuju, Delete buang.
@@ -359,14 +407,13 @@ export function CampaignClipperPanel() {
       if (!currentPiece) return
       if (event.key === ' ') {
         event.preventDefault()
-        const video = reviewVideoRef.current
-        if (video) { if (video.paused) void video.play(); else video.pause() }
+        toggleReviewPlay()
       } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
         event.preventDefault()
-        setReviewIndex((i) => Math.min(i + 1, reviewPieces.length - 1))
+        selectReview(Math.min(reviewIndex + 1, reviewPieces.length - 1))
       } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
         event.preventDefault()
-        setReviewIndex((i) => Math.max(i - 1, 0))
+        selectReview(Math.max(reviewIndex - 1, 0))
       } else if (event.key === 'Enter') {
         event.preventDefault()
         reviewDecision('approved')
@@ -608,7 +655,7 @@ export function CampaignClipperPanel() {
             {reviewPieces.map((piece, index) => (
               <button key={piece.id} type="button"
                 className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
-                onClick={() => { setReviewIndex(index); setReviewTime(0) }}>
+                onClick={() => selectReview(index)}>
                 <span className="campaign-meta">
                   <span className={`campaign-badge ${piece.role}`}>{roleLabel[piece.role]}</span>
                   <span className="campaign-badge">Skor {piece.score}</span>
@@ -626,16 +673,33 @@ export function CampaignClipperPanel() {
           <div className="campaign-preview">
             <div className="campaign-stage">
               {currentPiece && (
-                <video key={currentPiece.cutPath ?? currentPiece.id} ref={reviewVideoRef}
+                <video key={currentPiece.id} ref={reviewVideoRef}
                   src={previewSrc(currentPiece.cutPath ?? currentPiece.sourcePath)}
-                  controls playsInline preload="metadata"
+                  playsInline preload="metadata"
+                  onClick={toggleReviewPlay}
+                  onPlay={() => setReviewPlaying(true)}
+                  onPause={() => setReviewPlaying(false)}
                   onLoadedMetadata={(e) => {
-                    if (!currentPiece.cutPath) e.currentTarget.currentTime = currentPiece.start
+                    e.currentTarget.currentTime = reviewWindow.start
+                    setReviewTime(0)
+                    if (pendingReviewPlayRef.current) {
+                      pendingReviewPlayRef.current = false
+                      void e.currentTarget.play()
+                    }
                   }}
                   onTimeUpdate={(e) => {
                     const t = e.currentTarget.currentTime
-                    setReviewTime(currentPiece.cutPath ? t : Math.max(0, t - currentPiece.start))
-                    if (!currentPiece.cutPath && t >= currentPiece.end) e.currentTarget.pause()
+                    if (t >= reviewWindow.end - 0.03) {
+                      e.currentTarget.currentTime = reviewWindow.start
+                      setReviewTime(0)
+                    } else {
+                      setReviewTime(piecePreviewRelative(currentPiece, t))
+                    }
+                  }}
+                  onEnded={(e) => {
+                    e.currentTarget.currentTime = reviewWindow.start
+                    setReviewTime(0)
+                    if (reviewPlaying) void e.currentTarget.play()
                   }} />
               )}
               <div className="campaign-safe" />
@@ -645,8 +709,27 @@ export function CampaignClipperPanel() {
             </div>
             {currentPiece && (
               <>
+                <div className="campaign-transport">
+                  <button type="button" className="campaign-play" onClick={toggleReviewPlay}
+                    aria-label={reviewPlaying ? 'Jeda preview potongan' : 'Putar preview potongan'}>
+                    {reviewPlaying ? <Pause size={16} /> : <Play size={16} />}
+                  </button>
+                  <input type="range" min={0} max={reviewWindow.duration} step={0.01}
+                    value={Math.min(reviewTime, reviewWindow.duration)}
+                    aria-label="Posisi di dalam potongan"
+                    onChange={(e) => {
+                      const rel = Number(e.target.value)
+                      setReviewTime(rel)
+                      const video = reviewVideoRef.current
+                      if (video) video.currentTime = reviewWindow.start + rel
+                    }} />
+                  <span className="campaign-time">
+                    {formatTimestamp(reviewTime)} / {formatTimestamp(reviewWindow.duration)}
+                  </span>
+                </div>
                 <span className="campaign-meta">
                   {roleLabel[currentPiece.role]} · Skor {currentPiece.score} · {reviewIndex + 1}/{reviewPieces.length}
+                  {' · '}potongan {formatTimestamp(currentPiece.start)}–{formatTimestamp(currentPiece.end)} dari video sumber
                 </span>
                 <div className="campaign-review-actions">
                   <button type="button" className="approve" onClick={() => reviewDecision('approved')}>SETUJU ⏎</button>
