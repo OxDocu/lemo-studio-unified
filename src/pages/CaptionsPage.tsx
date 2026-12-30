@@ -46,7 +46,7 @@ import {
 } from '../lib/captionPresetStyles'
 import { segmentsToSrt, segmentsToWordsJson } from '../lib/captionExport'
 import { clipperTranscribe } from '../lib/clipper'
-import { pickFile, pickSavePath } from '../lib/filePicker'
+import { pickFile, pickSavePath, saveTextFile } from '../lib/filePicker'
 import { correctTranscriptWithGemini, hasGeminiApiKey } from '../lib/geminiDirector'
 import {
   diffWords,
@@ -92,12 +92,9 @@ function formatDuration(seconds: number): string {
 }
 
 function downloadText(content: string, name: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  URL.revokeObjectURL(url)
+  // Dialog Simpan native di Tauri; download Blob tidak jalan di WebView.
+  const ext = name.split('.').pop() || 'txt'
+  void saveTextFile(content, name, [{ name: `Caption ${ext.toUpperCase()}`, extensions: [ext] }])
 }
 
 function usePrefersReducedMotion(): boolean {

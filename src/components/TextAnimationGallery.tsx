@@ -5,6 +5,7 @@ import {
   renderTextAnimationAss,
   type TextAnimationPreset,
 } from '../lib/captions'
+import { saveTextFile } from '../lib/filePicker'
 import './textAnimation.css'
 
 /**
@@ -234,12 +235,14 @@ export function TextAnimationGallery({
   }
 
   function handleDownload() {
-    const url = URL.createObjectURL(new Blob([ass], { type: 'text/plain' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `animasi-teks-${presetId}.ass`
-    link.click()
-    URL.revokeObjectURL(url)
+    // Dialog Simpan native di Tauri; download Blob tidak jalan di WebView.
+    void saveTextFile(ass, `animasi-teks-${presetId}.ass`, [
+      { name: 'Animasi teks ASS', extensions: ['ass'] },
+    ]).then((saved) => {
+      if (saved) setNotice(`File .ass tersimpan: ${saved}`)
+    }).catch((cause) => {
+      setNotice(`Simpan .ass gagal: ${cause instanceof Error ? cause.message : String(cause)}`)
+    })
   }
 
   async function handleCopy() {

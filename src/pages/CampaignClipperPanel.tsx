@@ -44,7 +44,7 @@ import {
 } from '../lib/campaignClipper'
 import { clipperTranscribe } from '../lib/clipper'
 import { buildCampaignInitialPrompt, getWhisperModel } from '../lib/whisperSettings'
-import { pickFile, pickFiles, pickFolder } from '../lib/filePicker'
+import { pickFile, pickFiles, pickFolder, saveTextFile } from '../lib/filePicker'
 import {
   classifyCampaignTranscript,
   correctTranscriptWithGemini,
@@ -610,7 +610,7 @@ export function CampaignClipperPanel() {
 
 
   /** Ekspor semua transkrip tersimpan buat dikoreksi di luar app. */
-  function handleExportTranscripts(kind: 'json' | 'txt') {
+  async function handleExportTranscripts(kind: 'json' | 'txt') {
     const transcriptMap: Record<string, TranscriptSegment[]> = { ...transcripts }
     if (activeSource && segments.length) transcriptMap[activeSource] = segments
     const data = buildCampaignTranscriptExport({
@@ -618,19 +618,30 @@ export function CampaignClipperPanel() {
     })
     if (!data.files.length) {
       setError('Belum ada transkrip tersimpan buat diekspor. Proses semua / transkrip file dulu.')
+      notify('fail', 'Ekspor transkrip gagal: belum ada transkrip tersimpan. Proses semua dulu.')
       return
     }
     const slug = (campaignName || 'campaign').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'campaign'
     const content = kind === 'json' ? JSON.stringify(data, null, 2) : campaignTranscriptsToText(data)
-    const url = URL.createObjectURL(new Blob([content], {
-      type: kind === 'json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8',
-    }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `transkrip-${slug}.${kind}`
-    link.click()
-    URL.revokeObjectURL(url)
-    notify('ok', `Transkrip ${data.files.length} file diekspor (${kind.toUpperCase()}). Koreksi teksnya saja, lalu Impor koreksi transkrip.`)
+    try {
+      // Dialog Simpan native + backend menulis file. Download Blob
+      // browser tidak jalan di WebView Tauri (klik tanpa respon).
+      const savedPath = await saveTextFile(content, `transkrip-${slug}.${kind}`, [
+        kind === 'json'
+          ? { name: 'Transkrip JSON', extensions: ['json'] }
+          : { name: 'Transkrip TXT', extensions: ['txt'] },
+      ])
+      if (!savedPath) {
+        notify('info', 'Ekspor transkrip dibatalkan, file belum disimpan.')
+        return
+      }
+      setError('')
+      notify('ok', `Transkrip ${data.files.length} file tersimpan (${kind.toUpperCase()}): ${savedPath}. Koreksi teksnya saja, lalu Impor koreksi transkrip.`)
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause)
+      setError(`Ekspor transkrip gagal: ${message}`)
+      notify('fail', `Ekspor transkrip gagal: ${message}`)
+    }
   }
 
   /**
@@ -1167,12 +1178,12 @@ export function CampaignClipperPanel() {
               ? `Whisper ${getWhisperModel()} mentranskrip ulang…`
               : `Transkrip ulang semua (Whisper ${getWhisperModel()})`}
           </button>
-          <button type="button" className="button" onClick={() => handleExportTranscripts('json')}
+          <button type="button" className="button" onClick={() => void handleExportTranscripts('json')}
             disabled={!!busy || !storedTranscriptPaths.length}
             title="Unduh semua transkrip tersimpan sebagai JSON berisi waktu per segmen/kata, buat dikoreksi di luar app lalu diimpor lagi.">
             <Download size={15} /> Ekspor transkrip JSON ({storedTranscriptPaths.length} file)
           </button>
-          <button type="button" className="button" onClick={() => handleExportTranscripts('txt')}
+          <button type="button" className="button" onClick={() => void handleExportTranscripts('txt')}
             disabled={!!busy || !storedTranscriptPaths.length}
             title="Unduh semua transkrip tersimpan sebagai TXT terbaca manusia dengan penanda waktu, buat dikoreksi di luar app lalu diimpor lagi.">
             <Download size={15} /> Ekspor transkrip TXT

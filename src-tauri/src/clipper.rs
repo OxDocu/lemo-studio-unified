@@ -536,6 +536,27 @@ fn ffprobe_bin() -> String {
     std::env::var("LEMO_FFPROBE").unwrap_or_else(|_| "ffprobe".to_string())
 }
 
+/// Tulis file teks hasil ekspor (transkrip JSON/TXT, caption ASS/SRT)
+/// ke path pilihan pengguna dari dialog Simpan. Download Blob browser
+/// tidak jalan di WebView Tauri (klik tidak ada respon, file tidak
+/// pernah turun), jadi penulisan wajib lewat backend ini.
+#[tauri::command]
+pub fn campaign_write_text_file(path: String, content: String) -> Result<String, String> {
+    let target = std::path::Path::new(&path);
+    let ext = target.extension().and_then(|v| v.to_str()).unwrap_or("").to_lowercase();
+    if !["json", "txt", "ass", "srt"].contains(&ext.as_str()) {
+        return Err("Ekspor hanya bisa disimpan sebagai .json, .txt, .ass, atau .srt.".to_string());
+    }
+    if let Some(parent) = target.parent() {
+        if !parent.as_os_str().is_empty() && !parent.is_dir() {
+            return Err(format!("Folder tujuan tidak ditemukan: {}", parent.display()));
+        }
+    }
+    std::fs::write(target, content)
+        .map_err(|e| format!("File tidak bisa ditulis ke {path}: {e}"))?;
+    Ok(path)
+}
+
 #[tauri::command]
 pub fn campaign_list_videos(app: tauri::AppHandle, folder: String) -> Result<serde_json::Value, String> {
     let root = std::path::Path::new(&folder);
