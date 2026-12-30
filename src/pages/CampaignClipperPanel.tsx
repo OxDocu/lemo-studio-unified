@@ -190,7 +190,7 @@ export function CampaignClipperPanel() {
   useEffect(() => {
     const data: Saved = {
       campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions: captionByRole.hook && captionByRole.isi && captionByRole.cta, captionByRole, maxFinals, targetDuration, pieces,
-      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, music, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.filter((combo) => !renderVariations[combo.id]).map((combo) => [combo.id, renderVariationFor(combo, combinations.indexOf(combo))])) } : renderVariations,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, music, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.map((combo, index) => [combo.id, normalizeVariation(renderVariations[combo.id] ?? renderVariationFor(combo, index, campaignName), combo, campaignName)])) } : renderVariations,
     }
     try {
       localStorage.setItem(storageKey, JSON.stringify(data))
@@ -218,8 +218,8 @@ export function CampaignClipperPanel() {
   // yang baru dapat preset berikutnya. Preview dan render memakai ini.
   const variationFor = (combo: typeof combinations[number], index: number): RenderVariation =>
     normalizeVariation(variationsEnabled
-      ? (renderVariations[combo.id] ?? renderVariationFor(combo, index))
-      : neutralVariation(combo))
+      ? (renderVariations[combo.id] ?? renderVariationFor(combo, index, campaignName))
+      : neutralVariation(combo, campaignName), combo, campaignName)
   const currentVariation = currentCombo
     ? variationFor(currentCombo, Math.min(comboIndex, Math.max(0, combinations.length - 1)))
     : null

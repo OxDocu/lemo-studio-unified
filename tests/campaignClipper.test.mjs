@@ -4,6 +4,7 @@ import {
   activeCaption,
   approvePieces,
   captionRowsForPiece,
+  coverTitleText,
   buildCombinations,
   cancelledProgress,
   cancelSummary,
@@ -407,13 +408,42 @@ test('variasi render: tiap klip final beda crop/warna/caption/hook, tetap masuk 
     assert.ok(v.captionBottomPercent >= 21 && v.captionBottomPercent <= 31)
     assert.ok(v.hookText.length <= 72)
   }
-  // Teks hook dari transkrip hook sendiri, tanpa klaim baru.
-  assert.match(hookOverlayText(combo.hook, 0), /Stop jangan beli heels/)
-  assert.match(variations[1].hookText, /^Lihat ini:/)
+  // Judul cover dirumuskan, bukan potongan transkrip mentah.
+  assert.equal(hookOverlayText(combo.hook, 0, combo, 'Patris heels wanita'), 'Jangan Beli Heels Dulu!')
+  assert.doesNotMatch(variations[1].hookText, /Stop jangan beli heels sebelum lihat ini/)
   // Deterministik (tersimpan per klip, preview = render) dan netral bila mati.
   assert.deepEqual(renderVariationFor(combo, 2), variations[2])
   assert.equal(neutralVariation(combo).zoom, 1)
   assert.match(variationSummary(variations[1]), /zoom 106%/)
+})
+
+
+test('judul cover layak dari isi hook/produk, bukan transkrip mentah', () => {
+  const piece = (role, text, sourceName = 'kreator - clara heels hitam.mp4') => ({
+    id: role, role, text, sourceName, sourcePath: `/footage/${sourceName}`,
+    start: 0, end: 5, reason: '', score: 90, status: 'approved', captions: [],
+  })
+  // Kasus nyata user: sapaan basa-basi tidak boleh jadi judul.
+  const hangout = {
+    hook: piece('hook', 'Hi, hari ini aku mau head out sama teman aku'),
+    isi: piece('isi', 'Heels ini clean simple tapi tetap elegan dan nyaman dipakai'),
+    cta: piece('cta', 'Cek keranjang kuning ya'),
+  }
+  const titles = [0, 1, 2, 3].map((i) => coverTitleText(hangout, i, 'Patris heels wanita'))
+  assert.ok(titles.every((t) => !/Hi, hari ini|head out sama/i.test(t)))
+  assert.match(titles[0], /Hangout/)
+  assert.ok(new Set(titles).size >= 3)
+  // Fallback nama produk/campaign bila isi tidak memberi manfaat/occasion.
+  const plain = {
+    hook: piece('hook', 'Hai guys', 'kreator - rosalind cream.mp4'),
+    isi: piece('isi', 'Ini warnanya krem', 'kreator - rosalind cream.mp4'),
+    cta: null,
+  }
+  assert.match(coverTitleText(plain, 0, 'Patris heels wanita'), /Rosalind/)
+  // Variasi simpanan lama (judul mentah) dirumuskan ulang saat dinormalisasi.
+  const old = { ...renderVariationFor(hangout, 0, 'Patris heels wanita'), hookText: 'Hi, hari ini aku mau head out sama', hookTitleVersion: undefined }
+  assert.doesNotMatch(normalizeVariation(old, hangout, 'Patris heels wanita').hookText, /head out sama/)
+  assert.equal(normalizeVariation(old, hangout, 'Patris heels wanita').hookTitleVersion, 2)
 })
 
 test('cover otomatis: teks hook/judul tampil 2-3 detik pertama', async () => {
