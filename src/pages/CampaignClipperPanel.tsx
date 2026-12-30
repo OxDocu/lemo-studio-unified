@@ -38,6 +38,7 @@ import {
   roleLabel,
   sanitizeSavedStatus,
   sortForReview,
+  uniqueCoverTitles,
   type CampaignMusicSettings,
   type CampaignPiece,
   type CaptionByRole,
@@ -191,11 +192,16 @@ export function CampaignClipperPanel() {
     () => buildCombinations(pieces, includeCta, maxFinals, targetDuration),
     [pieces, includeCta, maxFinals, targetDuration],
   )
+  // Judul cover spesifik per video dan tidak boleh sama antar-klip final.
+  const coverTitles = useMemo(
+    () => uniqueCoverTitles(combinations, campaignName),
+    [combinations, campaignName],
+  )
 
   useEffect(() => {
     const data: Saved = {
       campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, showCaptions: captionByRole.hook && captionByRole.isi && captionByRole.cta, captionByRole, maxFinals, targetDuration, pieces,
-      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, music, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.map((combo, index) => [combo.id, normalizeVariation(renderVariations[combo.id] ?? renderVariationFor(combo, index, campaignName), combo, campaignName)])) } : renderVariations,
+      status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, maxFinalsDefault5: true, variationsEnabled, music, renderVariations: variationsEnabled ? { ...renderVariations, ...Object.fromEntries(combinations.map((combo, index) => [combo.id, { ...normalizeVariation(renderVariations[combo.id] ?? renderVariationFor(combo, index, campaignName), combo, campaignName), hookText: coverTitles.get(combo.id) ?? '', hookTitleVersion: 3 }])) } : renderVariations,
     }
     try {
       localStorage.setItem(storageKey, JSON.stringify(data))
@@ -213,7 +219,7 @@ export function CampaignClipperPanel() {
       } catch { /* tetap penuh: lanjut di memori */ }
     }
   }, [campaignName, sourceFiles, reviewDir, outputDir, hashtags, tag, includeCta, captionByRole, maxFinals, targetDuration, pieces,
-    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, variationsEnabled, music, renderVariations, combinations])
+    status, transcripts, activeSource, proposals, reviewIndex, renderQueue, transcriptAiFixed, variationsEnabled, music, renderVariations, combinations, coverTitles])
 
   const reviewPieces = useMemo(() => sortForReview(pieces), [pieces])
   const dupIds = useMemo(() => duplicatePieceIds(pieces), [pieces])
@@ -221,10 +227,13 @@ export function CampaignClipperPanel() {
   const currentCombo = combinations[Math.min(comboIndex, Math.max(0, combinations.length - 1))]
   // Variasi tiap klip final: yang sudah tersimpan dipakai lagi persis,
   // yang baru dapat preset berikutnya. Preview dan render memakai ini.
-  const variationFor = (combo: typeof combinations[number], index: number): RenderVariation =>
-    normalizeVariation(variationsEnabled
+  const variationFor = (combo: typeof combinations[number], index: number): RenderVariation => ({
+    ...normalizeVariation(variationsEnabled
       ? (renderVariations[combo.id] ?? renderVariationFor(combo, index, campaignName))
-      : neutralVariation(combo, campaignName), combo, campaignName)
+      : neutralVariation(combo, campaignName), combo, campaignName),
+    hookText: coverTitles.get(combo.id) ?? '',
+    hookTitleVersion: 3,
+  })
   const currentVariation = currentCombo
     ? variationFor(currentCombo, Math.min(comboIndex, Math.max(0, combinations.length - 1)))
     : null
@@ -1116,7 +1125,7 @@ export function CampaignClipperPanel() {
       id: combo.id,
       label: `${campaignName || 'campaign'}-${String(i + 1).padStart(2, '0')}`,
       state: 'Menunggu',
-      description: buildDescription({ campaignName, combo, hashtags, tag }),
+      description: buildDescription({ campaignName, combo, hashtags, tag, title: coverTitles.get(combo.id) }),
       variation: `${variationSummary(variationFor(combo, i))} · ${campaignMusicSummary(music)}`,
     }))
     setRenderQueue(queue)
