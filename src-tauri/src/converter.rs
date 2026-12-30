@@ -224,7 +224,7 @@ pub fn ffmpeg_args(plan: &ConversionPlan, input_path: &str, output_path: &str) -
         }
         (MediaKind::Video, "webm") => {
             let (crf, audio_bitrate) = match quality {
-                "tinggi" => ("24", "160k"),
+                "tinggi" => ("20", "192k"),
                 "kecil" => ("40", "64k"),
                 _ => ("32", "128k"),
             };
@@ -236,7 +236,7 @@ pub fn ffmpeg_args(plan: &ConversionPlan, input_path: &str, output_path: &str) -
         }
         (MediaKind::Video, "mp4") | (MediaKind::Video, "mov") | (MediaKind::Video, "mkv") => {
             let (crf, audio_bitrate) = match quality {
-                "tinggi" => ("18", "192k"),
+                "tinggi" => ("16", "256k"),
                 "kecil" => ("28", "96k"),
                 _ => ("23", "160k"),
             };
@@ -425,7 +425,9 @@ pub struct ConvertMediaRequest {
 }
 
 fn default_quality() -> String {
-    "standar".to_string()
+    // Bawaan tinggi: MOV -> MP4 memakai CRF 16 agar kualitas
+    // tidak turun kelihatan; user bisa memilih Standar/Kecil.
+    "tinggi".to_string()
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -622,6 +624,14 @@ mod tests {
         assert!(mp4.windows(2).any(|w| w == ["-crf", "23"]));
         assert!(mp4.windows(2).any(|w| w == ["-movflags", "+faststart"]));
 
+        let mov_ke_mp4 = ffmpeg_args(
+            &plan_conversion("v.mov", "mp4", "tinggi").unwrap(),
+            "v.mov",
+            "v.mp4",
+        );
+        assert!(mov_ke_mp4.windows(2).any(|w| w == ["-crf", "16"]));
+        assert!(mov_ke_mp4.windows(2).any(|w| w == ["-b:a", "256k"]));
+
         let webm = ffmpeg_args(
             &plan_conversion("v.mp4", "webm", "kecil").unwrap(),
             "v.mp4",
@@ -636,7 +646,8 @@ mod tests {
             "v.mp4",
             "v.mov",
         );
-        assert!(mov.windows(2).any(|w| w == ["-crf", "18"]));
+        assert!(mov.windows(2).any(|w| w == ["-crf", "16"]));
+        assert!(mov.windows(2).any(|w| w == ["-b:a", "256k"]));
         assert!(!mov.iter().any(|arg| arg == "+faststart"));
     }
 
@@ -648,14 +659,14 @@ mod tests {
     }
 
     #[test]
-    fn request_defaults_to_standar_quality() {
+    fn request_defaults_to_tinggi_quality() {
         let request: ConvertMediaRequest = serde_json::from_value(serde_json::json!({
             "inputPath": "a.wav",
             "outputPath": "a.mp3",
             "targetFormat": "mp3",
         }))
         .expect("request deserializes with defaults");
-        assert_eq!(request.quality, "standar");
+        assert_eq!(request.quality, "tinggi");
     }
 
     #[test]

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { planBatch } from '../src/lib/converter.ts'
+import { DEFAULT_QUALITY, QUALITY_OPTIONS, planBatch } from '../src/lib/converter.ts'
+
+test('kualitas bawaan tinggi agar MOV ke MP4 tidak turun kelihatan', () => {
+  assert.equal(DEFAULT_QUALITY, 'tinggi')
+  assert.match(QUALITY_OPTIONS[0].hint, /CRF 16/)
+})
 
 test('batch MOV jadi MP4 di folder asal', () => {
   const items = planBatch([

@@ -26,9 +26,12 @@ export const TARGET_FORMATS: Record<MediaKind, string[]> = {
   video: [...VIDEO_FORMATS, 'mp3'],
 }
 
+/** Bawaan konverter: kualitas tinggi agar MOV → MP4 tidak turun kelihatan. */
+export const DEFAULT_QUALITY: QualityPreset = 'tinggi'
+
 export const QUALITY_OPTIONS: { value: QualityPreset; label: string; hint: string }[] = [
-  { value: 'tinggi', label: 'Tinggi', hint: 'Kualitas terbaik, file lebih besar' },
-  { value: 'standar', label: 'Standar', hint: 'Seimbang, cocok untuk kebanyakan kebutuhan' },
+  { value: 'tinggi', label: 'Tinggi (bawaan)', hint: 'Nyaris sama aslinya, video CRF 16, file lebih besar' },
+  { value: 'standar', label: 'Standar', hint: 'File lebih kecil, video CRF 23' },
   { value: 'kecil', label: 'Kecil', hint: 'File sekecil mungkin, kualitas turun sedikit' },
 ]
 
