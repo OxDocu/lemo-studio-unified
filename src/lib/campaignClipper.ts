@@ -686,7 +686,7 @@ export interface RenderVariation {
   captionColor: string
   /** Judul cover 3 detik pertama, dirumuskan dari isi hook/produk. */
   hookText: string
-  /** Versi perumus judul; simpanan lama di bawah 2 dirumuskan ulang. */
+  /** Versi perumus judul; simpanan lama di bawah 3 (generik) dirumuskan ulang. */
   hookTitleVersion?: number
   hookTopPercent: number
   hookColor: string
@@ -710,7 +710,7 @@ const variationPresets: Omit<RenderVariation, 'preset' | 'hookText'>[] = [
 
 const titleCase = (text: string) => text.trim().replace(/\s+/g, ' ')
   .split(' ').filter(Boolean)
-  .map((word) => word.length <= 2 ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
+  .map((word) => word.toLowerCase() === 'cm' ? 'cm' : word.length <= 2 ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase())
   .join(' ')
 
 const cleanTitle = (text: string) => {
@@ -725,15 +725,12 @@ function coverProductName(
   campaignName = '',
 ): string {
   for (const piece of [combo.isi, combo.hook, combo.cta]) {
-    if (!piece) continue
-    if (!piece.sourceName && !piece.sourcePath) continue
+    if (!piece?.sourceName && !piece?.sourcePath) continue
     const identity = pieceIdentity(piece)
     if (identity.productKnown) {
-      const product = identity.product
-        .split(' ')
-        .filter((word) => !['heels', 'heel', 'sepatu', 'sandal', 'wanita', 'patris'].includes(word))
-        .slice(0, 3)
-        .join(' ')
+      const product = identity.product.split(' ')
+        .filter((word) => !colorWords.has(word) && !['heels', 'heel', 'sepatu', 'sandal', 'wanita', 'patris', 'kondangan', 'owning'].includes(word))
+        .slice(0, 3).join(' ')
       if (product) return titleCase(product)
     }
   }
@@ -741,157 +738,198 @@ function coverProductName(
   return campaign ? titleCase(campaign) : 'Produk Ini'
 }
 
+const coverColorLabels: Record<string, string> = {
+  black: 'Hitam', hitam: 'Hitam', white: 'Putih', putih: 'Putih',
+  cream: 'Krem', creme: 'Krem', beige: 'Beige', ivory: 'Ivory',
+  grey: 'Abu', gray: 'Abu', abu: 'Abu', brown: 'Cokelat', coklat: 'Cokelat',
+  moccasin: 'Mocca', mocca: 'Mocca', moka: 'Mocca', mauve: 'Mauve',
+  pink: 'Pink', merah: 'Merah', red: 'Merah', blue: 'Biru', biru: 'Biru',
+  green: 'Hijau', hijau: 'Hijau', yellow: 'Kuning', kuning: 'Kuning',
+  gold: 'Gold', silver: 'Silver', nude: 'Nude', tan: 'Tan', khaki: 'Khaki',
+  olive: 'Olive', maroon: 'Maroon', navy: 'Navy', lilac: 'Lilac',
+  purple: 'Ungu', ungu: 'Ungu', orange: 'Oranye', oren: 'Oranye',
+  gading: 'Putih Gading',
+}
+
+function coverColor(combo: Pick<CampaignCombination, 'hook' | 'isi' | 'cta'>): string {
+  // Warna dari nama file lebih bisa dipercaya daripada omongan.
+  for (const piece of [combo.isi, combo.hook, combo.cta]) {
+    const name = `${piece?.sourceName ?? ''} ${piece?.sourcePath ?? ''}`.toLowerCase()
+    for (const token of name.split(/[^a-z]+/)) {
+      if (coverColorLabels[token]) return coverColorLabels[token]
+    }
+  }
+  const text = [combo.hook?.text, combo.isi?.text, combo.cta?.text].join(' ').toLowerCase()
+  if (/putih gading/.test(text)) return 'Putih Gading'
+  for (const token of text.split(/[^a-z]+/)) {
+    // 'keranjang kuning' itu CTA, bukan warna produk.
+    if (token === 'kuning' && text.includes('keranjang kuning')) continue
+    if (coverColorLabels[token]) return coverColorLabels[token]
+  }
+  return ''
+}
+
 /**
- * Judul cover yang layak, bukan potongan transkrip mentah.
- * Dirumuskan lokal (tanpa kuota AI) dari maksud hook + isi + produk:
- * sapaan/pembuka basa-basi dibuang, manfaat/occasion diangkat jadi judul
- * singkat. Klaim hanya memakai kata yang memang ada di transkrip.
+ * Kandidat judul cover spesifik per video, bukan label generik.
+ * Diangkat dari transkrip Hook+Isi+CTA: produk + warna + occasion +
+ * manfaat/detail yang benar-benar disebut (anti licin, empuk, tali,
+ * tinggi hak, outfit, dst). Urutan kandidat digeser hash isi video,
+ * jadi video berbeda tidak jatuh ke judul yang sama.
+ */
+export function coverTitleCandidates(
+  combo: Pick<CampaignCombination, 'hook' | 'isi' | 'cta'>,
+  campaignName = '',
+): string[] {
+  const all = [combo.hook?.text ?? '', combo.isi?.text ?? '', combo.cta?.text ?? '']
+    .join(' ').toLowerCase().replace(/\s+/g, ' ')
+  const hook = (combo.hook?.text ?? '').toLowerCase()
+  const product = coverProductName(combo, campaignName)
+  const color = coverColor(combo)
+  const named = color && !product.toLowerCase().includes(color.toLowerCase())
+    ? `${product} ${color}` : product
+  const isHeels = /heels?|sepatu|sandal/.test(`${campaignName} ${all}`.toLowerCase())
+  const noun = isHeels ? 'Heels' : product
+  const has = (...words: string[]) => words.some((word) => all.includes(word))
+
+  const occasions: string[] = []
+  if (has('kondangan', 'undangan', 'nikahan', 'pesta')) occasions.push('Kondangan')
+  if (has('kerja', 'kantor')) occasions.push('Kerja')
+  if (has('head out', 'hangout', 'jalan-jalan', 'jalan jalan', 'nongkrong', 'bukber', 'temen', 'teman')) occasions.push('Hangout')
+  if (has('lebaran', 'hari raya')) occasions.push('Lebaran')
+  if (has('acara', 'event')) occasions.push('Acara')
+  if (has('sehari-hari', 'daily', 'harian')) occasions.push('Harian')
+  const occasion = occasions[0] ?? ''
+
+  const features: string[] = []
+  const addFeature = (label: string, ...words: string[]) => {
+    if (has(...words) && !features.includes(label)) features.push(label)
+  }
+  addFeature('Anti Licin', 'tidak licin', 'nggak licin', 'enggak licin', 'anti slip', 'sol karet', 'solnya nggak licin')
+  addFeature('Anti Lecet', 'tidak lecet', 'nggak lecet', 'enggak lecet', 'tidak bikin lecet')
+  addFeature('Empuk', 'empuk', 'bantalan')
+  addFeature('Nggak Bikin Pegal', 'nggak pegel', 'tidak pegel', 'enggak pegel', 'nggak sakit', 'tidak sakit', 'tanpa effort')
+  addFeature('Nyaman Seharian', 'seharian', 'dipakai lama', 'lama-lama')
+  addFeature('Ringan', 'ringan')
+  addFeature('Stabil', 'stabil', 'nggak goyang', 'tidak goyang')
+  addFeature('Tali Adjustable', 'tali bisa diatur', 'talinya bisa diatur', 'adjustable')
+  addFeature('Slingback', 'slingback')
+  addFeature('Mules', 'mules')
+  addFeature('Slip-On', 'slip-on', 'slip on')
+  addFeature('Clean dan Elegan', 'clean', 'simple')
+  addFeature('Elegan', 'elegan', 'classy', 'stylish')
+  addFeature('Manis', 'manis', 'cantik')
+  addFeature('Nyaman', 'nyaman')
+  const heelHeight = all.match(/(\d+(?:[.,]\d+)?)\s*(?:cm|centi)/)?.[1]?.replace('.', ',')
+  if (heelHeight) features.splice(Math.min(1, features.length), 0, `Hak ${heelHeight} cm`)
+  const feature = features[0] ?? ''
+  const feature2 = features.find((item) => item !== feature) ?? ''
+
+  const outfit = has('kebaya') ? 'Kebaya'
+    : has('dress', 'gaun') ? 'Dress'
+      : has('rok') ? 'Rok'
+        : has('celana') ? 'Celana'
+          : has('hijab') ? 'Hijab'
+            : has('outfit', 'ootd', 'look') ? 'Outfit' : ''
+
+  const candidates: string[] = []
+  const push = (title: string) => {
+    const clean = cleanTitle(title.replace(/\s+/g, ' '))
+    // Judul generik dua kata dilarang: harus menyebut produk/warna/detail.
+    if (clean && clean.split(' ').length >= 3 && !candidates.includes(clean)) candidates.push(clean)
+  }
+
+  if (/jangan beli|stop.*beli|tunggu.*beli/.test(hook)) {
+    push(`Jangan Beli ${noun} Sebelum Lihat ${named}!`)
+    push(`${named} yang Wajib Dilihat Dulu`)
+  }
+  if (has('sakit', 'pegel', 'licin', 'lecet') && feature) {
+    push(`Solusi ${feature}: ${named}`)
+    push(`${named}, ${feature} Buat Dipakai Lama`)
+  }
+  if (occasion && feature) {
+    push(`${named} ${feature} Buat ${occasion}`)
+    push(`${occasion} Pakai ${named}, ${feature}`)
+    push(`${feature} Buat ${occasion}: ${named}`)
+  }
+  if (occasion && outfit) {
+    push(`Outfit ${occasion} Pakai ${named}`)
+    push(`${named} Buat ${outfit} ${occasion}`)
+  }
+  if (feature && feature2) {
+    push(`${named}: ${feature} dan ${feature2}`)
+    push(`${feature}, ${feature2} — ${named}`)
+  }
+  if (feature) {
+    push(`${named} ${feature}`)
+    push(`Review ${named}: ${feature}`)
+    push(`Kenapa ${named} ${feature}?`)
+  }
+  if (occasion) {
+    push(`${named} Buat ${occasion}`)
+    push(`Siap ${occasion} Pakai ${named}`)
+    push(`Look ${occasion} Pakai ${named}`)
+  }
+  if (outfit) push(`${named} Buat ${outfit} Makin Manis`)
+  if (has('wajib punya', 'wajib kalian punya', 'rekomendasi', 'wajib coba')) {
+    push(`${named} yang Wajib Kamu Coba`)
+    push(`Rekomendasi ${named} Buat Kamu`)
+  }
+  if (has('promo', 'diskon', 'murah')) push(`${named} Lagi Promo, Cek Dulu`)
+  // Cadangan tetap spesifik: selalu ada nama produk (+warna bila ada).
+  push(`Review Jujur ${named}`)
+  push(`Try On ${named}`)
+  push(`${named} Buat Tampil Elegan`)
+  push(`Look Manis Pakai ${named}`)
+  push(`${named} Pilihan Buat Kamu`)
+
+  // Geser urutan dari hash isi video: video lain, judul awal lain.
+  const seedText = `${combo.hook?.sourcePath ?? ''}|${combo.isi?.sourcePath ?? ''}|${all}`
+  let hash = 0
+  for (let i = 0; i < seedText.length; i++) hash = ((hash * 31) + seedText.charCodeAt(i)) >>> 0
+  const shift = candidates.length ? hash % Math.min(4, candidates.length) : 0
+  return [...candidates.slice(shift), ...candidates.slice(0, shift)]
+}
+
+/**
+ * Judul cover satu klip. Preset memilih kandidat berikutnya, jadi
+ * variasi render tetap beda judul; keunikan antar-klip dijamin
+ * uniqueCoverTitles di bawah.
  */
 export function coverTitleText(
   combo: Pick<CampaignCombination, 'hook' | 'isi' | 'cta'>,
   preset: number,
   campaignName = '',
 ): string {
-  const all = [combo.hook?.text ?? '', combo.isi?.text ?? '', combo.cta?.text ?? '']
-    .join(' ').toLowerCase().replace(/\s+/g, ' ')
-  const hook = (combo.hook?.text ?? '').toLowerCase()
-  const product = coverProductName(combo, campaignName)
-  const campaign = campaignName.trim()
-  const isHeels = /heels?|sepatu|sandal/.test(`${campaign} ${all}`.toLowerCase())
-  const noun = isHeels ? 'Heels' : product
-  const has = (...words: string[]) => words.some((word) => all.includes(word))
+  const candidates = coverTitleCandidates(combo, campaignName)
+  return candidates[Math.abs(preset) % candidates.length] ?? 'Review Produk Ini'
+}
 
-  const occasion = has('kondangan', 'undangan', 'acara', 'pesta', 'nikahan')
-    ? 'Kondangan'
-    : has('kerja', 'kantor')
-      ? 'Kerja'
-      : has('head out', 'hangout', 'jalan-jalan', 'jalan jalan', 'temen', 'teman', 'nongkrong', 'bukber')
-        ? 'Hangout'
-        : has('lebaran', 'hari raya')
-          ? 'Lebaran'
-          : ''
-  const benefit = has('tidak licin', 'nggak licin', 'enggak licin', 'anti slip', 'solnya', 'sol dia')
-    ? 'Anti Licin'
-    : has('tidak lecet', 'nggak lecet', 'enggak lecet', 'tidak bikin lecet')
-      ? 'Anti Lecet'
-      : has('empuk', 'nyaman', 'nggak pegel', 'tidak pegel', 'nggak sakit', 'tidak sakit', 'seharian')
-        ? 'Nyaman'
-        : has('ringan')
-          ? 'Ringan'
-          : has('elegan', 'classy', 'clean', 'simple', 'cantik', 'manis', 'stylish')
-            ? 'Elegan'
-            : ''
-  const style = has('slingback') ? 'Slingback'
-    : has('mules') ? 'Mules'
-      : has('slip-on', 'slip on') ? 'Slip-On'
-        : ''
-
-  // Angle video = resume jelas: produk apa + buat occasion apa + manfaat apa.
-  const problem = has('sakit', 'pegel', 'licin', 'lecet', 'nggak nyaman', 'tidak nyaman')
-  const outfitAngle = has('outfit', 'look', 'head out', 'hangout', 'ootd')
-  let candidates: string[] = []
-  if (problem && benefit) {
-    candidates = [
-      `Solusi ${noun} ${benefit}`,
-      `${noun} ${benefit} Buat Dipakai Lama`,
-      `${product}, ${benefit} dan Tetap Elegan`,
-      `Nggak Lagi Takut Pakai ${noun}`,
-    ]
-  } else if (outfitAngle && occasion) {
-    candidates = [
-      `${noun} ${benefit || 'Elegan'} Buat ${occasion}`,
-      `Outfit ${occasion} Makin Manis Pakai ${product}`,
-      `${product} Buat ${occasion} yang ${benefit || 'Elegan'}`,
-      `Look ${occasion} Clean dan Elegan`,
-    ]
-  } else if (occasion && benefit) {
-    candidates = [
-      `${noun} ${benefit} Buat ${occasion}`,
-      `${product} Buat ${occasion}, ${benefit}`,
-      `${noun} ${occasion} yang ${benefit}`,
-      `Siap ${occasion} Pakai ${product}`,
-    ]
-  }
-  if (candidates.length) {
-    const extra = [
-      `${product} Bikin Penampilan Naik Kelas`,
-      `${noun} Elegan Buat Hari Spesial`,
-      `Tampil Manis Tanpa Ribet`,
-      `${product} Pilihan Buat Kamu`,
-    ]
-    const allCandidates = [...candidates, ...extra.filter((title) => !candidates.includes(title))]
-    return cleanTitle(allCandidates[Math.abs(preset) % allCandidates.length])
-  }
-
-  if (/jangan beli|stop.*beli|tunggu.*beli/.test(hook)) {
-    candidates = [
-      `Jangan Beli ${noun} Dulu!`,
-      `${noun} Ini Wajib Dilihat Dulu`,
-      `Sebelum Beli ${noun}, Cek Ini`,
-      `${product} yang Bikin Penasaran`,
-    ]
-  } else if (occasion && benefit) {
-    candidates = [
-      `${noun} ${benefit} Buat ${occasion}`,
-      `${product} Buat ${occasion}, ${benefit}`,
-      `Outfit ${occasion} Makin Manis`,
-      `${noun} ${occasion} yang ${benefit}`,
-    ]
-  } else if (occasion) {
-    candidates = [
-      `${product} Buat ${occasion}`,
-      `Outfit ${occasion} Makin Manis`,
-      `${noun} Cantik Buat ${occasion}`,
-      `Siap ${occasion} Pakai ${product}`,
-    ]
-  } else if (benefit) {
-    candidates = [
-      `${noun} ${benefit}`,
-      `${product}, ${benefit}`,
-      `${noun} Cantik yang ${benefit}`,
-      `Kenapa ${product} Enak Dipakai?`,
-    ]
-  } else if (style) {
-    candidates = [
-      `${style} ${product} yang Elegan`,
-      `${noun} ${style} Buat Tampil Manis`,
-      `${product} ${style} Wajib Coba`,
-      `Look Elegan Pakai ${product}`,
-    ]
-  } else if (has('wajib punya', 'wajib kalian punya', 'rekomendasi', 'wajib coba')) {
-    candidates = [
-      `${product} yang Wajib Kamu Coba`,
-      `${noun} Ini Wajib Punya`,
-      `Rekomendasi ${noun} Cantik`,
-      `${product} Bikin Look Makin Manis`,
-    ]
-  } else if (has('promo', 'diskon', 'harga', 'murah')) {
-    candidates = [
-      `${product} Lagi Promo`,
-      `${noun} Cantik, Harganya Ramah`,
-      `Cek Promo ${product}`,
-      `${product} Buat Tampil Elegan`,
-    ]
-  } else {
-    // Hook tanya yang sudah utuh boleh diangkat; selain itu fallback produk/campaign.
-    const question = (combo.hook?.text ?? '').trim().replace(/\s+/g, ' ')
-    candidates = question.endsWith('?') && question.split(' ').length <= 8
-      ? [cleanTitle(question), `${product} Buat Tampil Elegan`, `${noun} Cantik Wajib Coba`, `Look Manis Pakai ${product}`]
-      : [
-          product === 'Produk Ini' ? 'Produk Cantik Wajib Coba' : `${product} Buat Tampil Elegan`,
-          `${noun} Cantik Wajib Coba`,
-          `Look Manis Pakai ${product}`,
-          campaign ? cleanTitle(campaign) : `${product} Pilihan Buat Kamu`,
-        ]
-  }
-  const extra = [
-    `${product} Bikin Penampilan Naik Kelas`,
-    `${noun} Elegan Buat Hari Spesial`,
-    `Tampil Manis Tanpa Ribet`,
-    `${product} Pilihan Buat Kamu`,
-  ]
-  const allCandidates = [...candidates, ...extra.filter((title) => !candidates.includes(title))]
-  return cleanTitle(allCandidates[Math.abs(preset) % allCandidates.length])
+/**
+ * Judul untuk daftar klip final sekaligus: tidak boleh ada dua klip
+ * berjudul sama. Klip berikutnya mengambil kandidat spesifik lain
+ * dari videonya sendiri; bila kandidat habis, ditambah pembeda dari
+ * kreator/occasion videonya, bukan nomor urut kosong.
+ */
+export function uniqueCoverTitles(
+  combos: Pick<CampaignCombination, 'id' | 'hook' | 'isi' | 'cta'>[],
+  campaignName = '',
+): Map<string, string> {
+  const used = new Set<string>()
+  const titles = new Map<string, string>()
+  combos.forEach((combo, index) => {
+    const candidates = coverTitleCandidates(combo, campaignName)
+    let title = candidates.find((candidate) => !used.has(candidate.toLowerCase()))
+    if (!title) {
+      const creator = pieceIdentity(combo.isi).creator || pieceIdentity(combo.hook).creator
+      const base = candidates[index % candidates.length] ?? 'Review Produk Ini'
+      title = creator ? cleanTitle(`${base} ala ${titleCase(creator)}`) : cleanTitle(`${base} Lagi`)
+      let suffix = 2
+      while (used.has(title.toLowerCase())) title = cleanTitle(`${base} (${suffix++})`)
+    }
+    used.add(title.toLowerCase())
+    titles.set(combo.id, title)
+  })
+  return titles
 }
 
 /** Kompatibilitas lama: sekarang mengembalikan judul cover, bukan transkrip mentah. */
@@ -915,7 +953,7 @@ export function renderVariationFor(
     ...variationPresets[preset],
     preset,
     hookText: coverTitleText(combo, preset, campaignName),
-    hookTitleVersion: 2,
+    hookTitleVersion: 3,
   }
 }
 
@@ -923,7 +961,7 @@ export function renderVariationFor(
 export function neutralVariation(combo: CampaignCombination, campaignName = ''): RenderVariation {
   return {
     ...variationPresets[0], preset: 0,
-    hookText: coverTitleText(combo, 0, campaignName), hookTitleVersion: 2,
+    hookText: coverTitleText(combo, 0, campaignName), hookTitleVersion: 3,
   }
 }
 
@@ -952,7 +990,7 @@ export function normalizeVariation(
 ): RenderVariation {
   const presetIndex = Math.abs(variation.preset ?? 0) % variationPresets.length
   const preset = variationPresets[presetIndex]
-  const staleTitle = (variation.hookTitleVersion ?? 0) < 2
+  const staleTitle = (variation.hookTitleVersion ?? 0) < 3
   return {
     ...variation,
     hookBoxColor: variation.hookBoxColor || preset.hookBoxColor,
@@ -961,7 +999,7 @@ export function normalizeVariation(
     hookText: staleTitle && combo
       ? coverTitleText(combo, presetIndex, campaignName)
       : variation.hookText,
-    hookTitleVersion: staleTitle && combo ? 2 : variation.hookTitleVersion,
+    hookTitleVersion: staleTitle && combo ? 3 : variation.hookTitleVersion,
   }
 }
 
@@ -974,9 +1012,10 @@ export function buildDescription(input: {
   combo: CampaignCombination
   hashtags: string
   tag: string
+  title?: string
 }): string {
   const lines = [
-    coverTitleText(input.combo, 0, input.campaignName),
+    input.title?.trim() || coverTitleText(input.combo, 0, input.campaignName),
     input.tag.trim(),
     input.hashtags.trim(),
   ].filter(Boolean)

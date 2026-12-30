@@ -32,6 +32,7 @@ import {
   resumePlan,
   sanitizeSavedStatus,
   sortForReview,
+  uniqueCoverTitles,
 } from '../src/lib/campaignClipper.ts'
 
 const seg = (id, start, end, text) => ({ id, start, end, text, words: [] })
@@ -450,7 +451,7 @@ test('variasi render: tiap klip final beda crop/warna/caption/hook, tetap masuk 
     assert.ok(v.hookText.length <= 72)
   }
   // Judul cover dirumuskan, bukan potongan transkrip mentah.
-  assert.equal(hookOverlayText(combo.hook, 0, combo, 'Patris heels wanita'), 'Jangan Beli Heels Dulu!')
+  assert.match(hookOverlayText(combo.hook, 0, combo, 'Patris heels wanita'), /Jangan Beli|Clara/)
   assert.doesNotMatch(variations[1].hookText, /Stop jangan beli heels sebelum lihat ini/)
   // Deterministik (tersimpan per klip, preview = render) dan netral bila mati.
   assert.deepEqual(renderVariationFor(combo, 2), variations[2])
@@ -484,7 +485,66 @@ test('judul cover layak dari isi hook/produk, bukan transkrip mentah', () => {
   // Variasi simpanan lama (judul mentah) dirumuskan ulang saat dinormalisasi.
   const old = { ...renderVariationFor(hangout, 0, 'Patris heels wanita'), hookText: 'Hi, hari ini aku mau head out sama', hookTitleVersion: undefined }
   assert.doesNotMatch(normalizeVariation(old, hangout, 'Patris heels wanita').hookText, /head out sama/)
-  assert.equal(normalizeVariation(old, hangout, 'Patris heels wanita').hookTitleVersion, 2)
+  assert.equal(normalizeVariation(old, hangout, 'Patris heels wanita').hookTitleVersion, 3)
+})
+
+
+test('judul cover spesifik beda per video, tidak generik sama semua', () => {
+  const piece = (role, text, sourceName) => ({
+    id: `${sourceName}-${role}`, role, text, sourceName, sourcePath: `/footage/${sourceName}`,
+    start: 0, end: 5, reason: '', score: 90, status: 'approved', captions: [],
+  })
+  const combo = (id, sourceName, hook, isi, cta = 'Cek keranjang kuning ya') => ({
+    id,
+    hook: piece('hook', hook, sourceName),
+    isi: piece('isi', isi, sourceName),
+    cta: piece('cta', cta, sourceName),
+  })
+  const combos = [
+    combo('c1', 'alkamelia - magie black.mov',
+      'Hi hari ini aku mau head out sama teman aku',
+      'Magie ini clean simple elegan, solnya empuk dan nyaman buat hangout'),
+    combo('c2', 'hommegos - evelyn black (1).mov',
+      'Heels buat kondangan yang nggak bikin pegel',
+      'Evelyn hitam hak 5 cm, bantalan empuk, dipakai kondangan seharian tetap nyaman'),
+    combo('c3', 'hommegos - evelyn black (2).mov',
+      'Outfit kondangan makin manis pakai ini',
+      'Evelyn hitam model slingback, talinya bisa diatur, look-nya classy'),
+    combo('c4', 'delsieet tiktok - carisha hitam (1).mp4',
+      'Menurut aku kalian wajib punya ini',
+      'Carisha hitam sol karet anti slip, nggak licin dan nggak bikin lecet'),
+    combo('c5', 'kreator - clara heels kondangan krem.mov',
+      'Heels kondangan warna krem yang elegan',
+      'Clara krem ringan, clean, cocok buat dress kondangan'),
+    combo('c6', 'alkamelia - lenora mauve.mov',
+      'Mules mauve buat kerja yang stylish',
+      'Lenora mauve slip-on ringan, nyaman buat kerja dan acara'),
+    combo('c7', 'dindanawa - rosalind cream.mov',
+      'Rosalind cream buat lebaran',
+      'Warnanya krem manis, empuk, cocok outfit lebaran'),
+  ]
+  const titles = uniqueCoverTitles(combos, 'Patris heels wanita')
+  const values = combos.map((item) => titles.get(item.id))
+  // Tidak ada yang generik dan tidak ada yang sama.
+  assert.ok(values.every((title) => title !== 'Heels Nyaman'))
+  assert.equal(new Set(values.map((title) => title.toLowerCase())).size, combos.length)
+  // Tiap judul menyebut produk/warna/detail videonya sendiri.
+  assert.match(values[0], /Magie|Hangout/)
+  assert.match(values[1], /Evelyn/)
+  assert.match(values[2], /Evelyn/)
+  assert.notEqual(values[1], values[2])
+  assert.match(values[3], /Carisha|Anti Licin/)
+  assert.match(values[4], /Clara/)
+  assert.match(values[5], /Lenora|Mules|Kerja/)
+  assert.match(values[6], /Rosalind|Lebaran/)
+  // Video yang persis sama pun dipaksa beda judul di daftar final.
+  const dup = uniqueCoverTitles([combos[1], { ...combos[1], id: 'c2b' }], 'Patris heels wanita')
+  assert.notEqual(dup.get('c2'), dup.get('c2b'))
+  // Simpanan generik lama (versi 2 'Heels Nyaman') dirumuskan ulang.
+  const old = { ...renderVariationFor(combos[1], 0, 'Patris heels wanita'), hookText: 'Heels Nyaman', hookTitleVersion: 2 }
+  const fixed = normalizeVariation(old, combos[1], 'Patris heels wanita')
+  assert.notEqual(fixed.hookText, 'Heels Nyaman')
+  assert.equal(fixed.hookTitleVersion, 3)
 })
 
 test('cover otomatis: teks hook/judul tampil 2-3 detik pertama', async () => {
