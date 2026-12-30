@@ -90,3 +90,110 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
 }
+
+/** Pilihan format tujuan batch; 'otomatis' mengikuti jenis file. */
+export const BATCH_TARGET_OPTIONS: { value: string; label: string }[] = [
+  { value: 'otomatis', label: 'Otomatis (video → MP4, audio → MP3, gambar → JPG)' },
+  { value: 'mp4', label: 'MP4 (video)' },
+  { value: 'mov', label: 'MOV (video)' },
+  { value: 'webm', label: 'WEBM (video)' },
+  { value: 'mkv', label: 'MKV (video)' },
+  { value: 'mp3', label: 'MP3 (audio / ambil suara video)' },
+  { value: 'wav', label: 'WAV (audio)' },
+  { value: 'm4a', label: 'M4A (audio)' },
+  { value: 'aac', label: 'AAC (audio)' },
+  { value: 'ogg', label: 'OGG (audio)' },
+  { value: 'png', label: 'PNG (gambar)' },
+  { value: 'jpg', label: 'JPG (gambar)' },
+  { value: 'webp', label: 'WEBP (gambar)' },
+]
+
+export interface BatchPlanItem {
+  inputPath: string
+  kind: MediaKind | null
+  sourceFormat: string
+  targetFormat: string
+  outputPath: string
+  /** Terisi bila file dilewati (sudah format tujuan / tidak cocok). */
+  skipReason: string
+}
+
+function separatorOf(path: string): string {
+  return path.includes('\\') ? '\\' : '/'
+}
+
+function dirOf(path: string): string {
+  const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  return slash >= 0 ? path.slice(0, slash) : ''
+}
+
+function baseNameOf(path: string): string {
+  const name = path.trim().split(/[\\/]/).pop() ?? ''
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(0, dot) : name
+}
+
+/**
+ * Rencana batch murni: dedupe input, tentukan format tujuan per file,
+ * nama hasil di folder tujuan (atau folder asal), tidak menimpa input
+ * maupun hasil file lain dalam antrean yang sama.
+ */
+export function planBatch(
+  inputPaths: string[],
+  targetChoice: string,
+  outputDir: string,
+): BatchPlanItem[] {
+  const seen = new Set<string>()
+  const taken = new Set<string>()
+  const items: BatchPlanItem[] = []
+  for (const raw of inputPaths) {
+    const inputPath = raw.trim()
+    if (!inputPath || seen.has(inputPath.toLowerCase())) continue
+    seen.add(inputPath.toLowerCase())
+    const kind = kindOfPath(inputPath)
+    const sourceFormat = extensionOf(inputPath)
+    if (!kind) {
+      items.push({
+        inputPath, kind, sourceFormat, targetFormat: '', outputPath: '',
+        skipReason: 'Format belum didukung konverter.',
+      })
+      continue
+    }
+    const targetFormat = targetChoice === 'otomatis'
+      ? (kind === 'video' ? 'mp4' : kind === 'audio' ? 'mp3' : 'jpg')
+      : targetChoice
+    if (!TARGET_FORMATS[kind].includes(targetFormat)) {
+      items.push({
+        inputPath, kind, sourceFormat, targetFormat, outputPath: '',
+        skipReason: `File ${kind} .${sourceFormat} tidak bisa jadi .${targetFormat}.`,
+      })
+      continue
+    }
+    if (sourceFormat === targetFormat) {
+      items.push({
+        inputPath, kind, sourceFormat, targetFormat, outputPath: '',
+        skipReason: `Sudah .${targetFormat}, tidak perlu dikonversi.`,
+      })
+      continue
+    }
+    const dir = outputDir.trim() || dirOf(inputPath)
+    const sep = separatorOf(dir || inputPath)
+    const base = baseNameOf(inputPath)
+    let candidate = dir ? `${dir}${sep}${base}.${targetFormat}` : `${base}.${targetFormat}`
+    let suffix = 1
+    while (
+      candidate.toLowerCase() === inputPath.toLowerCase()
+      || taken.has(candidate.toLowerCase())
+    ) {
+      suffix += 1
+      const tag = suffix === 2 ? '-hasil' : `-hasil-${suffix - 1}`
+      candidate = dir ? `${dir}${sep}${base}${tag}.${targetFormat}` : `${base}${tag}.${targetFormat}`
+    }
+    taken.add(candidate.toLowerCase())
+    items.push({
+      inputPath, kind, sourceFormat, targetFormat,
+      outputPath: candidate, skipReason: '',
+    })
+  }
+  return items
+}
