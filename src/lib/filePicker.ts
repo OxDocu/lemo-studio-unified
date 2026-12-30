@@ -1,4 +1,4 @@
-import { isTauri } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { open, save } from '@tauri-apps/plugin-dialog'
 
 export interface FileFilter {
@@ -85,4 +85,30 @@ export async function pickSavePath(
   } catch {
     return null
   }
+}
+
+/**
+ * Simpan teks ke file pilihan pengguna. Di Tauri: dialog Simpan native
+ * lalu backend yang menulis file-nya (download Blob browser tidak
+ * jalan di WebView, kliknya tidak ada respon). Di browser biasa tetap
+ * download Blob. Mengembalikan path tujuan, atau null bila dibatalkan.
+ * Error dialog/tulis diteruskan ke pemanggil buat ditampilkan.
+ */
+export async function saveTextFile(
+  content: string,
+  defaultName: string,
+  filters: FileFilter[],
+): Promise<string | null> {
+  if (!isTauri()) {
+    const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = defaultName
+    link.click()
+    URL.revokeObjectURL(url)
+    return defaultName
+  }
+  const selected = await save({ filters, title: 'Simpan file ekspor', defaultPath: defaultName })
+  if (typeof selected !== 'string' || !selected) return null
+  return invoke<string>('campaign_write_text_file', { path: selected, content })
 }
