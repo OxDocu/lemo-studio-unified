@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { FolderOpen, Repeat, Trash2, TriangleAlert, X } from 'lucide-react'
 import {
   BATCH_TARGET_OPTIONS,
+  DEFAULT_QUALITY,
   QUALITY_OPTIONS,
   convertMedia,
   formatBytes,
@@ -50,7 +51,7 @@ export function ConverterPage() {
   const [queue, setQueue] = useState<QueueItem[]>([])
   const [manualPath, setManualPath] = useState('')
   const [targetChoice, setTargetChoice] = useState('otomatis')
-  const [quality, setQuality] = useState<QualityPreset>('standar')
+  const [quality, setQuality] = useState<QualityPreset>(DEFAULT_QUALITY)
   const [outputDir, setOutputDir] = useState('')
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ done: number; total: number; current: string } | null>(null)
