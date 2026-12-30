@@ -587,6 +587,52 @@ export function combinationDuration(combo: CampaignCombination): number {
   return combo.plannedDuration
 }
 
+export interface CombinationPreviewRow {
+  piece: CampaignPiece
+  /** Mulai bagian ini di timeline gabungan (detik). */
+  offset: number
+  /** Durasi pakai bagian ini sesudah pangkasan target (detik). */
+  duration: number
+  /** Akhir bagian ini di timeline gabungan (detik). */
+  end: number
+}
+
+/**
+ * Timeline preview gabungan Tahap 2: Hook -> Isi/Ending -> CTA dalam
+ * satu garis waktu total (bukan durasi potongan pertama saja). Durasi
+ * tiap bagian mengikuti plan render, jadi Isi yang dipangkas target
+ * berhenti di titik yang sama seperti hasil final.
+ */
+export function combinationPreviewTimeline(
+  combo: CampaignCombination,
+): CombinationPreviewRow[] {
+  let offset = 0
+  return combo.plan.map((row) => {
+    const duration = Math.max(0, row.duration)
+    const previewRow = { piece: row.piece, offset, duration, end: offset + duration }
+    offset += duration
+    return previewRow
+  })
+}
+
+/** Waktu global preview gabungan -> bagian ke berapa + waktu lokalnya. */
+export function locateCombinationPreview(
+  combo: CampaignCombination,
+  globalSeconds: number,
+): { partIndex: number; localSeconds: number; row: CombinationPreviewRow } {
+  const timeline = combinationPreviewTimeline(combo)
+  const total = timeline[timeline.length - 1]?.end ?? 0
+  const clamped = Math.min(Math.max(0, globalSeconds), total)
+  const partIndex = timeline.findIndex((row) => clamped < row.end)
+  const index = partIndex >= 0 ? partIndex : Math.max(0, timeline.length - 1)
+  const row = timeline[index]
+  return {
+    partIndex: index,
+    localSeconds: row ? Math.min(row.duration, Math.max(0, clamped - row.offset)) : 0,
+    row,
+  }
+}
+
 /** Caption final: digeser mengikuti rencana durasi, yang lewat pangkasan dibuang. */
 export function combinationCaptions(
   combo: CampaignCombination,

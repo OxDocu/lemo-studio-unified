@@ -15,6 +15,8 @@ import {
   campaignRenderOne,
   combinationCaptions,
   combinationDuration,
+  combinationPreviewTimeline,
+  locateCombinationPreview,
   duplicatePieceIds,
   freshCampaignProject,
   campaignMusicSummary,
@@ -158,6 +160,7 @@ export function CampaignClipperPanel() {
   const [reviewTime, setReviewTime] = useState(0)
   const [reviewPlaying, setReviewPlaying] = useState(false)
   const [comboTime, setComboTime] = useState(0)
+  const [comboPlaying, setComboPlaying] = useState(false)
   const [proxyByPiece, setProxyByPiece] = useState<Record<string, string>>({})
   const [proxyState, setProxyState] = useState<Record<string, string>>({})
   const [proxyNonce, setProxyNonce] = useState(0)
@@ -173,6 +176,8 @@ export function CampaignClipperPanel() {
   const reviewVideoRef = useRef<HTMLVideoElement | null>(null)
   const pendingReviewPlayRef = useRef(false)
   const comboVideoRef = useRef<HTMLVideoElement | null>(null)
+  const pendingComboPlayRef = useRef(false)
+  const pendingComboSeekRef = useRef<number | null>(null)
   const importTranscriptRef = useRef<HTMLInputElement | null>(null)
 
   // Transkrip aktif (termasuk edit manual/koreksi AI) ikut tersimpan per file.
@@ -226,6 +231,16 @@ export function CampaignClipperPanel() {
   const comboParts = currentCombo
     ? [currentCombo.hook, currentCombo.isi, currentCombo.cta].filter((p): p is CampaignPiece => !!p)
     : []
+  // Preview gabungan = satu timeline Hook+Isi+CTA. comboTime adalah
+  // waktu lokal di bagian yang sedang main; waktu globalnya offset
+  // bagian itu + comboTime, totalnya perkiraan durasi klip final.
+  const comboTimeline = currentCombo ? combinationPreviewTimeline(currentCombo) : []
+  const activeComboPart = Math.min(comboPart, Math.max(0, comboTimeline.length - 1))
+  const comboRow = comboTimeline[activeComboPart]
+  const comboTotal = currentCombo ? combinationDuration(currentCombo) : 0
+  const comboGlobalTime = comboRow
+    ? Math.min(comboTotal, comboRow.offset + Math.min(comboTime, comboRow.duration))
+    : 0
   const approvedCount = pieces.filter((p) => p.status === 'approved').length
   const pendingCount = pieces.filter((p) => p.status === 'pending').length
   const pendingHighCount = pieces.filter((p) => p.status === 'pending' && p.score >= 80).length
@@ -239,9 +254,11 @@ export function CampaignClipperPanel() {
   // bisa diputar WebView, dan file sumber di luar scope asset protocol
   // (mis. F:\\bahan...) tampil hitam walau MP4. Backend membuka izin
   // asset protocol untuk file proxy-nya.
-  const comboPiece = comboParts[comboPart]
+  const comboPiece = comboParts[activeComboPart]
   useEffect(() => {
-    const targets = [currentPiece, comboPiece].filter((piece): piece is CampaignPiece => !!piece)
+    // Semua bagian klip gabungan disiapkan proxy-nya di depan, biar
+    // sambungan Hook -> Isi -> CTA tidak berhenti menunggu proxy.
+    const targets = [currentPiece, ...comboParts].filter((piece): piece is CampaignPiece => !!piece)
     for (const piece of targets) {
       if (proxyByPiece[piece.id] || proxyState[piece.id]?.startsWith('Membuat')) continue
       if (!isTauri()) {
@@ -263,7 +280,7 @@ export function CampaignClipperPanel() {
     }
     // proxyState sengaja tidak jadi dependensi: status per potongan dijaga di dalam.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPiece?.id, comboPiece?.id, proxyNonce])
+  }, [currentPiece?.id, currentCombo?.id, proxyNonce])
 
   // Klik potongan: preview mulai persis di start potongan lalu jalan,
   // berhenti/loop di end — bukan memutar video sumber utuh.
@@ -311,6 +328,104 @@ export function CampaignClipperPanel() {
     }, 50)
     return () => window.clearInterval(timer)
   }, [reviewPlaying, currentPiece, reviewWindow.start, reviewWindow.end])
+
+  // --- Preview gabungan Tahap 2: Hook -> Isi -> CTA berurutan ---
+  // Satu video element dipakai bergantian per bagian (proxy per
+  // potongan), tetapi transport-nya satu garis waktu total klip final.
+  function playComboVideo() {
+    const video = comboVideoRef.current
+    if (!video || !comboPiece || !proxyByPiece[comboPiece.id]) {
+      pendingComboPlayRef.current = true
+      return
+    }
+    void video.play().catch(() => {
+      pendingComboPlayRef.current = true
+      setError('Preview gabungan belum bisa diputar. Tunggu proxy siap, lalu klik Preview gabungan lagi.')
+    })
+  }
+
+  function advanceComboPart() {
+    if (!currentCombo) return
+    if (activeComboPart < comboTimeline.length - 1) {
+      pendingComboPlayRef.current = true
+      pendingComboSeekRef.current = 0
+      setComboTime(0)
+      setComboPart(activeComboPart + 1)
+    } else {
+      pendingComboPlayRef.current = false
+      setComboPlaying(false)
+      setComboTime(comboRow?.duration ?? 0)
+    }
+  }
+
+  function startComboPreview() {
+    if (!currentCombo) return
+    setError('')
+    pendingComboPlayRef.current = true
+    pendingComboSeekRef.current = 0
+    setComboTime(0)
+    if (activeComboPart !== 0) {
+      setComboPart(0)
+    } else {
+      const video = comboVideoRef.current
+      if (video && comboPiece && proxyByPiece[comboPiece.id]) {
+        video.currentTime = 0
+        playComboVideo()
+      }
+    }
+  }
+
+  function toggleComboPlay() {
+    const video = comboVideoRef.current
+    if (!currentCombo) return
+    if (comboPlaying) {
+      pendingComboPlayRef.current = false
+      video?.pause()
+      setComboPlaying(false)
+      return
+    }
+    // Sudah di ujung klip: putar lagi dari Hook.
+    if (comboGlobalTime >= comboTotal - 0.05) {
+      startComboPreview()
+      return
+    }
+    pendingComboPlayRef.current = true
+    playComboVideo()
+  }
+
+  function seekCombo(globalSeconds: number) {
+    if (!currentCombo) return
+    const located = locateCombinationPreview(currentCombo, globalSeconds)
+    pendingComboSeekRef.current = located.localSeconds
+    setComboTime(located.localSeconds)
+    if (located.partIndex !== activeComboPart) {
+      if (comboPlaying) pendingComboPlayRef.current = true
+      setComboPart(located.partIndex)
+    } else {
+      const video = comboVideoRef.current
+      if (video && comboPiece && proxyByPiece[comboPiece.id]) {
+        video.currentTime = located.localSeconds
+      }
+    }
+  }
+
+  // Batas pangkasan Isi dijaga rapat: lewat durasi plan langsung
+  // lanjut bagian berikutnya, sama seperti render final.
+  useEffect(() => {
+    if (!comboPlaying || !comboRow) return
+    const timer = window.setInterval(() => {
+      const video = comboVideoRef.current
+      if (!video) return
+      if (video.currentTime >= comboRow.duration - 0.03) {
+        advanceComboPart()
+      } else {
+        setComboTime(video.currentTime)
+      }
+    }, 50)
+    return () => window.clearInterval(timer)
+    // advanceComboPart membaca state terbaru tiap render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comboPlaying, activeComboPart, comboRow?.duration, currentCombo?.id])
 
   async function guard(label: string, work: () => Promise<void>) {
     cancelRef.current = false
@@ -420,6 +535,9 @@ export function CampaignClipperPanel() {
     setReviewTime(0)
     setReviewPlaying(false)
     setComboTime(0)
+    setComboPlaying(false)
+    pendingComboPlayRef.current = false
+    pendingComboSeekRef.current = null
     setProxyByPiece({})
     setProxyState({})
     setProgress(null)
@@ -1546,7 +1664,13 @@ export function CampaignClipperPanel() {
             {combinations.map((combo, index) => (
               <button key={combo.id} type="button"
                 className={index === comboIndex ? 'campaign-row selected' : 'campaign-row'}
-                onClick={() => { setComboIndex(index); setComboPart(0); setComboTime(0) }}>
+                onClick={() => {
+                  comboVideoRef.current?.pause()
+                  pendingComboPlayRef.current = false
+                  pendingComboSeekRef.current = 0
+                  setComboPlaying(false)
+                  setComboIndex(index); setComboPart(0); setComboTime(0)
+                }}>
                 <strong>Klip {index + 1} · {combo.kind === 'utuh' ? 'Utuh 1 video' : 'Kombinasi'} · perkiraan {combinationDuration(combo).toFixed(1)} detik{targetDuration > 0 ? ` (target ${targetDuration} detik)` : ''}</strong>
                 <span className="campaign-meta">
                   Hook: {combo.hook.sourceName} ({combo.plan[0].duration.toFixed(1)}d) · Isi: {combo.isi.sourceName} ({combo.plan[1].duration.toFixed(1)}d)
@@ -1560,47 +1684,91 @@ export function CampaignClipperPanel() {
           </div>
           <div className="campaign-preview">
             <div className="campaign-stage">
-              {comboParts[comboPart] && (
-                <video key={`${currentCombo?.id}-${comboPart}-${proxyByPiece[comboParts[comboPart].id] ?? 'proxy'}`} ref={comboVideoRef}
+              {comboParts[activeComboPart] && (
+                <video key={`${currentCombo?.id}-${activeComboPart}-${proxyByPiece[comboParts[activeComboPart].id] ?? 'proxy'}`} ref={comboVideoRef}
                   style={currentVariation ? {
                     transform: `scale(${currentVariation.zoom}) translate(${currentVariation.cropX * 100}%, ${currentVariation.cropY * 100}%)`,
                     filter: `brightness(${1 + currentVariation.brightness}) contrast(${currentVariation.contrast}) saturate(${currentVariation.saturation}) hue-rotate(${currentVariation.hue}deg)`,
                   } : undefined}
-                  src={previewSrc(proxyByPiece[comboParts[comboPart].id])} controls playsInline preload="metadata"
-                  onTimeUpdate={(e) => setComboTime(e.currentTarget.currentTime)}
-                  onEnded={() => { setComboTime(0); setComboPart((p) => Math.min(p + 1, comboParts.length - 1)) }} />
+                  src={previewSrc(proxyByPiece[comboParts[activeComboPart].id])} playsInline preload="auto"
+                  onClick={toggleComboPlay}
+                  onPlay={() => setComboPlaying(true)}
+                  onPause={() => { if (!pendingComboPlayRef.current) setComboPlaying(false) }}
+                  onLoadedMetadata={(e) => {
+                    const seek = pendingComboSeekRef.current
+                    if (seek !== null) {
+                      e.currentTarget.currentTime = seek
+                      setComboTime(seek)
+                      pendingComboSeekRef.current = null
+                    }
+                    if (pendingComboPlayRef.current) {
+                      pendingComboPlayRef.current = false
+                      void e.currentTarget.play().catch(() => {
+                        pendingComboPlayRef.current = true
+                      })
+                    }
+                  }}
+                  onTimeUpdate={(e) => {
+                    const t = e.currentTarget.currentTime
+                    if (comboRow && t >= comboRow.duration - 0.03) {
+                      advanceComboPart()
+                    } else {
+                      setComboTime(t)
+                    }
+                  }}
+                  onEnded={advanceComboPart} />
               )}
               <div className="campaign-safe" />
-              {comboParts[comboPart] && !proxyByPiece[comboParts[comboPart].id] && (
+              {comboParts[activeComboPart] && !proxyByPiece[comboParts[activeComboPart].id] && (
                 <div className="campaign-proxy-status" role="status">
-                  <strong>{proxyState[comboParts[comboPart].id] ?? 'Membuat proxy preview…'}</strong>
+                  <strong>{proxyState[comboParts[activeComboPart].id] ?? 'Membuat proxy preview…'}</strong>
                   <span>Proxy ringan dibuat dulu biar preview gabungan bisa diputar.</span>
                 </div>
               )}
-              {captionByRole.hook && currentCombo && currentVariation?.hookText && (currentCombo.plan.slice(0, comboPart).reduce((sum, row) => sum + row.duration, 0) + comboTime) < hookTextSeconds(currentCombo) && (
+              {captionByRole.hook && currentCombo && currentVariation?.hookText && comboGlobalTime < hookTextSeconds(currentCombo) && (
                 <div className="campaign-hook-text" style={{ top: `${currentVariation.hookTopPercent}%` }}>
                   {hookBoxLines(currentVariation.hookText).map((line, lineIndex) => (
                     <span key={`${lineIndex}-${line}`} style={{ background: currentVariation.hookBoxColor, color: currentVariation.hookTextColor }}>{line}</span>
                   ))}
                 </div>
               )}
-              {comboParts[comboPart] && captionByRole[comboParts[comboPart].role] && activeCaption(comboParts[comboPart], comboTime) && (
+              {comboParts[activeComboPart] && captionByRole[comboParts[activeComboPart].role] && activeCaption(comboParts[activeComboPart], Math.min(comboTime, comboRow?.duration ?? comboTime)) && (
                 <div className="campaign-caption"
                   style={currentVariation ? { bottom: `${currentVariation.captionBottomPercent}%`, color: currentVariation.captionColor } : undefined}>
-                  {activeCaption(comboParts[comboPart], comboTime)}
+                  {activeCaption(comboParts[activeComboPart], Math.min(comboTime, comboRow?.duration ?? comboTime))}
                 </div>
               )}
             </div>
             {currentCombo && (
+              <>
+              <div className="campaign-transport">
+                <button type="button" className="campaign-play" onClick={toggleComboPlay}
+                  aria-label={comboPlaying ? 'Jeda preview gabungan' : 'Putar preview gabungan'}>
+                  {comboPlaying ? <Pause size={16} /> : <Play size={16} />}
+                </button>
+                <input type="range" min={0} max={comboTotal} step={0.01}
+                  value={Math.min(comboGlobalTime, comboTotal)}
+                  aria-label="Posisi di dalam klip gabungan"
+                  onChange={(e) => seekCombo(Number(e.target.value))} />
+                <span className="campaign-time">
+                  {formatTimestamp(comboGlobalTime)} / {formatTimestamp(comboTotal)}
+                </span>
+              </div>
+              <span className="campaign-meta">
+                {comboPiece ? `${roleLabel[comboPiece.role]} · bagian ${activeComboPart + 1}/${comboTimeline.length}` : ''}
+                {' · '}Hook {comboTimeline[0]?.duration.toFixed(1)}d + Isi {comboTimeline[1]?.duration.toFixed(1)}d
+                {comboTimeline[2] ? ` + CTA ${comboTimeline[2].duration.toFixed(1)}d` : ''}
+                {` = ${comboTotal.toFixed(1)} detik`}
+              </span>
               <div className="clipper-actions">
-                <button type="button" className="button" onClick={() => {
-                  setComboPart(0)
-                  requestAnimationFrame(() => void comboVideoRef.current?.play())
-                }}><Play size={15} /> Preview gabungan</button>
+                <button type="button" className="button" onClick={startComboPreview}>
+                  <Play size={15} /> Preview gabungan
+                </button>
                 <button type="button" className="button button-secondary" onClick={() => {
                   void navigator.clipboard?.writeText(buildDescription({ campaignName, combo: currentCombo, hashtags, tag }))
                 }}><Copy size={15} /> Salin deskripsi</button>
               </div>
+              </>
             )}
           </div>
         </div>
