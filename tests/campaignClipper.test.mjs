@@ -12,6 +12,8 @@ import {
   campaignMusicSummary,
   combinationCaptions,
   combinationDuration,
+  combinationPreviewTimeline,
+  locateCombinationPreview,
   hookBoxLines,
   normalizeVariation,
   renderVariationFor,
@@ -145,6 +147,45 @@ test('target durasi: Isi menyesuaikan, perkiraan durasi klip final tampil', () =
   assert.ok(combinationCaptions(combos[0]).every((c) => c.end <= 10))
   // Target 0 = apa adanya.
   assert.equal(buildCombinations(pieces, true, 30, 0)[0].plannedDuration, 12)
+})
+
+test('preview gabungan satu timeline Hook+Isi+CTA sesuai perkiraan total', () => {
+  // Kasus pengguna: Klip 1 perkiraan 30d (Hook 5,6 + Isi 22,2 + CTA 2,2)
+  // tetapi preview lama tampil 0:05 karena hanya durasi Hook.
+  const mk = (role, start, end) => ({
+    id: role, sourcePath: '/footage/magie.mov', sourceName: 'magie black.mov',
+    role, start, end, text: role, reason: '', score: 90,
+    status: 'approved', cutPath: `/review/${role}.mp4`, captions: [],
+  })
+  const combo = buildCombinations([
+    mk('hook', 0, 5.6), mk('isi', 5.6, 40), mk('cta', 40, 42.2),
+  ], true, 5, 30)[0]
+  assert.equal(combinationDuration(combo), 30)
+  const timeline = combinationPreviewTimeline(combo)
+  assert.deepEqual(timeline.map((row) => row.piece.role), ['hook', 'isi', 'cta'])
+  assert.deepEqual(timeline.map((row) => Number(row.offset.toFixed(1))), [0, 5.6, 27.8])
+  assert.deepEqual(timeline.map((row) => Number(row.duration.toFixed(1))), [5.6, 22.2, 2.2])
+  assert.equal(timeline[2].end, 30)
+  // Seek global memetakan ke bagian + waktu lokal yang benar.
+  assert.deepEqual(
+    (({ partIndex, localSeconds }) => [partIndex, Number(localSeconds.toFixed(1))])(
+      locateCombinationPreview(combo, 0)),
+    [0, 0],
+  )
+  assert.deepEqual(
+    (({ partIndex, localSeconds }) => [partIndex, Number(localSeconds.toFixed(1))])(
+      locateCombinationPreview(combo, 10)),
+    [1, 4.4],
+  )
+  assert.deepEqual(
+    (({ partIndex, localSeconds }) => [partIndex, Number(localSeconds.toFixed(1))])(
+      locateCombinationPreview(combo, 29)),
+    [2, 1.2],
+  )
+  // Di luar total dijepit ke ujung CTA, bukan bagian kosong.
+  const end = locateCombinationPreview(combo, 99)
+  assert.equal(end.partIndex, 2)
+  assert.equal(Number(end.localSeconds.toFixed(1)), 2.2)
 })
 
 
