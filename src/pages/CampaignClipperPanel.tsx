@@ -1309,39 +1309,51 @@ export function CampaignClipperPanel() {
           <span className="clipper-hint">{approvedCount} disetujui · {pendingCount} menunggu · {dupIds.size} duplikat ditandai · Skor AI tertinggi tampil duluan · Spasi play · panah ganti · Enter setuju · Delete buang</span>
         </div>
         <div className="campaign-grid campaign-grid-review">
-          <div className="campaign-columns">
-            {(['hook', 'isi', 'cta'] as CampaignRole[]).map((role) => {
-              const rolePieces = reviewPieces
+          <div className="campaign-source-groups">
+            {Array.from(new Map(reviewPieces.map((piece, index) => [piece.sourcePath, { piece, index }])).keys()).map((sourcePath, groupIndex) => {
+              const sourcePieces = reviewPieces
                 .map((piece, index) => ({ piece, index }))
-                .filter(({ piece }) => piece.role === role)
+                .filter(({ piece }) => piece.sourcePath === sourcePath)
+              const sourceName = sourcePieces[0]?.piece.sourceName ?? sourcePath
               return (
-                <div key={role} className={`campaign-column ${role}`}>
-                  <div className="campaign-column-head">
-                    <span className={`campaign-badge ${role}`}>{roleLabel[role]}</span>
-                    <span className="campaign-meta">{rolePieces.length} potongan</span>
-                    {captionSwitch(role)}
+                <section key={sourcePath} className="campaign-source-group">
+                  <div className="campaign-source-head">
+                    <strong>Video {groupIndex + 1} · {sourceName}</strong>
+                    <span className="campaign-meta">{sourcePieces.length} potongan · urutan Hook → Isi/Ending → CTA</span>
                   </div>
-                  <div className="campaign-list">
-                    {rolePieces.map(({ piece, index }) => (
-                      <button key={piece.id} type="button"
-                        className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
-                        onClick={() => selectReview(index)}>
-                        <span className="campaign-meta">
-                          <span className="campaign-badge">Skor {piece.score}</span>
-                          {dupIds.has(piece.id) && <span className="campaign-badge dup">MIRIP/DUPLIKAT</span>}
-                          <span>{piece.status === 'approved' ? 'Disetujui' : piece.status === 'rejected' ? 'Dibuang' : 'Menunggu review'}</span>
-                          <span>{formatTimestamp(piece.start)}–{formatTimestamp(piece.end)}</span>
-                        </span>
-                        <strong>{piece.sourceName}</strong>
-                        <span>{piece.text || piece.reason}</span>
-                        <span className="campaign-meta">{piece.reason}{piece.cutPath ? ' · sudah dipotong mentah' : ' · belum dipotong'}</span>
-                      </button>
-                    ))}
-                    {!rolePieces.length && <p className="clipper-hint">Belum ada potongan {roleLabel[role]}.</p>}
-                  </div>
-                </div>
+                  {(['hook', 'isi', 'cta'] as CampaignRole[]).map((role) => {
+                    const rolePieces = sourcePieces.filter(({ piece }) => piece.role === role)
+                    return (
+                      <div key={role} className={`campaign-role-block ${role}`}>
+                        <div className="campaign-column-head">
+                          <span className={`campaign-badge ${role}`}>{roleLabel[role]}</span>
+                          <span className="campaign-meta">{rolePieces.length} potongan</span>
+                          {captionSwitch(role)}
+                        </div>
+                        <div className="campaign-role-list">
+                          {rolePieces.map(({ piece, index }) => (
+                            <button key={piece.id} type="button"
+                              className={`campaign-row ${index === reviewIndex ? 'selected' : ''} ${piece.status}`}
+                              onClick={() => selectReview(index)}>
+                              <span className="campaign-meta">
+                                <span className="campaign-badge">Skor {piece.score}</span>
+                                {dupIds.has(piece.id) && <span className="campaign-badge dup">MIRIP/DUPLIKAT</span>}
+                                <span>{piece.status === 'approved' ? 'Disetujui' : piece.status === 'rejected' ? 'Dibuang' : 'Menunggu review'}</span>
+                                <span>{formatTimestamp(piece.start)}–{formatTimestamp(piece.end)}</span>
+                              </span>
+                              <span>{piece.text || piece.reason}</span>
+                              <span className="campaign-meta">{piece.reason}{piece.cutPath ? ' · sudah dipotong mentah' : ' · belum dipotong'}</span>
+                            </button>
+                          ))}
+                          {!rolePieces.length && <p className="clipper-hint">Belum ada potongan {roleLabel[role]} di video ini.</p>}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </section>
               )
             })}
+            {!reviewPieces.length && <p className="clipper-hint">Belum ada potongan. Proses footage dulu di atas.</p>}
           </div>
           <div className="campaign-preview">
             <div className="campaign-stage">
