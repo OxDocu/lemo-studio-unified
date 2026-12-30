@@ -1308,7 +1308,7 @@ export function CampaignClipperPanel() {
           </button>
           <span className="clipper-hint">{approvedCount} disetujui · {pendingCount} menunggu · {dupIds.size} duplikat ditandai · Skor AI tertinggi tampil duluan · Spasi play · panah ganti · Enter setuju · Delete buang</span>
         </div>
-        <div className="campaign-grid">
+        <div className="campaign-grid campaign-grid-review">
           <div className="campaign-columns">
             {(['hook', 'isi', 'cta'] as CampaignRole[]).map((role) => {
               const rolePieces = reviewPieces
