@@ -1,11 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
-import { segmentsToWordsJson } from './captionExport'
+import { segmentsToWordsJson } from './captionExport.ts'
 import {
   oneSheetSignature,
   voiceOverPlan,
   voiceOverSignature,
   type OneSheetProject,
-} from './oneSheetProject'
+} from './oneSheetProject.ts'
 import type { AffiliateRenderResult } from './cinematicRenderer'
 import type { PotongTranscriptAudio } from './videoEditor'
 
@@ -71,37 +71,46 @@ export function oneSheetPrepareTranscriptAudio(
  * ASS sementara + satu FFmpeg timeline/mix/caption, video di-encode
  * sekali, hasil masuk Hasil Produksi.
  */
-export function oneSheetRender(
+export function oneSheetRenderRequest(
   project: OneSheetProject,
-): Promise<AffiliateRenderResult> {
+  outputRoot = '',
+) {
   const style = project.captionStyle
   const useCaption = style.useCaption && project.transcript.length > 0
-  return invoke<AffiliateRenderResult>('one_sheet_render', {
-    request: {
+  return {
       title: project.title,
-      segments: backendSegments(project),
-      // Musik + duplikat suara bawaan lepas sama-sama klip audio
-      // tambahan di backend (mix pada startAtSeconds-nya).
-      extraClips: [...project.musicClips, ...(project.nativeClips ?? [])].map(
-        ({ trackId: _trackId, sourceDuration: _dur, ...clip }) => clip,
-      ),
-      nativeAudio: project.nativeAudio,
-      voiceOver: backendVoiceOver(project),
-      useCaption,
-      wordsJson: useCaption ? segmentsToWordsJson(project.transcript) : '',
-      presetId: style.presetId,
-      useModel: style.useModel,
-      useAnimation: style.useAnimation,
-      animationId: style.animationId,
-      boxAnimationId: style.boxAnimationId,
-      xPercent: style.xPercent,
-      yPercent: style.yPercent,
-      align: style.align,
-      scalePercent: style.scalePercent,
-      wordsPerCaption: style.wordsPerCaption,
-      cover: project.cover,
-      description: project.transcript.map((line) => line.text).join(' '),
-    },
+    segments: backendSegments(project),
+    // Musik + duplikat suara bawaan lepas sama-sama klip audio
+    // tambahan di backend (mix pada startAtSeconds-nya).
+    extraClips: [...project.musicClips, ...(project.nativeClips ?? [])].map(
+      ({ trackId: _trackId, sourceDuration: _dur, ...clip }) => clip,
+    ),
+    nativeAudio: project.nativeAudio,
+    voiceOver: backendVoiceOver(project),
+    useCaption,
+    wordsJson: useCaption ? segmentsToWordsJson(project.transcript) : '',
+    presetId: style.presetId,
+    useModel: style.useModel,
+    useAnimation: style.useAnimation,
+    animationId: style.animationId,
+    boxAnimationId: style.boxAnimationId,
+    xPercent: style.xPercent,
+    yPercent: style.yPercent,
+    align: style.align,
+    scalePercent: style.scalePercent,
+    wordsPerCaption: style.wordsPerCaption,
+    cover: project.cover,
+    description: project.transcript.map((line) => line.text).join(' '),
+    outputRoot: outputRoot.trim(),
+  }
+}
+
+export function oneSheetRender(
+  project: OneSheetProject,
+  outputRoot = '',
+): Promise<AffiliateRenderResult> {
+  return invoke<AffiliateRenderResult>('one_sheet_render', {
+    request: oneSheetRenderRequest(project, outputRoot),
   })
 }
 

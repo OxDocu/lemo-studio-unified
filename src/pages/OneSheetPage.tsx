@@ -9,6 +9,7 @@ import {
   Film,
   FlipHorizontal2,
   FlipVertical2,
+  FolderOpen,
   Hand,
   ImagePlus,
   Lock,
@@ -56,7 +57,13 @@ import {
 } from '../lib/captions'
 import { captionPresetStyle } from '../lib/captionPresetStyles'
 import { clipperTranscribe } from '../lib/clipper'
-import { pickFile } from '../lib/filePicker'
+import { pickFile, pickFolder } from '../lib/filePicker'
+import {
+  getProductionLibrary,
+  openProductionFolder,
+  setProductionOutputFolder,
+} from '../lib/productionLibrary'
+import type { AffiliateRenderResult } from '../lib/cinematicRenderer'
 import { oneSheetPrepareTranscriptAudio, oneSheetRender } from '../lib/oneSheet'
 import {
   ONE_SHEET_FRAME_SECONDS,
@@ -257,6 +264,7 @@ const CaptionModelGrid = memo(function CaptionModelGrid({
 
 const WAVE_STYLE_KEY = 'lemo-one-sheet-wave-style'
 const TIMELINE_SCALE_KEY = 'lemo-one-sheet-timeline-scale'
+const OUTPUT_ROOT_KEY = 'lemo-one-sheet-output-root'
 /** Tinggi dasar semua lane (tanpa penggaris): 28+50+30+46+30. */
 const TIMELINE_LANES_BASE = 184
 const TIMELINE_SCALE_MIN = 0.7
@@ -433,6 +441,10 @@ export function OneSheetPage() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [progress, setProgress] = useState<number | null>(null)
+  const [outputRoot, setOutputRoot] = useState(() => {
+    try { return window.localStorage.getItem(OUTPUT_ROOT_KEY) ?? '' } catch { return '' }
+  })
+  const [renderResult, setRenderResult] = useState<AffiliateRenderResult | null>(null)
   const [materialTab, setMaterialTab] = useState<'bahan' | 'audio' | 'teks' | 'caption' | 'efek'>('bahan')
   const [settingsTab, setSettingsTab] = useState<'video' | 'audio' | 'caption' | 'transkrip'>('caption')
   const [captionPresets, setCaptionPresets] = useState<{ id: string; name: string }[]>([
@@ -600,6 +612,39 @@ export function OneSheetPage() {
   )
   const zoom = Math.min(40, Math.max(1, project.zoom))
   const viewDuration = total > 0 ? total / zoom : 0
+
+  // Folder tujuan render = folder Hasil Produksi aktif. Pilihan di
+  // sini disimpan backend (production-settings.json) + localStorage,
+  // jadi render berikutnya dan halaman Hasil Produksi sama tujuannya.
+  useEffect(() => {
+    if (!isTauri()) return
+    let alive = true
+    getProductionLibrary()
+      .then((library) => {
+        if (!alive || !library.outputRoot) return
+        setOutputRoot(library.outputRoot)
+        try { window.localStorage.setItem(OUTPUT_ROOT_KEY, library.outputRoot) } catch { /* abaikan */ }
+      })
+      .catch(() => { /* pilihan tersimpan lokal tetap tampil */ })
+    return () => { alive = false }
+  }, [])
+
+  async function chooseOutputRoot() {
+    const folder = await pickFolder({
+      title: 'Pilih folder tujuan hasil render',
+      defaultPath: outputRoot || undefined,
+    })
+    if (!folder) return
+    setError('')
+    try {
+      const library = await setProductionOutputFolder(folder, false)
+      setOutputRoot(library.outputRoot)
+      try { window.localStorage.setItem(OUTPUT_ROOT_KEY, library.outputRoot) } catch { /* abaikan */ }
+      setRenderResult(null)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
 
   // Mock screenshot: muat metadata media asli tanpa Tauri.
   useEffect(() => {
@@ -1162,6 +1207,7 @@ export function OneSheetPage() {
       return
     }
     stopPlayback()
+    setRenderResult(null)
     setBusy('render')
     setError('')
     setProgress(0)
@@ -1191,7 +1237,12 @@ export function OneSheetPage() {
           ? { ...project.captionStyle, useCaption: false }
           : project.captionStyle,
       }
-      await oneSheetRender(renderProject)
+      if (outputRoot.trim()) {
+        const library = await setProductionOutputFolder(outputRoot.trim(), false)
+        setOutputRoot(library.outputRoot)
+      }
+      const result = await oneSheetRender(renderProject, outputRoot)
+      setRenderResult(result)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -2186,6 +2237,22 @@ export function OneSheetPage() {
           onChange={(e) => setProject((c) => ({ ...c, title: e.target.value }))}
         />
         <span className="one-sheet-spacer" />
+        <div className="one-sheet-output" data-testid="render-output-folder">
+          <span>Folder hasil</span>
+          <code title={outputRoot || 'Folder Hasil Produksi aktif'}>
+            {outputRoot || 'Folder Hasil Produksi aktif'}
+          </code>
+          <button
+            type="button"
+            className="button"
+            data-testid="choose-output-folder"
+            onClick={() => void chooseOutputRoot()}
+            disabled={busy !== ''}
+            title="Pilih folder tujuan sebelum render. Pilihan diingat untuk render berikutnya."
+          >
+            <FolderOpen size={15} /> Pilih folder
+          </button>
+        </div>
         <button
           type="button"
           className="button button-primary"
@@ -2201,6 +2268,19 @@ export function OneSheetPage() {
       </div>
 
       {error && <div className="one-sheet-error" role="alert">{error}</div>}
+      {renderResult && (
+        <div className="one-sheet-render-result" role="status" data-testid="render-result-path">
+          <span>Render selesai, tersimpan di:</span>
+          <code>{renderResult.outputPath}</code>
+          <button
+            type="button"
+            className="button"
+            onClick={() => void openProductionFolder(renderResult.outputDirectory).catch((err) => setError(err instanceof Error ? err.message : String(err)))}
+          >
+            <FolderOpen size={15} /> Buka folder
+          </button>
+        </div>
+      )}
       {project.transcriptStale && (
         <div className="one-sheet-error" data-testid="transcript-stale">
           Caption basi sesudah edit terakhir dan tidak bisa dipetakan aman.

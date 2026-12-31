@@ -5797,6 +5797,9 @@ struct OneSheetRenderRequest {
     cover: Option<video_editor::CoverSettings>,
     #[serde(default)]
     description: String,
+    /// Folder tujuan pilihan pengguna; kosong = folder Hasil Produksi aktif.
+    #[serde(default)]
+    output_root: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -6032,7 +6035,18 @@ fn one_sheet_render_inner(
         .try_into()
         .map_err(|_| "Waktu render di luar jangkauan.".to_string())?;
     let project_id = -((created_at / 1000) as i64).max(1);
-    let root = resolved_production_root(app_data);
+    let root = if request.output_root.trim().is_empty() {
+        resolved_production_root(app_data)
+    } else {
+        let chosen = PathBuf::from(request.output_root.trim());
+        if !chosen.is_absolute() {
+            return Err(
+                "Pilih folder hasil dengan alamat lengkap, contoh F:\\Production_ID."
+                    .to_string(),
+            );
+        }
+        chosen
+    };
     let render_directory = root
         .join(project_id.to_string())
         .join(format!("render-{created_at}-satu-lembar"));
