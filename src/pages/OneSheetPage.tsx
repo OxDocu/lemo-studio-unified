@@ -470,7 +470,7 @@ export function OneSheetPage() {
   const playheadTooltipRef = useRef<HTMLSpanElement | null>(null)
   const clockRef = useRef<HTMLSpanElement | null>(null)
   const sequenceTimeRef = useRef<HTMLElement | null>(null)
-  const playbackRef = useRef({ time: 0, lastFrame: 0, lastCommit: 0, segmentIndex: -1 })
+  const playbackRef = useRef({ time: 0, lastFrame: 0, lastCommit: 0, segmentIndex: -1, captionKey: '' })
   const piecesCacheRef = useRef<{
     voiceOver: OneSheetProject['voiceOver']
     videoSegments: OneSheetProject['videoSegments']
@@ -575,6 +575,8 @@ export function OneSheetPage() {
     [project.transcript, project.captionStyle.wordsPerCaption],
   )
   const activeChunk = captionChunkAtTime(captionChunkList, project.playheadSeconds)
+  const captionChunkListRef = useRef(captionChunkList)
+  captionChunkListRef.current = captionChunkList
   const captionTimelineBlocks = useMemo(() => {
     const lineFor = (seconds: number) => project.transcript.find(
       (line) => seconds >= line.start && seconds < line.end,
@@ -709,6 +711,20 @@ export function OneSheetPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracks])
 
+  function setMediaPlaying(element: HTMLMediaElement, shouldPlay: boolean) {
+    if (shouldPlay) {
+      if (element.paused) void element.play().catch(() => {})
+    } else if (!element.paused) {
+      element.pause()
+    }
+  }
+
+  function setMediaRateVolume(element: HTMLMediaElement, rate: number, volume: number) {
+    if (Math.abs(element.playbackRate - rate) > 0.001) element.playbackRate = rate
+    const safeVolume = Math.min(1, Math.max(0, volume))
+    if (Math.abs(element.volume - safeVolume) > 0.001) element.volume = safeVolume
+  }
+
   /** Samakan preview video + VO + musik ke satu playhead yang sama. */
   function syncMedia(time: number, shouldPlay: boolean) {
     const current = projectRef.current
@@ -720,14 +736,13 @@ export function OneSheetPage() {
       if (Math.abs(video.currentTime - sourceTime) > 0.35) {
         video.currentTime = sourceTime
       }
-      video.playbackRate = segment.speed
-      video.volume = Math.min(
-        1,
+      setMediaRateVolume(
+        video,
+        segment.speed,
         nativeAudioGain(current.nativeAudio) * segment.volume
           * (trackAudible('native') ? 1 : 0),
       )
-      if (shouldPlay && video.paused) void video.play().catch(() => {})
-      else video.pause()
+      setMediaPlaying(video, shouldPlay)
     } else if (video) {
       video.pause()
     }
@@ -759,11 +774,13 @@ export function OneSheetPage() {
         if (Math.abs(voice.currentTime - sourceTime) > 0.35) {
           voice.currentTime = sourceTime
         }
-        voice.playbackRate = piece.speed || 1
-        voice.volume = Math.min(1, current.voiceOver.placement.volume)
-          * (trackAudible('voiceover') ? 1 : 0)
-        if (shouldPlay && voice.paused) void voice.play().catch(() => {})
-        else voice.pause()
+        setMediaRateVolume(
+          voice,
+          piece.speed || 1,
+          current.voiceOver.placement.volume
+            * (trackAudible('voiceover') ? 1 : 0),
+        )
+        setMediaPlaying(voice, shouldPlay)
       } else {
         voice.pause()
       }
@@ -795,10 +812,8 @@ export function OneSheetPage() {
       if (Math.abs(element.currentTime - sourceTime) > 0.35) {
         element.currentTime = sourceTime
       }
-      element.playbackRate = clip.speed
-      element.volume = Math.min(1, clip.volume) * (audible ? 1 : 0)
-      if (shouldPlay && element.paused) void element.play().catch(() => {})
-      else element.pause()
+      setMediaRateVolume(element, clip.speed, clip.volume * (audible ? 1 : 0))
+      setMediaPlaying(element, shouldPlay)
     }
     syncExtra(musicRef.current, current.musicClips, trackAudible('music'))
     syncExtra(
@@ -861,6 +876,7 @@ export function OneSheetPage() {
       lastFrame: performance.now(),
       lastCommit: 0,
       segmentIndex: segmentAtTime(projectRef.current.videoSegments, startTime)?.index ?? -1,
+      captionKey: '',
     }
     const tick = (now: number) => {
       if (!playingRef.current) return
@@ -871,9 +887,11 @@ export function OneSheetPage() {
       const nextTime = Math.min(duration, playback.time + dt)
       playback.time = nextTime
       // Garis + jam bergerak tiap frame lewat DOM. State React hanya
-      // di-commit 20x/detik (atau saat ganti klip video) untuk caption
-      // aktif, meter, dan timeline mengikuti — halaman 3.400 baris ini
-      // tidak lagi digambar ulang 30-60x/detik sampai Not Responding.
+      // di-commit saat kata/chunk caption atau klip video berganti,
+      // plus denyut lambat 250ms untuk meter. Commit 20x/detik dulu
+      // menggambar ulang halaman besar dan memanggil syncMedia terus;
+      // sync lama bahkan mem-pause media yang sedang jalan, sehingga
+      // suara terdengar putus-putus.
       paintPlayhead(nextTime)
       if (nextTime >= duration) {
         stopPlayback(duration)
@@ -882,10 +900,17 @@ export function OneSheetPage() {
       const segmentIndex = segmentAtTime(
         projectRef.current.videoSegments, nextTime,
       )?.index ?? -1
-      if (now - playback.lastCommit >= 50
-        || segmentIndex !== playback.segmentIndex) {
+      const chunk = captionChunkAtTime(captionChunkListRef.current, nextTime)
+      const wordIndex = chunk
+        ? chunk.words.findIndex((word) => nextTime >= word.start && nextTime < word.end)
+        : -1
+      const captionKey = chunk ? `${chunk.id}:${wordIndex}` : ''
+      if (now - playback.lastCommit >= 250
+        || segmentIndex !== playback.segmentIndex
+        || captionKey !== playback.captionKey) {
         playback.lastCommit = now
         playback.segmentIndex = segmentIndex
+        playback.captionKey = captionKey
         setProject((current) => setPlayhead(current, nextTime))
         syncMedia(nextTime, true)
       }
