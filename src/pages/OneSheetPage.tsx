@@ -481,6 +481,7 @@ export function OneSheetPage() {
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('')
   const [showCoverPreview, setShowCoverPreview] = useState(false)
   const [coverTextDraft, setCoverTextDraft] = useState('')
+  const [transcriptDraft, setTranscriptDraft] = useState<{ id: string; text: string } | null>(null)
   const [coverPanelOpen, setCoverPanelOpen] = useState(false)
   const [tracks, setTracks] = useState<Record<TrackId, TrackState>>(emptyTrackState)
   const [tool, setTool] = useState<TimelineTool>('selection')
@@ -2962,13 +2963,18 @@ export function OneSheetPage() {
           {settingsTab === 'transkrip' && (
           <section className="one-sheet-panel">
               <div className="one-sheet-transcript">
+                <p className="one-sheet-hint">
+                  Klik teks untuk edit manual. Simpan akan mengubah caption
+                  di preview, timeline, dan hasil render.
+                </p>
                 {project.transcript.length === 0 && (
                   <p className="one-sheet-hint">
-                    Belum ada transkrip. Klik Transkrip Otomatis di panel
-                    Caption; klik baris di sini memindah playhead yang sama.
+                    Belum ada transkrip. Klik Transkrip Otomatis di panel Caption.
                   </p>
                 )}
-                {project.transcript.map((line) => (
+                {project.transcript.map((line) => {
+                  const editing = transcriptDraft?.id === line.id
+                  return (
                   <div
                     key={line.id}
                     className={activeLine?.id === line.id ? 'one-sheet-line active' : 'one-sheet-line'}
@@ -2977,22 +2983,81 @@ export function OneSheetPage() {
                     <button
                       type="button"
                       className="one-sheet-line-time"
+                      title="Pindah playhead ke baris ini"
                       onClick={() => seek(line.start)}
                     >
                       {formatClock(line.start)}
                     </button>
-                    <input
-                      value={line.text}
-                      onChange={(event) => edit({
-                        transcript: project.transcript.map((item) => (
-                          item.id === line.id
-                            ? withCorrectedText(item, event.target.value)
-                            : item
-                        )),
-                      })}
-                    />
+                    <div className="one-sheet-line-editor">
+                      <textarea
+                        aria-label={`Edit transkrip ${formatClock(line.start)}`}
+                        data-testid={`transcript-edit-${line.id}`}
+                        rows={editing ? 3 : 2}
+                        value={editing ? transcriptDraft.text : line.text}
+                        onFocus={() => {
+                          seek(line.start)
+                          setTranscriptDraft({ id: line.id, text: line.text })
+                        }}
+                        onChange={(event) => setTranscriptDraft({
+                          id: line.id, text: event.target.value,
+                        })}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Escape') setTranscriptDraft(null)
+                          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                            event.currentTarget.blur()
+                          }
+                        }}
+                        onBlur={() => {
+                          if (!editing) return
+                          const text = transcriptDraft.text.trim()
+                          if (text && text !== line.text) {
+                            edit({
+                              transcript: project.transcript.map((item) => (
+                                item.id === line.id
+                                  ? withCorrectedText(item, text)
+                                  : item
+                              )),
+                            })
+                          }
+                          setTranscriptDraft(null)
+                        }}
+                      />
+                      {editing && (
+                        <div className="one-sheet-line-actions">
+                          <button
+                            type="button"
+                            className="button primary"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => {
+                              const text = transcriptDraft.text.trim()
+                              if (text && text !== line.text) {
+                                edit({
+                                  transcript: project.transcript.map((item) => (
+                                    item.id === line.id
+                                      ? withCorrectedText(item, text)
+                                      : item
+                                  )),
+                                })
+                              }
+                              setTranscriptDraft(null)
+                            }}
+                          >
+                            Simpan
+                          </button>
+                          <button
+                            type="button"
+                            className="button"
+                            onMouseDown={(event) => event.preventDefault()}
+                            onClick={() => setTranscriptDraft(null)}
+                          >
+                            Batal
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                ))}
+                  )
+                })}
               </div>
           </section>
           )}

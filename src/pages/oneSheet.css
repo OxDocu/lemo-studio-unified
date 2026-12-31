@@ -480,17 +480,21 @@
 .one-sheet-chip.active { border-color: #14b8a6; color: #2dd4bf; }
 .one-sheet-hint { color: #9a9da3; font-size: 12.5px; line-height: 1.55; margin: 0; }
 .one-sheet-transcript { display: grid; gap: 6px; align-content: start; overflow-y: auto; }
-.one-sheet-line { display: flex; gap: 8px; align-items: center; }
-.one-sheet-line.active input { border-color: #a8842a; }
+.one-sheet-line { display: flex; gap: 8px; align-items: flex-start; }
+.one-sheet-line.active textarea { border-color: #a8842a; }
 .one-sheet-line-time {
   border: 0; background: transparent; color: #2dd4bf; cursor: pointer;
-  font-variant-numeric: tabular-nums; padding: 4px 2px;
+  font-variant-numeric: tabular-nums; padding: 10px 2px;
 }
-.one-sheet-line input {
-  flex: 1; min-width: 0; padding: 8px 10px;
+.one-sheet-line-editor { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.one-sheet-line textarea {
+  width: 100%; min-width: 0; padding: 8px 10px; resize: vertical;
   border: 1px solid #34363c; border-radius: 8px;
-  background: #1b1c20; color: inherit;
+  background: #1b1c20; color: inherit; font: inherit; line-height: 1.4;
 }
+.one-sheet-line textarea:focus { outline: 2px solid #14b8a6; outline-offset: 1px; }
+.one-sheet-line-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.one-sheet-line-actions .button { padding: 6px 12px; }
 .one-sheet-lanes { border-radius: 12px; }
 .one-sheet-block.voiceover { background: #123a5e; }
 .one-sheet-wave i { background: rgba(125, 211, 252, 0.85); }
