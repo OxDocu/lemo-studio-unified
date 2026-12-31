@@ -246,7 +246,7 @@
 .one-sheet-block.native.muted { background: #3a3a3a; color: #9a9da3; }
 .one-sheet-block.voiceover { background: #4a3560; padding: 0; }
 .one-sheet-block.music { background: #5e4a2a; }
-.one-sheet-block.caption { background: #6e5a1e; cursor: pointer; }
+.one-sheet-block.caption { background: #6e5a1e; cursor: pointer; min-width: 3px; }
 .one-sheet-block.caption.active {
   background: #a8842a;
   outline: 1px solid #ffd76a;
@@ -379,6 +379,7 @@
    berisi video, jadi area hasil render tidak ditebak dari warna hitam. */
 .one-sheet-stage {
   position: relative;
+  container-type: inline-size;
   width: min(100%, calc(min(56vh, 640px) * 9 / 16));
   max-height: 100%;
   aspect-ratio: 9 / 16;
@@ -434,11 +435,25 @@
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
 }
 .one-sheet-caption-overlay {
-  position: absolute; z-index: 2; max-width: 86%;
-  padding: 6px 14px; border-radius: 10px;
-  background: rgba(0, 0, 0, 0.78); color: #fde047;
-  font-weight: 800; font-size: clamp(16px, 1.6vw, 24px);
-  text-align: center; pointer-events: none;
+  position: absolute; z-index: 2; max-width: 82%;
+  padding: 0.28em 0.55em; border-radius: 0.35em;
+  line-height: 1.18; overflow-wrap: break-word;
+  pointer-events: none;
+}
+/* Pilihan kata per caption + perataan: tombol rapat terbaca. */
+.one-sheet-caption-words {
+  display: flex; gap: 4px; flex-wrap: wrap;
+}
+.one-sheet-caption-words button {
+  flex: 1 1 0; min-width: 34px; min-height: 34px;
+  padding: 6px 8px; border: 1px solid #34363c; border-radius: 8px;
+  background: #1b1c20; color: #c9ccd2; cursor: pointer;
+  font: inherit; text-transform: capitalize;
+}
+.one-sheet-caption-words button:hover { border-color: #4b4e57; }
+.one-sheet-caption-words button.active {
+  border-color: #14b8a6; background: rgba(20, 184, 166, 0.16);
+  color: #2dd4bf; font-weight: 700;
 }
 .one-sheet-transport { display: flex; align-items: center; gap: 6px; }
 .one-sheet-transport button {

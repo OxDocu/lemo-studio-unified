@@ -4,14 +4,15 @@ const SENTENCE_MAX_WORDS: usize = 8;
 const SENTENCE_MIN_GAP_MS: u32 = 700;
 
 pub fn group_words(words: &[Word], per_line: WordsPerLine) -> Vec<Group> {
-    match per_line {
-        WordsPerLine::One | WordsPerLine::Two | WordsPerLine::Three => words
+    if per_line != WordsPerLine::Sentence {
+        return words
             .chunks(per_line.get())
             .map(|words| Group {
                 words: words.to_vec(),
             })
-            .collect(),
-        WordsPerLine::Sentence => {
+            .collect();
+    }
+    {
             let mut groups: Vec<Group> = Vec::new();
             let mut current: Vec<Word> = Vec::new();
 
@@ -35,7 +36,6 @@ pub fn group_words(words: &[Word], per_line: WordsPerLine) -> Vec<Group> {
                 groups.push(Group { words: current });
             }
 
-            groups
-        }
+        groups
     }
 }

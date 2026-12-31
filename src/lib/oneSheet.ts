@@ -98,6 +98,7 @@ export function oneSheetRender(
       yPercent: style.yPercent,
       align: style.align,
       scalePercent: style.scalePercent,
+      wordsPerCaption: style.wordsPerCaption,
       cover: project.cover,
       description: project.transcript.map((line) => line.text).join(' '),
     },

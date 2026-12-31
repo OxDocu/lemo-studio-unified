@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { convertFileSrc, isTauri } from '@tauri-apps/api/core'
 import {
   Copy,
@@ -49,7 +49,11 @@ import {
   deleteClipsRange,
   detectSilences,
 } from '../lib/audioEdit'
-import { listCaptionPresets, listTextAnimationPresets } from '../lib/captions'
+import {
+  listCaptionPresets,
+  listTextAnimationPresets,
+  type CaptionAlign,
+} from '../lib/captions'
 import { captionPresetStyle } from '../lib/captionPresetStyles'
 import { clipperTranscribe } from '../lib/clipper'
 import { pickFile } from '../lib/filePicker'
@@ -62,6 +66,8 @@ import {
 import {
   activeCaptionSegment,
   applyProjectEdit,
+  captionChunkAtTime,
+  captionChunks,
   createOneSheetProject,
   deleteNativeClips,
   deleteVoiceOverClips,
@@ -87,6 +93,7 @@ import {
   voiceOverPlan,
   voiceOverTimelineClips,
   voiceOverWorkingSeconds,
+  type CaptionStyleState,
   type OneSheetProject,
   type OneSheetSelection,
   type VoiceOverCleanSettings,
@@ -121,7 +128,7 @@ import './oneSheet.css'
  * Semua dari puncak asli yang sama, jadi posisinya tidak berubah
  * antar gaya.
  */
-function FilledWave({ peaks, style = 'audacity' }: { peaks: number[]; style?: WaveformStyle }) {
+const FilledWave = memo(function FilledWave({ peaks, style = 'audacity' }: { peaks: number[]; style?: WaveformStyle }) {
   if (peaks.length === 0) return null
   if (style === 'audacity') {
     return (
@@ -165,7 +172,88 @@ function FilledWave({ peaks, style = 'audacity' }: { peaks: number[]; style?: Wa
       <line x1="0" y1="50" x2="1000" y2="50" />
     </svg>
   )
-}
+})
+
+/**
+ * Galeri model caption sebagai gambar contoh. Di-memo supaya tick
+ * playhead tidak menggambar ulang 18 kartu + bayangannya 20x/detik;
+ * hanya berubah saat daftar model atau pilihan berubah.
+ */
+const CaptionModelGrid = memo(function CaptionModelGrid({
+  presets,
+  selectedId,
+  onSelect,
+}: {
+  presets: { id: string; name: string }[]
+  selectedId: string
+  onSelect: (presetId: string) => void
+}) {
+  return (
+    <div className="one-sheet-caption-models" data-testid="caption-models">
+      {presets.map((preset) => {
+        const style = captionPresetStyle(preset.id)
+        const selected = selectedId === preset.id
+        const shadows: string[] = []
+        if (style.outlineWidth > 0) {
+          const w = style.outlineWidth
+          shadows.push(
+            `${w}px 0 0 ${style.outlineColor}`,
+            `-${w}px 0 0 ${style.outlineColor}`,
+            `0 ${w}px 0 ${style.outlineColor}`,
+            `0 -${w}px 0 ${style.outlineColor}`,
+          )
+        }
+        if (style.shadowOffset > 0) {
+          shadows.push(
+            `${style.shadowOffset}px ${style.shadowOffset}px 0 ${style.shadowColor ?? 'rgba(0,0,0,0.55)'}`,
+          )
+        }
+        if (style.glowColor) shadows.push(`0 0 10px ${style.glowColor}`)
+        const highlightStyle: React.CSSProperties = {
+          color: style.emphasis === 'none' ? undefined : style.highlightColor,
+          textDecoration: style.emphasis === 'underline_active'
+            ? `underline ${style.highlightColor} 3px` : undefined,
+          display: 'inline-block',
+          transform: style.emphasis === 'scale_active'
+            ? `scale(${style.emphasisScale})` : undefined,
+        }
+        return (
+          <button
+            key={preset.id} type="button"
+            data-testid={`caption-model-${preset.id}`}
+            aria-pressed={selected}
+            title={preset.name}
+            className={selected
+              ? 'one-sheet-caption-model selected'
+              : 'one-sheet-caption-model'}
+            onClick={() => onSelect(preset.id)}
+          >
+            <span className="one-sheet-caption-model-preview">
+              <span
+                className="one-sheet-caption-model-sample"
+                style={{
+                  fontFamily: style.fontFamily,
+                  fontWeight: style.fontWeight,
+                  fontSize: `${Math.round(14 * style.sizeScale)}px`,
+                  letterSpacing: `${style.letterSpacing}px`,
+                  textTransform: style.uppercase ? 'uppercase' : 'none',
+                  color: style.textColor,
+                  background: style.boxColor ?? 'transparent',
+                  textShadow: shadows.join(', ') || undefined,
+                }}
+              >
+                Cukur <span style={highlightStyle}>gampang</span>
+              </span>
+            </span>
+            <span className="one-sheet-caption-model-name">
+              {selected ? '✓ ' : ''}{preset.name}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+})
 
 const WAVE_STYLE_KEY = 'lemo-one-sheet-wave-style'
 const TIMELINE_SCALE_KEY = 'lemo-one-sheet-timeline-scale'
@@ -380,6 +468,14 @@ export function OneSheetPage() {
   const scrubRef = useRef<{ time: number; raf: number; lastSync: number } | null>(null)
   const playheadRef = useRef<HTMLSpanElement | null>(null)
   const playheadTooltipRef = useRef<HTMLSpanElement | null>(null)
+  const clockRef = useRef<HTMLSpanElement | null>(null)
+  const sequenceTimeRef = useRef<HTMLElement | null>(null)
+  const playbackRef = useRef({ time: 0, lastFrame: 0, lastCommit: 0, segmentIndex: -1 })
+  const piecesCacheRef = useRef<{
+    voiceOver: OneSheetProject['voiceOver']
+    videoSegments: OneSheetProject['videoSegments']
+    pieces: ReturnType<typeof transcriptPiecesFor>
+  } | null>(null)
   const waveAnchorRef = useRef<number | null>(null)
   const [mockUrls, setMockUrls] = useState<{ video: string; voiceOver: string } | null>(null)
   const [coverPreviewUrl, setCoverPreviewUrl] = useState('')
@@ -472,6 +568,33 @@ export function OneSheetPage() {
   const vo = project.voiceOver
   const voPlan = useMemo(() => (vo ? voiceOverPlan(vo) : null), [vo])
   const activeLine = activeCaptionSegment(project)
+  // Caption pendek sesuai pilihan kata: satu sumber kebenaran untuk
+  // preview, blok timeline, dan render ASS di backend.
+  const captionChunkList = useMemo(
+    () => captionChunks(project.transcript, project.captionStyle.wordsPerCaption),
+    [project.transcript, project.captionStyle.wordsPerCaption],
+  )
+  const activeChunk = captionChunkAtTime(captionChunkList, project.playheadSeconds)
+  const captionTimelineBlocks = useMemo(() => {
+    const lineFor = (seconds: number) => project.transcript.find(
+      (line) => seconds >= line.start && seconds < line.end,
+    ) ?? project.transcript.find((line) => seconds < line.end) ?? null
+    const blocks = captionChunkList.map((chunk) => ({
+      chunk,
+      lineId: lineFor(chunk.start)?.id ?? chunk.id,
+      isFirst: false,
+      isLast: false,
+    }))
+    blocks.forEach((block, index) => {
+      block.isFirst = index === 0 || blocks[index - 1].lineId !== block.lineId
+      block.isLast = index === blocks.length - 1
+        || blocks[index + 1].lineId !== block.lineId
+    })
+    return blocks
+  }, [captionChunkList, project.transcript])
+  const captionVisual = captionPresetStyle(
+    project.captionStyle.useModel ? project.captionStyle.presetId : 'polos',
+  )
   const zoom = Math.min(40, Math.max(1, project.zoom))
   const viewDuration = total > 0 ? total / zoom : 0
 
@@ -603,14 +726,29 @@ export function OneSheetPage() {
         nativeAudioGain(current.nativeAudio) * segment.volume
           * (trackAudible('native') ? 1 : 0),
       )
-      if (shouldPlay) void video.play().catch(() => {})
+      if (shouldPlay && video.paused) void video.play().catch(() => {})
       else video.pause()
     } else if (video) {
       video.pause()
     }
     const voice = voiceRef.current
     if (voice && current.voiceOver) {
-      const piece = transcriptPiecesFor(current).find((item) => {
+      // Potongan waktu hanya berubah saat VO/segmen berubah; tanpa
+      // cache ini tiap tick memindai ulang rencana buang hening.
+      const cached = piecesCacheRef.current
+      const pieces = cached
+        && cached.voiceOver === current.voiceOver
+        && cached.videoSegments === current.videoSegments
+        ? cached.pieces
+        : transcriptPiecesFor(current)
+      if (!cached || cached.pieces !== pieces) {
+        piecesCacheRef.current = {
+          voiceOver: current.voiceOver,
+          videoSegments: current.videoSegments,
+          pieces,
+        }
+      }
+      const piece = pieces.find((item) => {
         const end = item.timelineStart
           + (item.sourceEnd - item.sourceStart) / (item.speed || 1)
         return time >= item.timelineStart && time < end
@@ -624,7 +762,7 @@ export function OneSheetPage() {
         voice.playbackRate = piece.speed || 1
         voice.volume = Math.min(1, current.voiceOver.placement.volume)
           * (trackAudible('voiceover') ? 1 : 0)
-        if (shouldPlay) void voice.play().catch(() => {})
+        if (shouldPlay && voice.paused) void voice.play().catch(() => {})
         else voice.pause()
       } else {
         voice.pause()
@@ -659,7 +797,7 @@ export function OneSheetPage() {
       }
       element.playbackRate = clip.speed
       element.volume = Math.min(1, clip.volume) * (audible ? 1 : 0)
-      if (shouldPlay) void element.play().catch(() => {})
+      if (shouldPlay && element.paused) void element.play().catch(() => {})
       else element.pause()
     }
     syncExtra(musicRef.current, current.musicClips, trackAudible('music'))
@@ -670,16 +808,38 @@ export function OneSheetPage() {
     )
   }
 
+  /** Geser garis playhead + jam langsung di DOM, tanpa render halaman. */
+  function paintPlayhead(time: number) {
+    const duration = oneSheetDuration(projectRef.current)
+    if (playheadRef.current && duration > 0) {
+      playheadRef.current.style.left = `${(time / duration) * 100}%`
+    }
+    if (playheadTooltipRef.current) {
+      playheadTooltipRef.current.textContent = formatTimecode(time)
+    }
+    if (clockRef.current) {
+      clockRef.current.textContent =
+        `${formatScrubTime(time)} / ${formatClock(duration)}`
+    }
+    if (sequenceTimeRef.current) {
+      sequenceTimeRef.current.textContent = formatTimecode(time)
+    }
+  }
+
   function seek(time: number) {
     const next = setPlayhead(projectRef.current, time)
+    playbackRef.current.time = next.playheadSeconds
     setProject(next)
+    paintPlayhead(next.playheadSeconds)
     syncMedia(next.playheadSeconds, playingRef.current)
   }
 
   function stopPlayback(atTime?: number) {
+    const wasPlaying = playingRef.current
     playingRef.current = false
     setPlaying(false)
     if (atTime !== undefined) seek(atTime)
+    else if (wasPlaying) seek(playbackRef.current.time)
     else syncMedia(projectRef.current.playheadSeconds, false)
   }
 
@@ -689,30 +849,46 @@ export function OneSheetPage() {
       return
     }
     if (total <= 0) return
-    if (projectRef.current.playheadSeconds >= total - 0.05) seek(0)
+    const startTime = projectRef.current.playheadSeconds >= total - 0.05
+      ? 0
+      : projectRef.current.playheadSeconds
+    if (startTime === 0) seek(0)
     playingRef.current = true
     setPlaying(true)
-    syncMedia(projectRef.current.playheadSeconds, true)
-    let last = performance.now()
-    let lastPaint = 0
+    syncMedia(startTime, true)
+    playbackRef.current = {
+      time: startTime,
+      lastFrame: performance.now(),
+      lastCommit: 0,
+      segmentIndex: segmentAtTime(projectRef.current.videoSegments, startTime)?.index ?? -1,
+    }
     const tick = (now: number) => {
       if (!playingRef.current) return
-      // Playhead state cukup ~30fps: render ulang seluruh halaman 60fps
-      // membuat edit terasa berat, media tetap jalan mulus sendiri.
-      if (now - lastPaint < 33) {
-        requestAnimationFrame(tick)
+      const playback = playbackRef.current
+      const dt = Math.max(0, (now - playback.lastFrame) / 1000)
+      playback.lastFrame = now
+      const duration = oneSheetDuration(projectRef.current)
+      const nextTime = Math.min(duration, playback.time + dt)
+      playback.time = nextTime
+      // Garis + jam bergerak tiap frame lewat DOM. State React hanya
+      // di-commit 20x/detik (atau saat ganti klip video) untuk caption
+      // aktif, meter, dan timeline mengikuti — halaman 3.400 baris ini
+      // tidak lagi digambar ulang 30-60x/detik sampai Not Responding.
+      paintPlayhead(nextTime)
+      if (nextTime >= duration) {
+        stopPlayback(duration)
         return
       }
-      lastPaint = now
-      const dt = (now - last) / 1000
-      last = now
-      const nextTime = projectRef.current.playheadSeconds + dt
-      if (nextTime >= oneSheetDuration(projectRef.current)) {
-        stopPlayback(oneSheetDuration(projectRef.current))
-        return
+      const segmentIndex = segmentAtTime(
+        projectRef.current.videoSegments, nextTime,
+      )?.index ?? -1
+      if (now - playback.lastCommit >= 50
+        || segmentIndex !== playback.segmentIndex) {
+        playback.lastCommit = now
+        playback.segmentIndex = segmentIndex
+        setProject((current) => setPlayhead(current, nextTime))
+        syncMedia(nextTime, true)
       }
-      setProject((current) => setPlayhead(current, nextTime))
-      syncMedia(nextTime, true)
       requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
@@ -725,6 +901,15 @@ export function OneSheetPage() {
   function edit(patch: Partial<OneSheetProject>) {
     setProject((current) => applyProjectEdit(current, patch))
   }
+
+  const updateCaptionStyle = useCallback((patch: Partial<CaptionStyleState>) => {
+    setProject((current) => applyProjectEdit(current, {
+      captionStyle: { ...current.captionStyle, ...patch },
+    }))
+  }, [])
+  const selectCaptionPreset = useCallback((presetId: string) => {
+    updateCaptionStyle({ presetId })
+  }, [updateCaptionStyle])
 
   type SelectionKind = NonNullable<OneSheetSelection['kind']>
   const selectionKey = (kind: SelectionKind, id: string) => `${kind}:${id}`
@@ -1617,10 +1802,31 @@ export function OneSheetPage() {
   // Klip voice over di lane A2 + waveform per klip dari segmen
   // HASIL editnya (buang hening/manual/potong timeline), tiap batang
   // puncak maks rentangnya: selaras klip, anggaran node global.
+  // Hanya VO yang menentukan klip ini. Dependensi [project] lama
+  // membuat waveform A2 dihitung ulang pada tiap tick playhead.
   const voTimelineClips = useMemo(
     () => voiceOverTimelineClips(project),
-    [project],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [vo],
   )
+  const materialVoBars = useMemo(
+    () => (vo
+      ? waveformBarsSlice(vo.peaks, vo.sourceDuration, 0, vo.sourceDuration, 120)
+      : []),
+    [vo],
+  )
+  const voPanelBars = useMemo(() => {
+    if (!vo) return []
+    const segments = vo.mode === 'manual'
+      ? vo.manualClips.map((clip) => ({
+          start: clip.sourceStart,
+          end: clip.sourceEnd,
+          gain: clip.gain,
+          silence: clip.silence,
+        }))
+      : vo.committedSegments ?? [{ start: 0, end: vo.sourceDuration }]
+    return waveformBarsFromSegments(vo.peaks, vo.sourceDuration, segments, 320)
+  }, [vo])
   const voClipBars = useMemo(() => {
     const map = new Map<string, number[]>()
     if (!vo || vo.peaks.length === 0) return map
@@ -2040,7 +2246,7 @@ export function OneSheetPage() {
               >
                 <span className="one-sheet-material-thumb audio">
                   <span className="one-sheet-mini-wave" aria-hidden="true">
-                    <FilledWave style={waveStyle} peaks={waveformBarsSlice(vo.peaks, vo.sourceDuration, 0, vo.sourceDuration, 120)} />
+                    <FilledWave style={waveStyle} peaks={materialVoBars} />
                   </span>
                 </span>
                 <span className="one-sheet-material-meta">
@@ -2112,17 +2318,49 @@ export function OneSheetPage() {
                 )}
               </div>
             )}
-            {activeLine && project.captionStyle.useCaption && !tracks.caption.hidden && (
+            {activeChunk && project.captionStyle.useCaption && !tracks.caption.hidden && (
               <div
                 className="one-sheet-caption-overlay"
                 data-testid="caption-overlay"
+                data-word-count={activeChunk.words.length}
                 style={{
                   top: `${project.captionStyle.yPercent}%`,
                   left: `${project.captionStyle.xPercent}%`,
-                  transform: `translate(-50%, -50%) scale(${project.captionStyle.scalePercent / 100})`,
+                  transform: `translate(${
+                    project.captionStyle.align === 'kiri' ? '0%'
+                      : project.captionStyle.align === 'kanan' ? '-100%' : '-50%'
+                  }, -50%)`,
+                  textAlign: project.captionStyle.align === 'kiri'
+                    ? 'left'
+                    : project.captionStyle.align === 'kanan' ? 'right' : 'center',
+                  fontFamily: captionVisual.fontFamily,
+                  fontWeight: captionVisual.fontWeight,
+                  // cqw = persen lebar panggung 9:16, jadi ukuran
+                  // preview sebanding hasil render 1080px dan tidak
+                  // membengkak mengikuti lebar jendela aplikasi.
+                  fontSize: `${8.9 * captionVisual.sizeScale
+                    * project.captionStyle.scalePercent / 100}cqw`,
+                  letterSpacing: `${captionVisual.letterSpacing / 14}em`,
+                  textTransform: captionVisual.uppercase ? 'uppercase' : 'none',
+                  color: captionVisual.textColor,
+                  background: captionVisual.boxColor ?? 'transparent',
+                  textShadow: captionVisual.boxColor
+                    ? undefined
+                    : '0 2px 0 rgba(0,0,0,0.85), 2px 0 0 rgba(0,0,0,0.85), -2px 0 0 rgba(0,0,0,0.85), 0 -2px 0 rgba(0,0,0,0.85)',
                 }}
               >
-                {activeLine.text}
+                {activeChunk.words.map((word, index) => (
+                  <span
+                    key={`${word.start}-${index}`}
+                    style={captionVisual.emphasis !== 'none'
+                      && project.playheadSeconds >= word.start
+                      && project.playheadSeconds < word.end
+                      ? { color: captionVisual.highlightColor }
+                      : undefined}
+                  >
+                    {index > 0 ? ' ' : ''}{word.word}
+                  </span>
+                ))}
               </div>
             )}
             <div className="one-sheet-safe-zone" data-testid="preview-safe-zone" aria-hidden="true">
@@ -2153,7 +2391,7 @@ export function OneSheetPage() {
             <button type="button" title="Ke akhir (End)" onClick={() => seek(total)}>
               <SkipForward size={18} />
             </button>
-            <span className="one-sheet-clock" data-testid="playhead-time">
+            <span ref={clockRef} className="one-sheet-clock" data-testid="playhead-time">
               {formatScrubTime(project.playheadSeconds)} / {formatClock(total)}
             </span>
           </div>
@@ -2353,24 +2591,7 @@ export function OneSheetPage() {
                       const waveDuration = vo.mode === 'manual'
                         ? Math.max(0.01, clipsDuration(vo.manualClips))
                         : Math.max(0.01, voiceOverWorkingSeconds(vo))
-                      const bars = 320
-                      const waveBars = vo.mode === 'manual'
-                        ? waveformBarsFromSegments(
-                            vo.peaks, vo.sourceDuration,
-                            vo.manualClips.map((clip) => ({
-                              start: clip.sourceStart,
-                              end: clip.sourceEnd,
-                              gain: clip.gain,
-                              silence: clip.silence,
-                            })),
-                            bars,
-                          )
-                        : waveformBarsFromSegments(
-                            vo.peaks, vo.sourceDuration,
-                            vo.committedSegments
-                              ?? [{ start: 0, end: vo.sourceDuration }],
-                            bars,
-                          )
+                      const waveBars = voPanelBars
                       const speed = vo.placement.speed > 0 ? vo.placement.speed : 1
                       const range = project.selection.kind === 'voiceover'
                         ? project.selection.range : null
@@ -2592,72 +2813,88 @@ export function OneSheetPage() {
                   Bakar caption ke hasil render
                 </label>
                 <div className="one-sheet-field">
-                  <span>Model caption</span>
-                  <div className="one-sheet-caption-models" data-testid="caption-models">
-                    {captionPresets.map((preset) => {
-                      const style = captionPresetStyle(preset.id)
-                      const selected = project.captionStyle.presetId === preset.id
-                      const shadows: string[] = []
-                      if (style.outlineWidth > 0) {
-                        const w = style.outlineWidth
-                        shadows.push(
-                          `${w}px 0 0 ${style.outlineColor}`,
-                          `-${w}px 0 0 ${style.outlineColor}`,
-                          `0 ${w}px 0 ${style.outlineColor}`,
-                          `0 -${w}px 0 ${style.outlineColor}`,
-                        )
-                      }
-                      if (style.shadowOffset > 0) {
-                        shadows.push(
-                          `${style.shadowOffset}px ${style.shadowOffset}px 0 ${style.shadowColor ?? 'rgba(0,0,0,0.55)'}`,
-                        )
-                      }
-                      if (style.glowColor) shadows.push(`0 0 10px ${style.glowColor}`)
-                      const highlightStyle: React.CSSProperties = {
-                        color: style.emphasis === 'none' ? undefined : style.highlightColor,
-                        textDecoration: style.emphasis === 'underline_active'
-                          ? `underline ${style.highlightColor} 3px` : undefined,
-                        display: 'inline-block',
-                        transform: style.emphasis === 'scale_active'
-                          ? `scale(${style.emphasisScale})` : undefined,
-                      }
-                      return (
-                        <button
-                          key={preset.id} type="button"
-                          data-testid={`caption-model-${preset.id}`}
-                          aria-pressed={selected}
-                          title={preset.name}
-                          className={selected
-                            ? 'one-sheet-caption-model selected'
-                            : 'one-sheet-caption-model'}
-                          onClick={() => edit({
-                            captionStyle: { ...project.captionStyle, presetId: preset.id },
-                          })}
-                        >
-                          <span className="one-sheet-caption-model-preview">
-                            <span
-                              className="one-sheet-caption-model-sample"
-                              style={{
-                                fontFamily: style.fontFamily,
-                                fontWeight: style.fontWeight,
-                                fontSize: `${Math.round(14 * style.sizeScale)}px`,
-                                letterSpacing: `${style.letterSpacing}px`,
-                                textTransform: style.uppercase ? 'uppercase' : 'none',
-                                color: style.textColor,
-                                background: style.boxColor ?? 'transparent',
-                                textShadow: shadows.join(', ') || undefined,
-                              }}
-                            >
-                              Cukur <span style={highlightStyle}>gampang</span>
-                            </span>
-                          </span>
-                          <span className="one-sheet-caption-model-name">
-                            {selected ? '✓ ' : ''}{preset.name}
-                          </span>
-                        </button>
-                      )
-                    })}
+                  <span>
+                    Kata per caption: {project.captionStyle.wordsPerCaption} kata
+                  </span>
+                  <div
+                    className="one-sheet-caption-words"
+                    role="group" aria-label="Jumlah kata per caption"
+                    data-testid="caption-words"
+                  >
+                    {[1, 2, 3, 4, 5, 6, 7].map((count) => (
+                      <button
+                        key={count} type="button"
+                        data-testid={`caption-words-${count}`}
+                        aria-pressed={project.captionStyle.wordsPerCaption === count}
+                        className={project.captionStyle.wordsPerCaption === count
+                          ? 'active' : ''}
+                        onClick={() => updateCaptionStyle({ wordsPerCaption: count })}
+                      >
+                        {count}
+                      </button>
+                    ))}
                   </div>
+                  <small className="one-sheet-hint">
+                    Preview, blok timeline, dan hasil render langsung
+                    terpecah {project.captionStyle.wordsPerCaption} kata.
+                  </small>
+                </div>
+                <label className="one-sheet-field">
+                  Ukuran teks {project.captionStyle.scalePercent}%
+                  <input
+                    type="range" min={50} max={140} step={5}
+                    value={project.captionStyle.scalePercent}
+                    data-testid="caption-scale"
+                    onChange={(e) => updateCaptionStyle({
+                      scalePercent: Number(e.target.value),
+                    })}
+                  />
+                </label>
+                <label className="one-sheet-field">
+                  Posisi vertikal {project.captionStyle.yPercent}%
+                  <input
+                    type="range" min={15} max={62} step={1}
+                    value={project.captionStyle.yPercent}
+                    data-testid="caption-y"
+                    onChange={(e) => updateCaptionStyle({
+                      yPercent: Number(e.target.value),
+                    })}
+                  />
+                </label>
+                <label className="one-sheet-field">
+                  Posisi horizontal {project.captionStyle.xPercent}%
+                  <input
+                    type="range" min={20} max={80} step={1}
+                    value={project.captionStyle.xPercent}
+                    data-testid="caption-x"
+                    onChange={(e) => updateCaptionStyle({
+                      xPercent: Number(e.target.value),
+                    })}
+                  />
+                </label>
+                <div className="one-sheet-field">
+                  <span>Perataan teks</span>
+                  <div className="one-sheet-caption-words" role="group" aria-label="Perataan caption">
+                    {(['kiri', 'tengah', 'kanan'] as CaptionAlign[]).map((align) => (
+                      <button
+                        key={align} type="button"
+                        data-testid={`caption-align-${align}`}
+                        aria-pressed={project.captionStyle.align === align}
+                        className={project.captionStyle.align === align ? 'active' : ''}
+                        onClick={() => updateCaptionStyle({ align })}
+                      >
+                        {align}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="one-sheet-field">
+                  <span>Model caption</span>
+                  <CaptionModelGrid
+                    presets={captionPresets}
+                    selectedId={project.captionStyle.presetId}
+                    onSelect={selectCaptionPreset}
+                  />
                 </div>
                 <div className="one-sheet-row">
                   <label className="one-sheet-check">
@@ -2689,27 +2926,9 @@ export function OneSheetPage() {
                     ))}
                   </select>
                 </div>
-                <label className="one-sheet-field">
-                  Posisi vertikal {project.captionStyle.yPercent}%
-                  <input
-                    type="range" min={15} max={64} step={1} value={project.captionStyle.yPercent}
-                    onChange={(e) => edit({
-                      captionStyle: { ...project.captionStyle, yPercent: Number(e.target.value) },
-                    })}
-                  />
-                </label>
-                <label className="one-sheet-field">
-                  Ukuran teks {project.captionStyle.scalePercent}%
-                  <input
-                    type="range" min={50} max={180} step={5} value={project.captionStyle.scalePercent}
-                    data-testid="caption-scale"
-                    onChange={(e) => edit({
-                      captionStyle: { ...project.captionStyle, scalePercent: Number(e.target.value) },
-                    })}
-                  />
-                </label>
                 <p className="one-sheet-hint">
-                  Di atas 65% masuk zona keranjang produk, jadi dibatasi 64%.
+                  Posisi dibatasi 62% supaya caption selesai di atas
+                  zona keranjang 65% dan tidak menutup produk.
                 </p>
               </div>
           </section>
@@ -2730,15 +2949,21 @@ export function OneSheetPage() {
                     className={activeLine?.id === line.id ? 'one-sheet-line active' : 'one-sheet-line'}
                     data-testid={`caption-line-${line.id}`}
                   >
-                    <button type="button" className="one-sheet-line-time" onClick={() => seek(line.start)}>
+                    <button
+                      type="button"
+                      className="one-sheet-line-time"
+                      onClick={() => seek(line.start)}
+                    >
                       {formatClock(line.start)}
                     </button>
                     <input
                       value={line.text}
-                      onChange={(e) => edit({
-                        transcript: project.transcript.map((item) =>
-                          item.id === line.id ? withCorrectedText(item, e.target.value) : item,
-                        ),
+                      onChange={(event) => edit({
+                        transcript: project.transcript.map((item) => (
+                          item.id === line.id
+                            ? withCorrectedText(item, event.target.value)
+                            : item
+                        )),
                       })}
                     />
                   </div>
@@ -2750,17 +2975,26 @@ export function OneSheetPage() {
       </div>
 
       <div
-        className="one-sheet-timeline-divider" data-testid="timeline-divider"
-        role="slider" tabIndex={0} aria-label="Tinggi timeline, seret naik atau turun"
+        className="one-sheet-timeline-divider"
+        data-testid="timeline-divider"
+        role="slider"
+        tabIndex={0}
+        aria-label="Tinggi timeline, seret naik atau turun"
         aria-valuemin={Math.round(TIMELINE_SCALE_MIN * 100)}
         aria-valuemax={Math.round(TIMELINE_SCALE_MAX * 100)}
         aria-valuenow={Math.round(timelineScale * 100)}
         title="Seret naik/turun: tinggi timeline (dobel klik = ukuran awal)"
         onPointerDown={startTimelineResize}
         onDoubleClick={() => applyTimelineScale(TIMELINE_SCALE_DEFAULT, true)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowUp') { e.preventDefault(); applyTimelineScale(timelineScale + 0.1, true) }
-          if (e.key === 'ArrowDown') { e.preventDefault(); applyTimelineScale(timelineScale - 0.1, true) }
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowUp') {
+            event.preventDefault()
+            applyTimelineScale(timelineScale + 0.1, true)
+          }
+          if (event.key === 'ArrowDown') {
+            event.preventDefault()
+            applyTimelineScale(timelineScale - 0.1, true)
+          }
         }}
       >
         <span className="one-sheet-divider-grip" aria-hidden="true" />
@@ -2770,7 +3004,9 @@ export function OneSheetPage() {
         <div className="one-sheet-timeline-tools">
           <span className="one-sheet-sequence" data-testid="sequence-name">
             Sequence: {project.title || 'Tanpa judul'}
-            <strong data-testid="sequence-timecode">{formatTimecode(project.playheadSeconds)}</strong>
+            <strong ref={sequenceTimeRef} data-testid="sequence-timecode">
+              {formatTimecode(project.playheadSeconds)}
+            </strong>
           </span>
           <button type="button" title="Potong klip terpilih di playhead (S)" data-testid="tl-cut" onClick={cutAtPlayhead}>
             <Scissors size={16} />
@@ -2800,7 +3036,7 @@ export function OneSheetPage() {
             data-testid="tl-snapping"
             aria-pressed={snapping}
             className={snapping ? 'active' : ''}
-            onClick={() => setSnapping((v) => !v)}
+            onClick={() => setSnapping((value) => !value)}
           >
             <Magnet size={16} />
           </button>
@@ -2810,7 +3046,7 @@ export function OneSheetPage() {
           <input
             type="range" min={1} max={40} step={0.5} value={zoom}
             data-testid="tl-zoom-slider" aria-label="Zoom timeline"
-            onChange={(e) => setZoom(Number(e.target.value), project.playheadSeconds)}
+            onChange={(event) => setZoom(Number(event.target.value), project.playheadSeconds)}
           />
           <button type="button" title="Zoom masuk (+ / Ctrl+scroll di timeline)" data-testid="tl-zoom-in" onClick={() => setZoom(zoom * 1.5, project.playheadSeconds)}>
             <Plus size={16} />
@@ -2825,10 +3061,8 @@ export function OneSheetPage() {
           <label className="one-sheet-wave-style" title="Gaya waveform semua lane audio dan panel Audio">
             Waveform
             <select
-              data-testid="wave-style"
-              aria-label="Gaya waveform"
-              value={waveStyle}
-              onChange={(e) => chooseWaveStyle(e.target.value as WaveformStyle)}
+              data-testid="wave-style" aria-label="Gaya waveform" value={waveStyle}
+              onChange={(event) => chooseWaveStyle(event.target.value as WaveformStyle)}
             >
               {WAVE_STYLES.map((item) => (
                 <option key={item.id} value={item.id} title={item.title}>{item.label}</option>
@@ -2840,24 +3074,23 @@ export function OneSheetPage() {
         <div className="one-sheet-timeline premiere" data-tool={tool}>
           <div className="one-sheet-tools-col" role="toolbar" aria-label="Alat timeline">
             <span className="one-sheet-tools-spacer" />
-            {([
-              ['selection', 'Selection (V): pilih klip', MousePointer2],
-              ['blade', 'Razor (C): klik klip video/audio/caption untuk memotong di titik itu', Scissors],
-              ['trim', 'Trim (T): seret tepi klip video/audio/caption', Square],
-              ['hand', 'Hand (H): seret untuk menggeser timeline', Hand],
-              ['zoom', 'Zoom (Z): klik perbesar, Alt+klik perkecil', ZoomIn],
-            ] as const).map(([id, title, Icon]) => (
-              <button
-                key={id} type="button" title={title}
-                data-testid={`tool-${id}`}
-                aria-pressed={tool === id}
-                className={tool === id ? 'active' : ''}
-                onClick={() => setTool(id)}
-              >
-                <Icon size={15} />
-              </button>
-            ))}
+            <button type="button" title="Selection (V): pilih klip" data-testid="tool-selection" aria-pressed={tool === 'selection'} className={tool === 'selection' ? 'active' : ''} onClick={() => setTool('selection')}>
+              <MousePointer2 size={15} />
+            </button>
+            <button type="button" title="Razor (C): klik klip video/audio/caption untuk memotong di titik itu" data-testid="tool-blade" aria-pressed={tool === 'blade'} className={tool === 'blade' ? 'active' : ''} onClick={() => setTool('blade')}>
+              <Scissors size={15} />
+            </button>
+            <button type="button" title="Trim (T): seret tepi klip video/audio/caption" data-testid="tool-trim" aria-pressed={tool === 'trim'} className={tool === 'trim' ? 'active' : ''} onClick={() => setTool('trim')}>
+              <Square size={15} />
+            </button>
+            <button type="button" title="Hand (H): seret untuk menggeser timeline" data-testid="tool-hand" aria-pressed={tool === 'hand'} className={tool === 'hand' ? 'active' : ''} onClick={() => setTool('hand')}>
+              <Hand size={15} />
+            </button>
+            <button type="button" title="Zoom (Z): klik perbesar, Alt+klik perkecil" data-testid="tool-zoom" aria-pressed={tool === 'zoom'} className={tool === 'zoom' ? 'active' : ''} onClick={() => setTool('zoom')}>
+              <ZoomIn size={15} />
+            </button>
           </div>
+
           <div className="one-sheet-headers">
             <span className="one-sheet-header ruler" />
             {TRACK_ORDER.map((track) => {
@@ -2921,72 +3154,81 @@ export function OneSheetPage() {
               )
             })}
           </div>
+
           <div className="one-sheet-viewport-wrap">
-          <div
-            className="one-sheet-viewport" ref={timelineRef}
-            data-testid="timeline-viewport"
-            onScroll={(event) => setTimelineScroll(event.currentTarget.scrollLeft)}
-          >
             <div
-              className="one-sheet-inner"
-              ref={timelineInnerRef}
-              data-testid="timeline-inner"
-              style={{ width: `${zoom * 100}%` }}
+              className="one-sheet-viewport"
+              ref={timelineRef}
+              data-testid="timeline-viewport"
+              onScroll={(event) => setTimelineScroll(event.currentTarget.scrollLeft)}
             >
               <div
-                className="one-sheet-ruler"
-                data-testid="timeline-ruler"
-                title="Klik atau seret untuk memindah playhead"
-                onPointerDown={beginScrub}
-                onPointerMove={moveScrub}
-                onPointerUp={endScrub}
-                onPointerCancel={endScrub}
+                className="one-sheet-inner"
+                ref={timelineInnerRef}
+                data-testid="timeline-inner"
+                style={{ width: `${zoom * 100}%` }}
               >
-                {rulerTicks.map((t) => (
-                  <span key={t} className="one-sheet-tick" style={{ left: percent(t) }}>
-                    {formatTimecode(t)}
-                  </span>
-                ))}
-              </div>
+                <div
+                  className="one-sheet-ruler"
+                  data-testid="timeline-ruler"
+                  title="Klik atau seret untuk memindah playhead"
+                  onPointerDown={beginScrub}
+                  onPointerMove={moveScrub}
+                  onPointerUp={endScrub}
+                  onPointerCancel={endScrub}
+                >
+                  {rulerTicks.map((tick) => (
+                    <span key={tick} className="one-sheet-tick" style={{ left: percent(tick) }}>
+                      {formatTimecode(tick)}
+                    </span>
+                  ))}
+                </div>
 
-              <div
-                className={`one-sheet-track caption${tracks.caption.hidden ? ' track-hidden' : ''}${tracks.caption.locked ? ' track-locked' : ''}`}
-                data-testid="lane-caption" onPointerDown={laneSeek}
-              >
-                {project.transcript.map((line) => (
+                <div
+                  className={`one-sheet-track caption${tracks.caption.hidden ? ' track-hidden' : ''}${tracks.caption.locked ? ' track-locked' : ''}`}
+                  data-testid="lane-caption" onPointerDown={laneSeek}
+                >
+                {captionTimelineBlocks.map(({ chunk, lineId, isFirst, isLast }) => (
                   <button
-                    key={line.id} type="button"
-                    className={`one-sheet-block caption${activeLine?.id === line.id ? ' active' : ''}${isClipSelected('caption', line.id) ? ' selected' : ''}`}
-                    data-testid={`caption-block-${line.id}`}
+                    key={chunk.id} type="button"
+                    className={`one-sheet-block caption${activeChunk?.id === chunk.id ? ' active' : ''}${isClipSelected('caption', lineId) ? ' selected' : ''}`}
+                    data-testid={`caption-block-${chunk.id}`}
+                    data-segment-id={lineId}
+                    data-word-count={chunk.words.length}
+                    title={chunk.text}
                     style={{
-                      left: percent(line.start),
-                      width: widthPercent(Math.max(0.2, line.end - line.start)),
+                      left: percent(chunk.start),
+                      width: widthPercent(Math.max(0.05, chunk.end - chunk.start)),
                     }}
-                    aria-pressed={isClipSelected('caption', line.id)}
+                    aria-pressed={isClipSelected('caption', lineId)}
                     onPointerDown={(event) => {
                       if (toolRef.current === 'hand' || toolRef.current === 'zoom' || toolRef.current === 'blade') return
                       event.stopPropagation()
                       const rect = event.currentTarget.getBoundingClientRect()
                       const ratio = rect.width > 0 ? Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width)) : 0
-                      selectClip('caption', line.id, event.shiftKey, line.start + ratio * (line.end - line.start))
+                      selectClip('caption', lineId, event.shiftKey, chunk.start + ratio * (chunk.end - chunk.start))
                     }}
                   >
-                    {line.text}
-                    <span
-                      className="one-sheet-trim-handle left"
-                      data-testid={`caption-trim-left-${line.id}`}
-                      title="Seret untuk trim awal caption"
-                      onPointerDown={(event) => beginClipTrim(event, 'caption', line.id, 'left')}
-                    />
-                    <span
-                      className="one-sheet-trim-handle right"
-                      data-testid={`caption-trim-right-${line.id}`}
-                      title="Seret untuk trim akhir caption"
-                      onPointerDown={(event) => beginClipTrim(event, 'caption', line.id, 'right')}
-                    />
+                    {chunk.text}
+                    {isFirst && (
+                      <span
+                        className="one-sheet-trim-handle left"
+                        data-testid={`caption-trim-left-${lineId}`}
+                        title="Seret untuk trim awal caption"
+                        onPointerDown={(event) => beginClipTrim(event, 'caption', lineId, 'left')}
+                      />
+                    )}
+                    {isLast && (
+                      <span
+                        className="one-sheet-trim-handle right"
+                        data-testid={`caption-trim-right-${lineId}`}
+                        title="Seret untuk trim akhir caption"
+                        onPointerDown={(event) => beginClipTrim(event, 'caption', lineId, 'right')}
+                      />
+                    )}
                   </button>
                 ))}
-              </div>
+                </div>
 
               <div
                 className={`one-sheet-track video${tracks.video.hidden ? ' track-hidden' : ''}${tracks.video.locked ? ' track-locked' : ''}`}

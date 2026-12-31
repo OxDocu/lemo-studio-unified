@@ -89,6 +89,8 @@ export interface RenderCaptionVideoRequest extends CaptionPlacement {
   animationId: string
   /** Id animasi kotak hidup; 'kotak-diam' = kotak model apa adanya. */
   boxAnimationId: string
+  /** Kata per caption 1-7; kosong = bawaan model. */
+  wordsPerCaption?: number
 }
 
 export interface RenderCaptionVideoResult {
@@ -118,6 +120,7 @@ export function renderCaptionAssPlaced(options: {
   useAnimation: boolean
   animationId: string
   boxAnimationId: string
+  wordsPerCaption?: number
 } & CaptionPlacement): Promise<string> {
   return invoke<string>('render_caption_ass_placed', { ...options })
 }

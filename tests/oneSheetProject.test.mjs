@@ -3,6 +3,8 @@ import test from 'node:test'
 import {
   activeCaptionSegment,
   applyProjectEdit,
+  captionChunkAtTime,
+  captionChunks,
   clampPlayhead,
   createOneSheetProject,
   loadMusic,
@@ -397,4 +399,68 @@ test('caption: razor membelah kata, trim membuang kata luar, duplikat geser', ()
   assert.equal(dup.transcript.length, 4)
   near(dup.transcript[1].start, 2)
   near(dup.transcript[1].words[0].start, 2)
+})
+
+
+test('caption per kata: pilihan 1/2/3/4/7 memecah global lintas segmen', () => {
+  const words = ['Pakai', 'audio', 'splitter', 'bentukku', '3,5mm', 'ini', 'aja', 'satu', 'sisi', 'buat', 'colokan', 'mikrofon', 'satunya', 'lagi']
+  const transcript = [
+    {
+      id: 's1', start: 0, end: 5, text: words.slice(0, 5).join(' '),
+      words: words.slice(0, 5).map((word, i) => ({ word, start: i, end: i + 0.9 })),
+    },
+    {
+      id: 's2', start: 5, end: 14, text: words.slice(5).join(' '),
+      words: words.slice(5).map((word, i) => ({ word, start: i + 5, end: i + 5.9 })),
+    },
+  ]
+  const expected = {
+    1: words,
+    2: ['Pakai audio', 'splitter bentukku', '3,5mm ini', 'aja satu', 'sisi buat', 'colokan mikrofon', 'satunya lagi'],
+    3: ['Pakai audio splitter', 'bentukku 3,5mm ini', 'aja satu sisi', 'buat colokan mikrofon', 'satunya lagi'],
+    4: ['Pakai audio splitter bentukku', '3,5mm ini aja satu', 'sisi buat colokan mikrofon', 'satunya lagi'],
+    7: ['Pakai audio splitter bentukku 3,5mm ini aja', 'satu sisi buat colokan mikrofon satunya lagi'],
+  }
+  for (const count of [1, 2, 3, 4, 7]) {
+    const chunks = captionChunks(transcript, count)
+    assert.deepEqual(chunks.map((chunk) => chunk.text), expected[count])
+    assert.ok(chunks.every((chunk) => chunk.words.length <= count))
+  }
+  // Chunk 4 kata kedua melintasi batas segmen s1 -> s2.
+  const four = captionChunks(transcript, 4)
+  near(four[1].start, 4)
+  near(four[1].end, 7.9)
+  assert.equal(captionChunkAtTime(four, 5.2).text, '3,5mm ini aja satu')
+  assert.equal(captionChunkAtTime(four, 14), null)
+})
+
+test('caption per kata: segmen tanpa timing kata disebar proporsional', () => {
+  const chunks = captionChunks([
+    { id: 's1', start: 2, end: 6, text: 'satu dua tiga empat', words: [] },
+  ], 2)
+  assert.deepEqual(chunks.map((chunk) => chunk.text), ['satu dua', 'tiga empat'])
+  near(chunks[0].start, 2)
+  near(chunks[0].end, 4)
+  near(chunks[1].start, 4)
+  near(chunks[1].end, 6)
+})
+
+test('caption style bawaan dan normalisasi aman di atas zona keranjang', () => {
+  const p = createOneSheetProject()
+  assert.equal(p.captionStyle.wordsPerCaption, 4)
+  assert.equal(p.captionStyle.scalePercent, 85)
+  assert.equal(p.captionStyle.yPercent, 58)
+  const edited = applyProjectEdit(p, {
+    captionStyle: {
+      ...p.captionStyle,
+      wordsPerCaption: 99,
+      scalePercent: 999,
+      xPercent: -50,
+      yPercent: 99,
+    },
+  })
+  assert.equal(edited.captionStyle.wordsPerCaption, 7)
+  assert.equal(edited.captionStyle.scalePercent, 140)
+  assert.equal(edited.captionStyle.xPercent, 20)
+  assert.equal(edited.captionStyle.yPercent, 62)
 })

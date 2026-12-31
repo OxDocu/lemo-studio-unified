@@ -10,7 +10,7 @@ use caption_core::{
     plain_caption_preset, render_ass_with_preset,
     render_text_animation_ass as render_text_animation, setup_work_dir, text_animation_presets,
     CaptionAlignment, CaptionPosition, PresetOptions, TextAnimationOptions, TextAnimationPreset,
-    VideoGeometry, Word, WorkDirGuard,
+    VideoGeometry, Word, WordsPerLine, WorkDirGuard,
 };
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -52,6 +52,8 @@ pub struct CaptionSwitches {
     pub animation_id: Option<String>,
     /// Id animasi kotak hidup; None = kotak diam.
     pub box_animation_id: Option<String>,
+    /// Pilihan kata per caption 1..=7; None = bawaan model.
+    pub words_per_caption: Option<WordsPerLine>,
 }
 
 /// Id animasi kotak yang dikenal UI + caption-core.
@@ -69,6 +71,7 @@ impl Default for CaptionSwitches {
             use_model: true,
             animation_id: None,
             box_animation_id: None,
+            words_per_caption: None,
         }
     }
 }
@@ -79,6 +82,7 @@ impl CaptionSwitches {
         use_animation: bool,
         animation_id: &str,
         box_animation_id: &str,
+        words_per_caption: Option<u8>,
     ) -> Result<Self, String> {
         let animation_id = if use_animation {
             let id = animation_id.trim();
@@ -101,10 +105,14 @@ impl CaptionSwitches {
                 "Animasi kotak \"{box_id}\" tidak dikenal. Pilih animasi kotak dari chip dulu."
             ));
         };
+        let words_per_caption = words_per_caption
+            .map(WordsPerLine::from_count)
+            .transpose()?;
         Ok(Self {
             use_model,
             animation_id,
             box_animation_id,
+            words_per_caption,
         })
     }
 }
@@ -164,10 +172,12 @@ fn render_ass_placed_from_words_json(
     } else {
         find_preset(preset_id)?
     };
-    let effective_words_per_line = if switches.use_model {
-        preset.words_per_line_enum()?
-    } else {
-        plain_caption_preset().words_per_line_enum()?
+    // Pilihan pengguna menang atas bawaan model, termasuk saat model
+    // mati: 1 kata berarti benar-benar satu kata tampil di render.
+    let effective_words_per_line = match switches.words_per_caption {
+        Some(words) => words,
+        None if switches.use_model => preset.words_per_line_enum()?,
+        None => plain_caption_preset().words_per_line_enum()?,
     };
     let groups = group_words(&words, effective_words_per_line);
     Ok(render_ass_with_preset(
@@ -179,6 +189,7 @@ fn render_ass_placed_from_words_json(
             use_model: switches.use_model,
             text_animation: switches.animation_id.clone(),
             box_animation: switches.box_animation_id.clone(),
+            words_per_line: Some(effective_words_per_line),
             ..PresetOptions::default()
         },
     ))
@@ -215,10 +226,17 @@ pub fn prepare_caption_ass_dir(
     use_animation: bool,
     animation_id: &str,
     box_animation_id: &str,
+    words_per_caption: Option<u8>,
 ) -> Result<CaptionAssDir, String> {
     let position = caption_position_from_input(x_percent, y_percent, align, scale_percent)?;
     let switches =
-        CaptionSwitches::from_input(use_model, use_animation, animation_id, box_animation_id)?;
+        CaptionSwitches::from_input(
+        use_model,
+        use_animation,
+        animation_id,
+        box_animation_id,
+        words_per_caption,
+    )?;
     let ass = render_ass_placed_from_words_json(
         words_json,
         preset_id,
@@ -369,6 +387,9 @@ pub struct CaptionRenderRequest {
     /// Id animasi kotak hidup (sorotan-berjalan, dst.); kosong/diam = tanpa.
     #[serde(default)]
     pub box_animation_id: String,
+    /// Kata per caption 1..=7; kosong = bawaan model.
+    #[serde(default)]
+    pub words_per_caption: Option<u8>,
 }
 
 fn default_true() -> bool {
@@ -584,6 +605,7 @@ fn validate_caption_render_request(request: &CaptionRenderRequest) -> Result<(),
         request.use_animation,
         &request.animation_id,
         &request.box_animation_id,
+        request.words_per_caption,
     )?;
     Ok(())
 }
@@ -767,6 +789,7 @@ pub fn render_caption_video_inner(
         request.use_animation,
         &request.animation_id,
         &request.box_animation_id,
+        request.words_per_caption,
     )?;
     let ass = render_ass_placed_from_words_json(
         &request.words_json,
@@ -902,10 +925,16 @@ pub fn render_caption_ass_placed(
     use_animation: bool,
     animation_id: String,
     box_animation_id: String,
+    words_per_caption: Option<u8>,
 ) -> Result<String, String> {
     let position = caption_position_from_input(x_percent, y_percent, &align, scale_percent)?;
-    let switches =
-        CaptionSwitches::from_input(use_model, use_animation, &animation_id, &box_animation_id)?;
+    let switches = CaptionSwitches::from_input(
+        use_model,
+        use_animation,
+        &animation_id,
+        &box_animation_id,
+        words_per_caption,
+    )?;
     render_ass_placed_from_words_json(
         &words_json,
         &preset_id,
@@ -1044,21 +1073,43 @@ mod tests {
     fn saklar_kombinasi_render_ass() {
         let position = caption_position_from_input(45.0, 58.0, "tengah", 100.0).unwrap();
         // Keduanya: kotak merah + mesin tik per kata.
-        let switches = super::CaptionSwitches::from_input(true, true, "typewriter", "kotak-memanjang").unwrap();
+        let switches = super::CaptionSwitches::from_input(true, true, "typewriter", "kotak-memanjang", None).unwrap();
         let ass = render_ass_placed_from_words_json(
             WORDS_JSON, "kata-kotak-merah", 1080, 1920, Some(position), &switches,
         ).unwrap();
         assert!(ass.contains("S|"), "{ass}");
         assert!(ass.contains("SEPATU"), "{ass}");
         // Animasi saja: gaya polos, preset boleh kosong.
-        let switches = super::CaptionSwitches::from_input(false, true, "pop", "").unwrap();
+        let switches = super::CaptionSwitches::from_input(false, true, "pop", "", None).unwrap();
         let ass = render_ass_placed_from_words_json(
             WORDS_JSON, "", 1080, 1920, Some(position), &switches,
         ).unwrap();
         assert!(ass.contains("sepatu kotor langsung"), "{ass}");
         // Animasi tidak dikenal ditolak; saklar mati tidak peduli id.
-        assert!(super::CaptionSwitches::from_input(true, true, "tidak-ada", "").is_err());
-        assert!(super::CaptionSwitches::from_input(true, false, "tidak-ada", "kotak-diam").is_ok());
+        assert!(super::CaptionSwitches::from_input(true, true, "tidak-ada", "", None).is_err());
+        assert!(super::CaptionSwitches::from_input(true, false, "tidak-ada", "kotak-diam", None).is_ok());
+        // Pilihan 1/2/3 kata menang atas bawaan model (3 kata).
+        let render_count = |count: u8| {
+            let switches = super::CaptionSwitches::from_input(
+                true, false, "", "", Some(count),
+            ).unwrap();
+            render_ass_placed_from_words_json(
+                WORDS_JSON, "stabilo-lime", 1080, 1920, Some(position), &switches,
+            ).unwrap()
+        };
+        let one = render_count(1);
+        assert_eq!(one.matches("Dialogue:").count(), 4, "{one}");
+        assert!(!one.contains("sepatu kotor"), "{one}");
+        let two = render_count(2);
+        assert_eq!(two.matches("Dialogue:").count(), 2, "{two}");
+        assert!(two.contains("sepatu kotor"), "{two}");
+        assert!(!two.contains("kotor langsung"), "{two}");
+        let three = render_count(3);
+        assert!(three.contains("sepatu kotor langsung"), "{three}");
+        assert!(!three.contains("langsung bersih"), "{three}");
+        assert!(super::CaptionSwitches::from_input(
+            true, false, "", "", Some(8),
+        ).is_err());
     }
 
     #[test]

@@ -47,6 +47,10 @@ pub enum WordsPerLine {
     One = 1,
     Two = 2,
     Three = 3,
+    Four = 4,
+    Five = 5,
+    Six = 6,
+    Seven = 7,
     Sentence = 0,
 }
 
@@ -56,7 +60,28 @@ impl WordsPerLine {
             WordsPerLine::One => 1,
             WordsPerLine::Two => 2,
             WordsPerLine::Three => 3,
+            WordsPerLine::Four => 4,
+            WordsPerLine::Five => 5,
+            WordsPerLine::Six => 6,
+            WordsPerLine::Seven => 7,
             WordsPerLine::Sentence => 0,
+        }
+    }
+
+    /// Jumlah kata pilihan pengguna 1..=7; di luar itu ditolak jelas,
+    /// bukan diam-diam diganti preset.
+    pub fn from_count(count: u8) -> Result<Self, String> {
+        match count {
+            1 => Ok(Self::One),
+            2 => Ok(Self::Two),
+            3 => Ok(Self::Three),
+            4 => Ok(Self::Four),
+            5 => Ok(Self::Five),
+            6 => Ok(Self::Six),
+            7 => Ok(Self::Seven),
+            other => Err(format!(
+                "Kata per caption harus 1 sampai 7, dapat {other}."
+            )),
         }
     }
 }

@@ -125,6 +125,8 @@ export interface CaptionStyleState {
   yPercent: number
   align: CaptionAlign
   scalePercent: number
+  /** Jumlah kata yang tampil sekaligus, 1..7 (bawaan 4). */
+  wordsPerCaption: number
 }
 
 export interface OneSheetSelection {
@@ -162,9 +164,40 @@ export const DEFAULT_CAPTION_STYLE: CaptionStyleState = {
   animationId: 'pop',
   boxAnimationId: 'sorotan-berjalan',
   xPercent: 45,
+  // Jangkar tengah caption; dua baris bawaan selesai di atas zona
+  // keranjang 65%, jadi produk di tengah layar tidak tertutup blok besar.
   yPercent: 58,
   align: 'tengah',
-  scalePercent: 100,
+  scalePercent: 85,
+  wordsPerCaption: 4,
+}
+
+export const WORDS_PER_CAPTION_MIN = 1
+export const WORDS_PER_CAPTION_MAX = 7
+
+export function normalizeWordsPerCaption(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_CAPTION_STYLE.wordsPerCaption
+  return Math.min(
+    WORDS_PER_CAPTION_MAX,
+    Math.max(WORDS_PER_CAPTION_MIN, Math.round(value)),
+  )
+}
+
+export function normalizeCaptionStyle(
+  style: CaptionStyleState,
+): CaptionStyleState {
+  const clamp = (value: number, min: number, max: number, fallback: number) =>
+    Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
+  return {
+    ...style,
+    xPercent: clamp(style.xPercent, 20, 80, DEFAULT_CAPTION_STYLE.xPercent),
+    // 62% masih menyisakan ruang dua baris sebelum garis keranjang 65%.
+    yPercent: clamp(style.yPercent, 15, 62, DEFAULT_CAPTION_STYLE.yPercent),
+    scalePercent: clamp(
+      style.scalePercent, 50, 140, DEFAULT_CAPTION_STYLE.scalePercent,
+    ),
+    wordsPerCaption: normalizeWordsPerCaption(style.wordsPerCaption),
+  }
 }
 
 export function defaultVoiceOverClean(): VoiceOverCleanSettings {
@@ -237,7 +270,17 @@ function automaticVoiceOverPlan(vo: VoiceOverState) {
   })
 }
 
+const voiceOverPlanCache = new WeakMap<VoiceOverState, VoiceOverPlan>()
+
 export function voiceOverPlan(vo: VoiceOverState): VoiceOverPlan {
+  const cached = voiceOverPlanCache.get(vo)
+  if (cached) return cached
+  const plan = computeVoiceOverPlan(vo)
+  voiceOverPlanCache.set(vo, plan)
+  return plan
+}
+
+function computeVoiceOverPlan(vo: VoiceOverState): VoiceOverPlan {
   const base = voiceOverBaseSegments(vo)
   const working = manualResultSeconds(base)
   if (vo.mode === 'manual') {
@@ -596,7 +639,18 @@ export function applyProjectEdit(
   patch: Partial<OneSheetProject>,
 ): OneSheetProject {
   let next: OneSheetProject = { ...project, ...patch }
-  if (next.transcript.length > 0 && !next.transcriptStale) {
+  if (patch.captionStyle) {
+    next = { ...next, captionStyle: normalizeCaptionStyle(patch.captionStyle) }
+  }
+  // Geser slider caption/judul/seleksi/zoom tidak mengubah waktu sama
+  // sekali. Melewati pemetaan ulang transkrip di sini membuat kontrol
+  // caption langsung merespons, bukan menunggu JSON.stringify potongan
+  // waktu + signature pada setiap gerakan slider.
+  const timeSafePatch = Object.keys(patch).every((key) => [
+    'captionStyle', 'title', 'selection', 'zoom', 'playheadSeconds',
+    'transcript', 'cover',
+  ].includes(key))
+  if (!timeSafePatch && next.transcript.length > 0 && !next.transcriptStale) {
     const newPieces = transcriptPiecesFor(next)
     const samePieces =
       JSON.stringify(newPieces) === JSON.stringify(project.transcriptPieces)
@@ -1092,6 +1146,57 @@ export function duplicateCaptionClip(
     transcript,
     selection: { kind: 'caption', id: copy.id, range: null },
   })
+}
+
+export interface CaptionChunk {
+  id: string
+  start: number
+  end: number
+  text: string
+  words: { word: string; start: number; end: number }[]
+}
+
+/**
+ * Kelompokkan seluruh kata transkrip menjadi caption pendek, persis
+ * cara backend mengelompokkan kata untuk ASS. Mengelompokkan global
+ * (bukan per segmen) membuat preview dan hasil render berganti teks
+ * pada kata yang sama, termasuk di batas segmen.
+ */
+export function captionChunks(
+  transcript: TranscriptSegment[],
+  wordsPerCaption: number,
+): CaptionChunk[] {
+  const count = normalizeWordsPerCaption(wordsPerCaption)
+  const words = transcript.flatMap((line) => {
+    if (line.words.length > 0) return line.words
+    const tokens = line.text.split(/\s+/).filter(Boolean)
+    const span = Math.max(0.01, line.end - line.start)
+    return tokens.map((word, index) => ({
+      word,
+      start: line.start + (span * index) / Math.max(1, tokens.length),
+      end: line.start + (span * (index + 1)) / Math.max(1, tokens.length),
+    }))
+  }).filter((word) => word.word.trim() && word.end > word.start)
+  const chunks: CaptionChunk[] = []
+  for (let index = 0; index < words.length; index += count) {
+    const group = words.slice(index, index + count)
+    chunks.push({
+      id: `caption-chunk-${index}`,
+      start: group[0].start,
+      end: group[group.length - 1].end,
+      text: group.map((word) => word.word).join(' '),
+      words: group,
+    })
+  }
+  return chunks
+}
+
+export function captionChunkAtTime(
+  chunks: CaptionChunk[],
+  seconds: number,
+): CaptionChunk | null {
+  return chunks.find((chunk) => seconds >= chunk.start && seconds < chunk.end)
+    ?? null
 }
 
 /** Baris caption aktif pada playhead (satu playhead untuk semua). */

@@ -112,12 +112,11 @@ pub struct StylePreset {
 impl StylePreset {
     /// Helper untuk tes/CLI: apakah preset valid (dipanggil lewat `validate`).
     pub fn words_per_line_enum(&self) -> Result<WordsPerLine, String> {
-        match self.words_per_line {
-            1 => Ok(WordsPerLine::One),
-            2 => Ok(WordsPerLine::Two),
-            3 => Ok(WordsPerLine::Three),
-            other => Err(format!("words_per_line harus 1..=3, dapat {other}")),
-        }
+        WordsPerLine::from_count(self.words_per_line)
+            .map_err(|_| format!(
+                "words_per_line harus 1..=7, dapat {}",
+                self.words_per_line
+            ))
     }
 }
 
@@ -235,9 +234,9 @@ pub fn validate_preset(p: &StylePreset) -> Result<(), String> {
     if p.blur > 100 {
         return Err(format!("field 'blur' pada preset '{}' > 100", p.id));
     }
-    if !(1..=3).contains(&p.words_per_line) {
+    if !(1..=7).contains(&p.words_per_line) {
         return Err(format!(
-            "field 'words_per_line' pada preset '{}' harus 1..=3",
+            "field 'words_per_line' pada preset '{}' harus 1..=7",
             p.id
         ));
     }

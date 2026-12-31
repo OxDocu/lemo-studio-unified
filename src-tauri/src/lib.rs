@@ -5502,6 +5502,10 @@ fn default_caption_scale() -> f64 {
     100.0
 }
 
+fn default_words_per_caption() -> u8 {
+    4
+}
+
 /// Render garis waktu sekali jadi MP4 (dengan caption terbakar bila
 /// diminta) langsung masuk Hasil Produksi: folder pilihan pengguna,
 /// nama file otomatis judul-potong-video-durasi-tanggal-jam.mp4,
@@ -5784,6 +5788,8 @@ struct OneSheetRenderRequest {
     align: String,
     #[serde(default = "default_caption_scale")]
     scale_percent: f64,
+    #[serde(default = "default_words_per_caption")]
+    words_per_caption: u8,
     #[serde(default)]
     cover: Option<video_editor::CoverSettings>,
     #[serde(default)]
@@ -6057,6 +6063,7 @@ fn one_sheet_render_inner(
                 request.use_animation,
                 &request.animation_id,
                 &request.box_animation_id,
+                Some(request.words_per_caption),
             )?)
         } else {
             None

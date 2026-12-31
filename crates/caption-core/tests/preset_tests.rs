@@ -49,7 +49,7 @@ fn find_preset_works() {
 #[test]
 fn rejects_bad_words_per_line() {
     let mut p = find_preset("kata-tebal-putih").unwrap();
-    p.words_per_line = 4;
+    p.words_per_line = 8;
     let err = validate_preset(&p).unwrap_err();
     assert!(err.contains("words_per_line"), "pesan: {err}");
 }
