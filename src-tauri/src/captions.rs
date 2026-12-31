@@ -1157,6 +1157,7 @@ mod tests {
             use_animation: false,
             animation_id: String::new(),
             box_animation_id: String::new(),
+            words_per_caption: Some(4),
         }
     }
 

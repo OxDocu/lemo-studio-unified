@@ -5484,6 +5484,8 @@ struct PotongRenderRequest {
     align: String,
     #[serde(default = "default_caption_scale")]
     scale_percent: f64,
+    #[serde(default = "default_words_per_caption")]
+    words_per_caption: u8,
     /// Cuplikan transkrip untuk deskripsi Hasil Produksi (boleh kosong).
     #[serde(default)]
     description: String,
@@ -5622,6 +5624,7 @@ fn potong_render_video_inner(
                 use_animation: request.use_animation,
                 animation_id: request.animation_id.clone(),
                 box_animation_id: request.box_animation_id.clone(),
+                words_per_caption: Some(request.words_per_caption),
             };
             let mut emit_caption = |percent: f64| {
                 emit_potong_progress(app, "caption", 55.0 + percent * 0.45);
