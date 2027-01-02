@@ -7,6 +7,7 @@ import {
   convertMedia,
   formatBytes,
   planBatch,
+  targetFormatLabel,
   type QualityPreset,
 } from '../lib/converter'
 import { pickFiles, pickFolder } from '../lib/filePicker'
@@ -271,7 +272,7 @@ export function ConverterPage() {
                       <strong>{fileNameOf(item.inputPath)}</strong>
                       <span>
                         {plan && plan.sourceFormat
-                          ? `.${plan.sourceFormat.toUpperCase()}${plan.targetFormat ? ` → .${plan.targetFormat.toUpperCase()}` : ''}`
+                          ? `.${plan.sourceFormat.toUpperCase()}${plan.targetFormat ? ` → ${targetFormatLabel(plan.targetFormat)}` : ''}`
                           : ''}
                         {' · '}{STATUS_LABEL[item.status === 'menunggu' && plan?.skipReason ? 'dilewati' : item.status]}
                       </span>

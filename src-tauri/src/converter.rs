@@ -8,7 +8,8 @@
 //!   tingkat kompresi/kecepatan encode-nya).
 //! - Audio input (wav/mp3/m4a/aac/ogg/flac/opus/wma/aiff) dan video
 //!   input (mp4/mov/webm/mkv/avi) dikonversi pakai FFmpeg, termasuk
-//!   ambil suara video jadi WAV/MP3. Output audio: wav/mp3/m4a/aac/ogg.
+//!   ambil suara video jadi WAV 16/24-bit atau MP3. Output audio:
+//!   wav16/wav24/mp3/m4a/aac/ogg (keduanya berakhiran .wav).
 //! - Jenis file dideteksi dari ekstensi input; pasangan format yang
 //!   tidak masuk akal ditolak dengan pesan bahasa Indonesia.
 //! - Preset kualitas: `tinggi` / `standar` / `kecil`.
@@ -22,7 +23,7 @@ use std::process::Command;
 
 pub const IMAGE_FORMATS: [&str; 3] = ["png", "jpg", "webp"];
 /// Format audio yang bisa jadi output.
-pub const AUDIO_FORMATS: [&str; 5] = ["wav", "mp3", "m4a", "aac", "ogg"];
+pub const AUDIO_FORMATS: [&str; 6] = ["wav16", "wav24", "mp3", "m4a", "aac", "ogg"];
 /// Format audio yang diterima sebagai input (lebih luas dari output).
 pub const AUDIO_INPUT_FORMATS: [&str; 9] = [
     "wav", "mp3", "m4a", "aac", "ogg", "flac", "opus", "wma", "aiff",
@@ -84,12 +85,29 @@ pub fn kind_of_format(format: &str) -> Option<MediaKind> {
 }
 
 /// Format tujuan yang masuk akal untuk satu jenis media.
-/// Video juga boleh jadi WAV/MP3 (ambil suaranya saja).
+/// Video juga boleh jadi WAV 16/24-bit atau MP3 (ambil suaranya saja).
 pub fn allowed_targets(kind: MediaKind) -> &'static [&'static str] {
     match kind {
         MediaKind::Image => &IMAGE_FORMATS,
         MediaKind::Audio => &AUDIO_FORMATS,
-        MediaKind::Video => &["mp4", "mov", "webm", "mkv", "wav", "mp3"],
+        MediaKind::Video => &["mp4", "mov", "webm", "mkv", "wav16", "wav24", "mp3"],
+    }
+}
+
+/// Ekstensi file hasil; WAV 16/24-bit sama-sama berakhiran .wav.
+pub fn output_extension(target_format: &str) -> &str {
+    match target_format {
+        "wav16" | "wav24" => "wav",
+        other => other,
+    }
+}
+
+/// Label format tujuan yang enak dibaca pada pesan error.
+pub fn target_format_label(target_format: &str) -> String {
+    match target_format {
+        "wav16" => "WAV 16-bit".to_string(),
+        "wav24" => "WAV 24-bit".to_string(),
+        other => format!(".{}", other.to_uppercase()),
     }
 }
 
@@ -99,7 +117,7 @@ pub struct ConversionPlan {
     pub source_format: String,
     pub target_format: String,
     pub quality: String,
-    /// True bila video -> wav/mp3 (ambil suaranya saja).
+    /// True bila video -> wav16/wav24/mp3 (ambil suaranya saja).
     pub extract_audio: bool,
 }
 
@@ -123,33 +141,40 @@ pub fn plan_conversion(
              video mp4/mov/webm/mkv/avi."
         )
     })?;
-    let target_format = normalize_format(target_format);
-    if target_format.is_empty() {
-        return Err("Pilih dulu format tujuan konversinya.".to_string());
-    }
-    if !allowed_targets(kind).contains(&target_format.as_str()) {
-        let choices = allowed_targets(kind)
-            .iter()
-            .map(|format| format.to_uppercase())
-            .collect::<Vec<_>>()
-            .join(", ");
-        return Err(format!(
-            "File {} .{} tidak bisa diubah jadi .{}. Pilihan yang masuk akal: {}.",
-            kind.label(),
-            source_format,
-            target_format,
-            choices
-        ));
-    }
     let quality = quality.trim().to_ascii_lowercase();
     if !QUALITY_PRESETS.contains(&quality.as_str()) {
         return Err(format!(
             "Preset kualitas \"{quality}\" tidak dikenal. Pilih: Tinggi, Standar, atau Kecil."
         ));
     }
+    let target_format = normalize_format(target_format);
+    if target_format.is_empty() {
+        return Err("Pilih dulu format tujuan konversinya.".to_string());
+    }
+    // Alias lama "wav": ikuti perilaku sebelumnya (Tinggi = 24-bit,
+    // Standar/Kecil = 16-bit) agar pemanggil lama tidak berubah hasil.
+    let target_format = if target_format == "wav" {
+        if quality == "tinggi" { "wav24" } else { "wav16" }.to_string()
+    } else {
+        target_format
+    };
+    if !allowed_targets(kind).contains(&target_format.as_str()) {
+        let choices = allowed_targets(kind)
+            .iter()
+            .map(|format| target_format_label(format))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(format!(
+            "File {} .{} tidak bisa diubah jadi {}. Pilihan yang masuk akal: {}.",
+            kind.label(),
+            source_format,
+            target_format_label(&target_format),
+            choices
+        ));
+    }
     Ok(ConversionPlan {
         kind,
-        extract_audio: kind == MediaKind::Video && matches!(target_format.as_str(), "wav" | "mp3"),
+        extract_audio: kind == MediaKind::Video && matches!(target_format.as_str(), "wav16" | "wav24" | "mp3"),
         source_format,
         target_format,
         quality,
@@ -214,10 +239,11 @@ pub fn ffmpeg_args(plan: &ConversionPlan, input_path: &str, output_path: &str) -
             };
             push(&["-vn", "-c:a", "libvorbis", "-q:a", q]);
         }
-        // Ambil suara video jadi WAV, atau audio -> wav. WAV tanpa
-        // kompresi: paling bersih untuk diedit lagi (mis. suara hujan).
-        (_, "wav") => {
-            let codec = if quality == "tinggi" {
+        // Ambil suara video jadi WAV, atau audio -> WAV. Bit depth
+        // mengikuti pilihan user, bukan preset kualitas: 16-bit umum
+        // dan kompatibel, 24-bit paling bersih untuk diedit lagi.
+        (_, "wav16") | (_, "wav24") => {
+            let codec = if plan.target_format == "wav24" {
                 "pcm_s24le"
             } else {
                 "pcm_s16le"
@@ -409,10 +435,10 @@ fn convert_with_ffmpeg(
             ""
         };
         return Err(format!(
-            "Konversi {} .{} ke .{} gagal.{hint} Pesan terakhir FFmpeg:\n{}",
+            "Konversi {} .{} ke {} gagal.{hint} Pesan terakhir FFmpeg:\n{}",
             plan.kind.label(),
             plan.source_format,
-            plan.target_format,
+            target_format_label(&plan.target_format),
             stderr_tail(&output.stderr)
         ));
     }
@@ -469,20 +495,21 @@ fn validate_paths(request: &ConvertMediaRequest, plan: &ConversionPlan) -> Resul
     if !Path::new(input).is_file() {
         return Err(format!("File input tidak ditemukan: {input}"));
     }
+    let expected_extension = output_extension(&plan.target_format);
     match extension_of(output) {
-        Some(ext) if ext == plan.target_format => {}
+        Some(ext) if ext == expected_extension => {}
         Some(ext) => {
             return Err(format!(
                 "Ekstensi file hasil (.{ext}) tidak cocok dengan format tujuan ({}). \
                  Ganti nama file hasil jadi berakhiran .{}.",
-                plan.target_format.to_uppercase(),
-                plan.target_format
+                target_format_label(&plan.target_format),
+                expected_extension
             ));
         }
         None => {
             return Err(format!(
                 "Nama file hasil harus berakhiran .{} supaya formatnya jelas.",
-                plan.target_format
+                expected_extension
             ));
         }
     }
@@ -579,13 +606,20 @@ mod tests {
     #[test]
     fn video_to_wav_is_audio_extraction() {
         for source in ["hujan1.mp4", "klip.mov", "klip.webm", "klip.mkv", "klip.avi"] {
-            let plan = plan_conversion(source, "wav", "tinggi").unwrap();
-            assert!(plan.extract_audio, "{source}");
-            let args = ffmpeg_args(&plan, source, "suara.wav");
-            assert!(args.windows(2).any(|w| w == ["-map", "0:a:0"]), "{source}");
-            assert!(args.windows(2).any(|w| w == ["-c:a", "pcm_s24le"]), "{source}");
-            assert!(args.iter().any(|arg| arg == "-vn"), "{source}");
+            for (target, codec) in [("wav16", "pcm_s16le"), ("wav24", "pcm_s24le")] {
+                // Bit depth mengikuti pilihan, bukan preset kualitas.
+                let plan = plan_conversion(source, target, "tinggi").unwrap();
+                assert!(plan.extract_audio, "{source} {target}");
+                assert_eq!(output_extension(&plan.target_format), "wav");
+                let args = ffmpeg_args(&plan, source, "suara.wav");
+                assert!(args.windows(2).any(|w| w == ["-map", "0:a:0"]), "{source} {target}");
+                assert!(args.windows(2).any(|w| w == ["-c:a", codec]), "{source} {target}");
+                assert!(args.iter().any(|arg| arg == "-vn"), "{source} {target}");
+            }
         }
+        // Alias lama tetap berperilaku seperti sebelumnya.
+        assert_eq!(plan_conversion("hujan1.mp4", "wav", "tinggi").unwrap().target_format, "wav24");
+        assert_eq!(plan_conversion("hujan1.mp4", "wav", "standar").unwrap().target_format, "wav16");
     }
 
     #[test]
@@ -622,12 +656,18 @@ mod tests {
         assert!(aac.windows(2).any(|w| w == ["-b:a", "192k"]));
         assert!(aac.windows(2).any(|w| w == ["-f", "adts"]));
 
-        let wav = ffmpeg_args(
-            &plan_conversion("a.mp3", "wav", "tinggi").unwrap(),
+        let wav24 = ffmpeg_args(
+            &plan_conversion("a.mp3", "wav24", "standar").unwrap(),
             "a.mp3",
             "a.wav",
         );
-        assert!(wav.windows(2).any(|w| w == ["-c:a", "pcm_s24le"]));
+        assert!(wav24.windows(2).any(|w| w == ["-c:a", "pcm_s24le"]));
+        let wav16 = ffmpeg_args(
+            &plan_conversion("a.mp3", "wav16", "tinggi").unwrap(),
+            "a.mp3",
+            "a.wav",
+        );
+        assert!(wav16.windows(2).any(|w| w == ["-c:a", "pcm_s16le"]));
     }
 
     #[test]

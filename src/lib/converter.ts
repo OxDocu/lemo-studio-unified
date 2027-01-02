@@ -10,7 +10,7 @@ export type MediaKind = 'gambar' | 'audio' | 'video'
 export type QualityPreset = 'tinggi' | 'standar' | 'kecil'
 
 export const IMAGE_FORMATS = ['png', 'jpg', 'webp'] as const
-export const AUDIO_FORMATS = ['wav', 'mp3', 'm4a', 'aac', 'ogg'] as const
+export const AUDIO_FORMATS = ['wav16', 'wav24', 'mp3', 'm4a', 'aac', 'ogg'] as const
 /** Format audio yang diterima sebagai input (lebih luas dari output). */
 export const AUDIO_INPUT_FORMATS = [
   'wav', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'wma', 'aiff', 'aif',
@@ -19,11 +19,11 @@ export const VIDEO_FORMATS = ['mp4', 'mov', 'webm', 'mkv'] as const
 /** Format video yang diterima sebagai input (termasuk AVI lama). */
 export const VIDEO_INPUT_FORMATS = ['mp4', 'mov', 'webm', 'mkv', 'avi'] as const
 
-/** Format tujuan per jenis file; video juga bisa diambil suaranya jadi WAV/MP3. */
+/** Format tujuan per jenis file; video juga bisa diambil suaranya jadi WAV 16/24-bit atau MP3. */
 export const TARGET_FORMATS: Record<MediaKind, string[]> = {
   gambar: [...IMAGE_FORMATS],
   audio: [...AUDIO_FORMATS],
-  video: [...VIDEO_FORMATS, 'wav', 'mp3'],
+  video: [...VIDEO_FORMATS, 'wav16', 'wav24', 'mp3'],
 }
 
 /** Bawaan konverter: kualitas tinggi agar MOV → MP4 tidak turun kelihatan. */
@@ -54,13 +54,25 @@ export function kindOfPath(path: string): MediaKind | null {
 }
 
 /** Nama file hasil yang disarankan: nama input + ekstensi baru. */
+/** Ekstensi file hasil; WAV 16/24-bit sama-sama berakhiran .wav. */
+export function outputExtensionOf(targetFormat: string): string {
+  return targetFormat === 'wav16' || targetFormat === 'wav24' ? 'wav' : targetFormat
+}
+
+/** Label format tujuan yang enak dibaca di antrean. */
+export function targetFormatLabel(targetFormat: string): string {
+  if (targetFormat === 'wav16') return 'WAV 16-bit'
+  if (targetFormat === 'wav24') return 'WAV 24-bit'
+  return `.${targetFormat.toUpperCase()}`
+}
+
 export function suggestedOutputPath(inputPath: string, targetFormat: string): string {
   const trimmed = inputPath.trim()
   if (!trimmed || !targetFormat) return ''
   const dot = trimmed.lastIndexOf('.')
   const slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
   const base = dot > slash ? trimmed.slice(0, dot) : trimmed
-  return `${base}.${targetFormat}`
+  return `${base}.${outputExtensionOf(targetFormat)}`
 }
 
 export interface ConvertMediaRequest {
@@ -101,7 +113,8 @@ export const BATCH_TARGET_OPTIONS: { value: string; label: string }[] = [
   { value: 'mov', label: 'MOV (video)' },
   { value: 'webm', label: 'WEBM (video)' },
   { value: 'mkv', label: 'MKV (video)' },
-  { value: 'wav', label: 'WAV (ambil suara video — paling bersih buat diedit)' },
+  { value: 'wav16', label: 'WAV 16-bit (ambil suara video — umum, kompatibel)' },
+  { value: 'wav24', label: 'WAV 24-bit (ambil suara video — paling bersih buat diedit)' },
   { value: 'mp3', label: 'MP3 (ambil suara video — file lebih kecil)' },
   { value: 'm4a', label: 'M4A (audio)' },
   { value: 'aac', label: 'AAC (audio)' },
@@ -168,7 +181,7 @@ export function planBatch(
     if (!TARGET_FORMATS[kind].includes(targetFormat)) {
       items.push({
         inputPath, kind, sourceFormat, targetFormat, outputPath: '',
-        skipReason: `File ${kind} .${sourceFormat} tidak bisa jadi .${targetFormat}.`,
+        skipReason: `File ${kind} .${sourceFormat} tidak bisa jadi ${targetFormatLabel(targetFormat)}.`,
       })
       continue
     }
@@ -182,7 +195,8 @@ export function planBatch(
     const dir = outputDir.trim() || dirOf(inputPath)
     const sep = separatorOf(dir || inputPath)
     const base = baseNameOf(inputPath)
-    let candidate = dir ? `${dir}${sep}${base}.${targetFormat}` : `${base}.${targetFormat}`
+    const outputExtension = outputExtensionOf(targetFormat)
+    let candidate = dir ? `${dir}${sep}${base}.${outputExtension}` : `${base}.${outputExtension}`
     let suffix = 1
     while (
       candidate.toLowerCase() === inputPath.toLowerCase()
@@ -190,7 +204,7 @@ export function planBatch(
     ) {
       suffix += 1
       const tag = suffix === 2 ? '-hasil' : `-hasil-${suffix - 1}`
-      candidate = dir ? `${dir}${sep}${base}${tag}.${targetFormat}` : `${base}${tag}.${targetFormat}`
+      candidate = dir ? `${dir}${sep}${base}${tag}.${outputExtension}` : `${base}${tag}.${outputExtension}`
     }
     taken.add(candidate.toLowerCase())
     items.push({

@@ -7,6 +7,32 @@ import numpy as np
 import soundfile as sf
 
 
+# FFmpeg menulis WAV 24-bit sebagai WAVE_FORMAT_EXTENSIBLE, yang
+# libsndfile laporkan sebagai WAVEX (bukan WAV). RF64 adalah varian WAV
+# untuk rekaman panjang. Ketiganya wadah WAV yang sah dan harus diterima.
+SUPPORTED_WAV_FORMATS = {"WAV", "WAVEX", "RF64"}
+
+# Subtype WAV umum yang bisa didekode libsndfile menjadi sampel float.
+# Hasil proses tetap ditulis PCM_16/PCM_24 (lihat SUPPORTED_SUBTYPES).
+SUPPORTED_INPUT_SUBTYPES = {
+    "PCM_U8",
+    "PCM_16",
+    "PCM_24",
+    "PCM_32",
+    "FLOAT",
+    "DOUBLE",
+    "ULAW",
+    "ALAW",
+    "IMA_ADPCM",
+    "MS_ADPCM",
+    "GSM610",
+    "G721_32",
+    "NMS_ADPCM_16",
+    "NMS_ADPCM_24",
+    "NMS_ADPCM_32",
+    "MPEG_LAYER_III",
+}
+
 SUPPORTED_SUBTYPES = {"PCM_16", "PCM_24"}
 
 
@@ -29,11 +55,14 @@ def read_wav(path: str | Path) -> AudioBuffer:
     except RuntimeError as exc:
         raise ValueError(f"Unable to read WAV metadata: {exc}") from exc
 
-    if info.format != "WAV":
-        raise ValueError("Input must be a WAV file.")
-    if info.subtype not in SUPPORTED_SUBTYPES:
+    if info.format not in SUPPORTED_WAV_FORMATS:
         raise ValueError(
-            f"Unsupported WAV subtype {info.subtype!r}; use PCM_16 or PCM_24."
+            f"File ini bukan WAV yang bisa dibaca (format {info.format!r})."
+        )
+    if info.subtype not in SUPPORTED_INPUT_SUBTYPES:
+        raise ValueError(
+            f"Subtype WAV {info.subtype!r} belum didukung; "
+            "pakai WAV PCM 16/24/32-bit atau float."
         )
     if info.channels not in (1, 2):
         raise ValueError("Only mono and stereo WAV files are supported.")
