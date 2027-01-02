@@ -436,9 +436,20 @@
 }
 .one-sheet-caption-overlay {
   position: absolute; z-index: 2; max-width: 82%;
-  padding: 0.28em 0.55em; border-radius: 0.35em;
+  /* Padding sama dengan kotak ASS render: lebar teks + 0,30em tiap
+     sisi, tinggi total 1,34em (line-height 1,18 + 0,08em atas/bawah).
+     Sudut kotak render persegi, jadi pratinjau tidak dibulatkan. */
+  padding: 0.08em 0.30em; border-radius: 0;
   line-height: 1.18; overflow-wrap: break-word;
   pointer-events: none;
+}
+.one-sheet-caption-box {
+  position: absolute; inset: 0; z-index: -1;
+}
+.one-sheet-caption-words-live { position: relative; }
+.one-sheet-caption-underline {
+  position: absolute; left: 0; bottom: -0.18em; height: 0.14em;
+  border-radius: 999px; background: #ffd400;
 }
 /* Pilihan kata per caption + perataan: tombol rapat terbaca. */
 .one-sheet-caption-words {
@@ -1270,18 +1281,27 @@
 .one-sheet-render-result {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 9px 12px;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 4px 8px;
   border: 1px solid #245c46;
-  border-radius: 8px;
+  border-radius: 999px;
   background: #12241c;
   color: #b9ead2;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .one-sheet-render-result code {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: #eafff3;
+}
+.one-sheet-render-result .button {
+  padding: 3px 8px;
+  font-size: 12px;
+  flex: none;
 }
 @media (max-width: 980px) {
   .one-sheet-output { max-width: 100%; flex: 1 1 100%; }

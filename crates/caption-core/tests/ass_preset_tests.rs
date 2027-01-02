@@ -302,9 +302,11 @@ fn scaling_1080x1920_vs_720x1280() {
     };
     let f_big = parse_font(&big);
     let f_small = parse_font(&small);
-    // 720/1080 = 0.666..., font 96*0.666 ≈ 64
-    assert_eq!(f_big, 96, "font di 1080 harus 96");
-    assert_eq!(f_small, 64, "font di 720 harus 64 (dibulatkan)");
+    // Fontsize ASS diperbesar 1/0,61 (ass_glyph_scale Poppins)
+    // supaya glyph render sama besar dengan pratinjau CSS:
+    // 96/0,61 ≈ 157 di 1080, 64/0,61 ≈ 105 di 720.
+    assert_eq!(f_big, 157, "font di 1080 harus 157");
+    assert_eq!(f_small, 105, "font di 720 harus 105 (dibulatkan)");
 }
 
 #[test]
@@ -417,8 +419,9 @@ fn manual_position_left_align_and_scale_enlarges_font() {
 
     let baseline =
         render_ass_with_preset(&words_3(), &preset, portrait(), &PresetOptions::default());
-    assert_eq!(style_font_size(&baseline), 96);
-    assert_eq!(style_font_size(&ass), 144);
+    // 96/0,61 ≈ 157; skala 150% -> 144/0,61 ≈ 236.
+    assert_eq!(style_font_size(&baseline), 157);
+    assert_eq!(style_font_size(&ass), 236);
     assert!(style_font_size(&ass) > style_font_size(&baseline));
 }
 
@@ -497,7 +500,7 @@ fn kata_anton_kuning_style_and_pop_are_rendered() {
     let fields: Vec<_> = style.splitn(23, ',').collect();
 
     assert_eq!(fields[1], "Anton");
-    assert_eq!(fields[2], "98");
+    assert_eq!(fields[2], "113"); // 98/0,87 ass_glyph_scale Anton
     assert_eq!(fields[3], ass_color_from_hex("#FFD400").unwrap());
     assert_eq!(fields[5], ass_color_from_hex("#000000").unwrap());
     assert_eq!(fields[6], ass_color_from_hex("#00000080").unwrap());
@@ -871,4 +874,30 @@ fn enam_model_baru_render_valid() {
         assert!(ass.contains("Dialogue:"), "{id}: {ass}");
         assert!(validate_ass(&ass).is_valid(), "{id}: {:?}\n{ass}", validate_ass(&ass).errors);
     }
+}
+
+#[test]
+fn kotak_mengikuti_pop_teks_dari_jangkar() {
+    // Pop teks mulai 40%: persegi kotak sorotan harus ikut mengecil
+    // dan posisinya digeser mengikuti jangkar, bukan tampil ukuran
+    // penuh di belakang teks kecil (mismatch pratinjau vs render).
+    let preset = find_preset("stabilo-lime").unwrap();
+    let options = PresetOptions {
+        box_animation: Some("sorotan-berjalan".to_string()),
+        ..saklar_options(true, Some("pop"))
+    };
+    let ass = render_ass_with_preset(&words_3(), &preset, portrait(), &options);
+    let layer0: Vec<&str> = ass
+        .lines()
+        .filter(|line| line.starts_with("Dialogue: 0,"))
+        .collect();
+    assert!(
+        layer0.iter().any(|line| line.contains("\\fscx40\\fscy40")),
+        "kotak mulai 40% seperti teks: {ass}"
+    );
+    assert!(
+        layer0.iter().any(|line| line.contains("\\move(")),
+        "posisi kotak digeser mengikuti skala: {ass}"
+    );
+    assert!(validate_ass(&ass).is_valid(), "{:?}\n{ass}", validate_ass(&ass).errors);
 }

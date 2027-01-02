@@ -56,6 +56,13 @@ import {
   type CaptionAlign,
 } from '../lib/captions'
 import { captionPresetStyle } from '../lib/captionPresetStyles'
+import {
+  boxPulseScale,
+  boxSweepProgress,
+  boxTrailOpacity,
+  captionAnimTransform,
+  presetPopScale,
+} from '../lib/captionPreview'
 import { clipperTranscribe } from '../lib/clipper'
 import { pickFile, pickFolder } from '../lib/filePicker'
 import {
@@ -180,6 +187,82 @@ const FilledWave = memo(function FilledWave({ peaks, style = 'audacity' }: { pea
     </svg>
   )
 })
+
+
+const BOX_ANIMATIONS = [
+  { id: 'sorotan-berjalan', name: 'Sorotan Berjalan' },
+  { id: 'kotak-berdenyut', name: 'Kotak Berdenyut' },
+  { id: 'sapuan-masuk', name: 'Sapuan Masuk' },
+  { id: 'kotak-memanjang', name: 'Kotak Memanjang' },
+  { id: 'kotak-diam', name: 'Kotak Diam' },
+]
+
+type CaptionChunkLike = {
+  start: number
+  end: number
+  words: { word: string; start: number; end: number }[]
+}
+
+/**
+ * Transform overlay caption pada detik tertentu, meniru tag ASS
+ * render: animasi teks (pop dari 40%, geser, memantul, dst.) dan
+ * pop bawaan preset kata-per-kata. Dihitung dari playhead supaya
+ * pratinjau yang dijeda di tengah intro sama dengan frame render.
+ */
+function captionOverlayMotion(
+  style: OneSheetProject['captionStyle'],
+  visual: ReturnType<typeof captionPresetStyle>,
+  chunk: CaptionChunkLike,
+  timeSeconds: number,
+): { transform: string; opacity: number; underline: number } {
+  const alignX = style.align === 'kiri' ? '0%' : style.align === 'kanan' ? '-100%' : '-50%'
+  const durationMs = Math.max(1, (chunk.end - chunk.start) * 1000)
+  const elapsedMs = Math.max(0, (timeSeconds - chunk.start) * 1000)
+  let motion = captionAnimTransform(
+    style.useAnimation ? style.animationId : null, elapsedMs, durationMs,
+  )
+  if (style.useAnimation && style.animationId === 'kinetik') {
+    const active = chunk.words.find(
+      (word) => timeSeconds >= word.start && timeSeconds < word.end,
+    ) ?? chunk.words[chunk.words.length - 1]
+    const segEnd = chunk.words[chunk.words.indexOf(active) + 1]?.start ?? chunk.end
+    motion = captionAnimTransform(
+      'kinetik',
+      Math.max(0, (timeSeconds - active.start) * 1000),
+      Math.max(1, (segEnd - active.start) * 1000),
+    )
+  } else if (!style.useAnimation && visual.pop && chunk.words.length === 1) {
+    motion = { ...motion, scale: presetPopScale(elapsedMs, durationMs) }
+  }
+  return {
+    transform: `translate(${alignX}, -50%) translate(${motion.translateXCqw}cqw, ${motion.translateYCqw}cqw) rotate(${motion.rotateDeg}deg) scale(${motion.scale})`,
+    opacity: motion.opacity,
+    underline: motion.underline,
+  }
+}
+
+/** Bayangan/outline pratinjau dari gaya preset, skala em mengikuti font. */
+function captionTextShadow(visual: ReturnType<typeof captionPresetStyle>): string | undefined {
+  const parts: string[] = []
+  if (visual.outlineWidth > 0 && !visual.boxColor) {
+    const w = (visual.outlineWidth * 0.04).toFixed(3)
+    const c = visual.outlineColor
+    parts.push(
+      `${w}em 0 0 ${c}`, `-${w}em 0 0 ${c}`,
+      `0 ${w}em 0 ${c}`, `0 -${w}em 0 ${c}`,
+      `${w}em ${w}em 0 ${c}`, `-${w}em ${w}em 0 ${c}`,
+      `${w}em -${w}em 0 ${c}`, `-${w}em -${w}em 0 ${c}`,
+    )
+  }
+  if (visual.shadowOffset > 0) {
+    const o = (visual.shadowOffset * 0.035).toFixed(3)
+    parts.push(`${o}em ${o}em 0 ${visual.shadowColor ?? 'rgba(0,0,0,0.55)'}`)
+  }
+  if (visual.glowColor) {
+    parts.push(`0 0 0.35em ${visual.glowColor}`, `0 0 0.7em ${visual.glowColor}`)
+  }
+  return parts.join(', ') || undefined
+}
 
 /**
  * Galeri model caption sebagai gambar contoh. Di-memo supaya tick
@@ -445,6 +528,13 @@ export function OneSheetPage() {
     try { return window.localStorage.getItem(OUTPUT_ROOT_KEY) ?? '' } catch { return '' }
   })
   const [renderResult, setRenderResult] = useState<AffiliateRenderResult | null>(null)
+  // Notif render selesai ringkas di baris atas dan hilang sendiri;
+  // path hasil tetap bisa dibuka selama notif tampil.
+  useEffect(() => {
+    if (!renderResult) return
+    const timer = window.setTimeout(() => setRenderResult(null), 8000)
+    return () => window.clearTimeout(timer)
+  }, [renderResult])
   const [materialTab, setMaterialTab] = useState<'bahan' | 'audio' | 'teks' | 'caption' | 'efek'>('bahan')
   const [settingsTab, setSettingsTab] = useState<'video' | 'audio' | 'caption' | 'transkrip'>('caption')
   const [captionPresets, setCaptionPresets] = useState<{ id: string; name: string }[]>([
@@ -479,6 +569,7 @@ export function OneSheetPage() {
   const [scrubbing, setScrubbing] = useState(false)
   const scrubRef = useRef<{ time: number; raf: number; lastSync: number } | null>(null)
   const playheadRef = useRef<HTMLSpanElement | null>(null)
+  const captionOverlayRef = useRef<HTMLDivElement | null>(null)
   const playheadTooltipRef = useRef<HTMLSpanElement | null>(null)
   const clockRef = useRef<HTMLSpanElement | null>(null)
   const sequenceTimeRef = useRef<HTMLElement | null>(null)
@@ -939,6 +1030,22 @@ export function OneSheetPage() {
       // sync lama bahkan mem-pause media yang sedang jalan, sehingga
       // suara terdengar putus-putus.
       paintPlayhead(nextTime)
+      // Animasi caption digeser langsung lewat DOM tiap frame,
+      // tanpa commit state React: pratinjau bergerak sehalus render
+      // tetapi halaman besar tidak digambar ulang 60x/detik.
+      const overlay = captionOverlayRef.current
+      if (overlay) {
+        const liveChunk = captionChunkAtTime(captionChunkListRef.current, nextTime)
+        if (liveChunk) {
+          const liveStyle = projectRef.current.captionStyle
+          const liveVisual = captionPresetStyle(
+            liveStyle.useModel ? liveStyle.presetId : 'polos',
+          )
+          const motion = captionOverlayMotion(liveStyle, liveVisual, liveChunk, nextTime)
+          overlay.style.transform = motion.transform
+          overlay.style.opacity = String(motion.opacity)
+        }
+      }
       if (nextTime >= duration) {
         stopPlayback(duration)
         return
@@ -2236,7 +2343,29 @@ export function OneSheetPage() {
           placeholder="Judul video"
           onChange={(e) => setProject((c) => ({ ...c, title: e.target.value }))}
         />
-        <span className="one-sheet-spacer" />
+        {renderResult ? (
+          <div className="one-sheet-render-result" role="status" data-testid="render-result-path">
+            <span>Render selesai:</span>
+            <code title={renderResult.outputPath}>{renderResult.outputPath}</code>
+            <button
+              type="button"
+              className="button"
+              onClick={() => void openProductionFolder(renderResult.outputDirectory).catch((err) => setError(err instanceof Error ? err.message : String(err)))}
+            >
+              <FolderOpen size={13} /> Buka folder
+            </button>
+            <button
+              type="button"
+              className="button"
+              aria-label="Tutup notif render"
+              onClick={() => setRenderResult(null)}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        ) : (
+          <span className="one-sheet-spacer" />
+        )}
         <div className="one-sheet-output" data-testid="render-output-folder">
           <span>Folder hasil</span>
           <code title={outputRoot || 'Folder Hasil Produksi aktif'}>
@@ -2268,19 +2397,6 @@ export function OneSheetPage() {
       </div>
 
       {error && <div className="one-sheet-error" role="alert">{error}</div>}
-      {renderResult && (
-        <div className="one-sheet-render-result" role="status" data-testid="render-result-path">
-          <span>Render selesai, tersimpan di:</span>
-          <code>{renderResult.outputPath}</code>
-          <button
-            type="button"
-            className="button"
-            onClick={() => void openProductionFolder(renderResult.outputDirectory).catch((err) => setError(err instanceof Error ? err.message : String(err)))}
-          >
-            <FolderOpen size={15} /> Buka folder
-          </button>
-        </div>
-      )}
       {project.transcriptStale && (
         <div className="one-sheet-error" data-testid="transcript-stale">
           Caption basi sesudah edit terakhir dan tidak bisa dipetakan aman.
@@ -2424,51 +2540,144 @@ export function OneSheetPage() {
                 )}
               </div>
             )}
-            {activeChunk && project.captionStyle.useCaption && !tracks.caption.hidden && (
+            {activeChunk && project.captionStyle.useCaption && !tracks.caption.hidden && (() => {
+              const style = project.captionStyle
+              const time = project.playheadSeconds
+              const durationMs = Math.max(1, (activeChunk.end - activeChunk.start) * 1000)
+              const elapsedMs = Math.max(0, (time - activeChunk.start) * 1000)
+              const motion = captionOverlayMotion(style, captionVisual, activeChunk, time)
+              const activeIndex = activeChunk.words.findIndex(
+                (word) => time >= word.start && time < word.end,
+              )
+              const boxId = style.boxAnimationId || 'kotak-diam'
+              // Warna kotak render: warna kotak model; model tanpa
+              // kotak memakai glow/highlight agak tembus (alpha 66).
+              const rectColor = captionVisual.boxColor
+                ?? captionVisual.glowColor
+                ?? captionVisual.highlightColor
+              const rectBackground = captionVisual.boxColor
+                ? rectColor
+                : `color-mix(in srgb, ${rectColor} 40%, transparent)`
+              const sweep = boxSweepProgress(boxId, elapsedMs, durationMs)
+              const pulse = boxId === 'kotak-berdenyut'
+                ? boxPulseScale(elapsedMs, durationMs)
+                : { x: 1, y: 1 }
+              const animationId = style.useAnimation ? style.animationId : null
+              const fullText = activeChunk.words.map((word) => word.word).join(' ')
+              const typewriterText = animationId === 'typewriter'
+                ? (() => {
+                    const typing = Math.min(durationMs, Math.max(50, durationMs * 0.65))
+                    const shown = Math.min(
+                      fullText.length,
+                      Math.max(1, Math.ceil((fullText.length * elapsedMs) / typing)),
+                    )
+                    return elapsedMs >= typing
+                      ? fullText
+                      : `${fullText.slice(0, shown)}|`
+                  })()
+                : null
+              return (
               <div
+                ref={captionOverlayRef}
                 className="one-sheet-caption-overlay"
                 data-testid="caption-overlay"
                 data-word-count={activeChunk.words.length}
+                data-box-animation={boxId}
+                data-animation={animationId ?? 'tanpa-animasi'}
                 style={{
-                  top: `${project.captionStyle.yPercent}%`,
-                  left: `${project.captionStyle.xPercent}%`,
-                  transform: `translate(${
-                    project.captionStyle.align === 'kiri' ? '0%'
-                      : project.captionStyle.align === 'kanan' ? '-100%' : '-50%'
-                  }, -50%)`,
-                  textAlign: project.captionStyle.align === 'kiri'
+                  top: `${style.yPercent}%`,
+                  left: `${style.xPercent}%`,
+                  transform: motion.transform,
+                  opacity: motion.opacity,
+                  textAlign: style.align === 'kiri'
                     ? 'left'
-                    : project.captionStyle.align === 'kanan' ? 'right' : 'center',
+                    : style.align === 'kanan' ? 'right' : 'center',
                   fontFamily: captionVisual.fontFamily,
                   fontWeight: captionVisual.fontWeight,
-                  // cqw = persen lebar panggung 9:16, jadi ukuran
-                  // preview sebanding hasil render 1080px dan tidak
-                  // membengkak mengikuti lebar jendela aplikasi.
+                  // cqw = persen lebar panggung 9:16. 8,9 x sizeScale
+                  // (ukuran preset/96) x skala = Fontsize ASS preset
+                  // pada kanvas render 1080px. Fontsize ASS di render
+                  // diperbesar per keluarga font (ass_glyph_scale)
+                  // supaya glyph-nya sama besar dengan pratinjau ini.
                   fontSize: `${8.9 * captionVisual.sizeScale
-                    * project.captionStyle.scalePercent / 100}cqw`,
+                                       * style.scalePercent / 100}cqw`,
+                  // Padding kotak mengikuti kotak ASS: lebar teks
+                  // + 0,30em tiap sisi, tinggi total 1,34em.
+                  padding: '0.08em 0.30em',
                   letterSpacing: `${captionVisual.letterSpacing / 14}em`,
                   textTransform: captionVisual.uppercase ? 'uppercase' : 'none',
                   color: captionVisual.textColor,
-                  background: captionVisual.boxColor ?? 'transparent',
-                  textShadow: captionVisual.boxColor
-                    ? undefined
-                    : '0 2px 0 rgba(0,0,0,0.85), 2px 0 0 rgba(0,0,0,0.85), -2px 0 0 rgba(0,0,0,0.85), 0 -2px 0 rgba(0,0,0,0.85)',
+                  textShadow: captionTextShadow(captionVisual),
                 }}
               >
-                {activeChunk.words.map((word, index) => (
+                {boxId !== 'sorotan-berjalan' && (captionVisual.boxColor || boxId !== 'kotak-diam') && (
                   <span
-                    key={`${word.start}-${index}`}
-                    style={captionVisual.emphasis !== 'none'
-                      && project.playheadSeconds >= word.start
-                      && project.playheadSeconds < word.end
-                      ? { color: captionVisual.highlightColor }
-                      : undefined}
-                  >
-                    {index > 0 ? ' ' : ''}{word.word}
-                  </span>
-                ))}
+                    className="one-sheet-caption-box"
+                    aria-hidden="true"
+                    style={{
+                      background: boxId === 'sapuan-masuk' || boxId === 'kotak-memanjang'
+                        ? `linear-gradient(${rectBackground}, ${rectBackground}) left center / ${sweep * 100}% 100% no-repeat`
+                        : rectBackground,
+                      transform: `scale(${pulse.x}, ${pulse.y})`,
+                    }}
+                  />
+                )}
+                <span className="one-sheet-caption-words-live">
+                {typewriterText !== null ? typewriterText : activeChunk.words.map((word, index) => {
+                  const isActive = index === activeIndex
+                  const isSung = index < activeIndex
+                  if ((animationId === 'word-by-word' || animationId === 'kinetik')
+                    && index > Math.max(0, activeIndex)) return null
+                  const wordStyle: React.CSSProperties = {}
+                  if (boxId === 'sorotan-berjalan' && isActive) {
+                    wordStyle.background = rectBackground
+                    wordStyle.padding = '0.08em 0.18em'
+                    wordStyle.margin = '-0.08em -0.18em'
+                  } else if (boxId === 'sorotan-berjalan' && index === activeIndex - 1) {
+                    const segEnd = activeChunk.words[index + 1]?.start ?? activeChunk.end
+                    const trail = boxTrailOpacity(
+                      Math.max(0, (time - (activeChunk.words[activeIndex]?.start ?? time)) * 1000),
+                      Math.max(1, (segEnd - word.start) * 1000),
+                    )
+                    wordStyle.background = `color-mix(in srgb, ${rectColor} ${Math.round(trail * 100)}%, transparent)`
+                    wordStyle.padding = '0.08em 0.18em'
+                    wordStyle.margin = '-0.08em -0.18em'
+                  }
+                  if (animationId === 'highlight-kata' && (isActive || isSung)) {
+                    wordStyle.color = captionVisual.highlightColor
+                  } else if (captionVisual.emphasis === 'fill' && (isActive || isSung)) {
+                    wordStyle.color = captionVisual.highlightColor
+                  } else if (isActive && captionVisual.emphasis !== 'none') {
+                    wordStyle.color = captionVisual.highlightColor
+                    if (captionVisual.emphasis === 'underline_active') {
+                      wordStyle.textDecoration = `underline ${captionVisual.highlightColor} 0.12em`
+                      wordStyle.textUnderlineOffset = '0.14em'
+                    }
+                    if (captionVisual.emphasis === 'scale_active') {
+                      wordStyle.display = 'inline-block'
+                      wordStyle.transform = `scale(${captionVisual.emphasisScale})`
+                    }
+                  }
+                  if (animationId === 'kinetik' && isActive) {
+                    wordStyle.color = captionVisual.highlightColor
+                  }
+                  return (
+                    <span key={`${word.start}-${index}`} style={wordStyle}>
+                      {index > 0 ? ' ' : ''}{word.word}
+                    </span>
+                  )
+                })}
+                </span>
+                {animationId === 'underline-grow' && (
+                  <span
+                    className="one-sheet-caption-underline"
+                    aria-hidden="true"
+                    style={{ width: `${motion.underline * 100}%` }}
+                  />
+                )}
               </div>
-            )}
+              )
+            })()}
             <div className="one-sheet-safe-zone" data-testid="preview-safe-zone" aria-hidden="true">
               <span className="one-sheet-safe-top" />
               <span className="one-sheet-safe-rail" />
@@ -3032,6 +3241,20 @@ export function OneSheetPage() {
                     ))}
                   </select>
                 </div>
+                <label className="one-sheet-field">
+                  Animasi kotak
+                  <select
+                    value={project.captionStyle.boxAnimationId}
+                    data-testid="caption-box-animation"
+                    onChange={(e) => edit({
+                      captionStyle: { ...project.captionStyle, boxAnimationId: e.target.value },
+                    })}
+                  >
+                    {BOX_ANIMATIONS.map((box) => (
+                      <option key={box.id} value={box.id}>{box.name}</option>
+                    ))}
+                  </select>
+                </label>
                 <p className="one-sheet-hint">
                   Posisi dibatasi 62% supaya caption selesai di atas
                   zona keranjang 65% dan tidak menutup produk.

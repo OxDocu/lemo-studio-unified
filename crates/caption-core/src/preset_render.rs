@@ -294,6 +294,21 @@ fn build_group_text(preset: &StylePreset, group: &Group, active: Option<usize>) 
 /// Gaya global dari preset (dipakai di baris Style).
 /// `font_scale_percent` mengalikan ukuran font preset (100 = apa adanya);
 /// outline/shadow/margin tetap mengikuti skala geometri saja.
+/// Rasio ukuran glyph ASS terhadap CSS pada Fontsize yang sama.
+/// libass menskala font menurut metrik garis font, jadi Fontsize 58
+/// Poppins ExtraBold hanya setinggi cap ~26px di render sedangkan
+/// pratinjau CSS 58px cap-nya ~42px — hasil MP4 jauh lebih kecil
+/// dari pratinjau. Fontsize ASS dibagi faktor ini supaya glyph
+/// render sama besar dengan pratinjau yang dilihat pengguna.
+/// Dikalibrasi dari frame burn nyata per keluarga font.
+fn ass_glyph_scale(family: &str) -> f64 {
+    match family {
+        "Anton" => 0.87,
+        "Bangers" => 0.84,
+        _ => 0.61,
+    }
+}
+
 fn build_style_line(
     preset: &StylePreset,
     geom: &VideoGeometry,
@@ -301,8 +316,9 @@ fn build_style_line(
     text_animation: Option<&str>,
 ) -> String {
     let scale = geom.scale();
-    let font_size =
-        (f64::from(preset.font.size) * scale * font_scale_percent / 100.0).round() as u32;
+    let font_size = (f64::from(preset.font.size) * scale * font_scale_percent / 100.0
+        / ass_glyph_scale(&preset.font.family))
+    .round() as u32;
     let font_size = font_size.max(1);
     let outline = (f64::from(preset.outline) * scale).round() as u32;
     let shadow = (f64::from(preset.shadow) * scale).round() as u32;
@@ -471,6 +487,7 @@ pub fn render_ass_with_preset(
             .map(|position| position.ass_override(&geometry))
             .unwrap_or_default(),
         box_animation,
+        text_animation: animation,
         box_rect_color: &box_rect_color,
         box_self_elongates,
         box_rect_opaque,
@@ -558,6 +575,7 @@ struct CaptionAnimCtx<'a> {
     /// Prefix posisi statis (kosong bila memakai margin preset).
     static_prefix: String,
     box_animation: Option<&'a str>,
+    text_animation: Option<&'a str>,
     box_rect_color: &'a str,
     box_self_elongates: bool,
     box_rect_opaque: bool,
@@ -932,11 +950,14 @@ fn render_group_text_animation(
 /// Faktor per keluarga font dibundel; cukup untuk kotak latar, bukan
 /// untuk tata letak presisi.
 fn estimate_text_em(preset: &StylePreset, text: &str) -> f64 {
+    // Faktor dikalibrasi dari metrik font bundel: advance asli
+    // "di rumah" Poppins ExtraBold 4,745em vs estimasi karakter
+    // 3,51em; Anton "DI RUMAH" 3,568em vs 3,61em; Bangers 3,194em.
     let family_factor = match preset.font.family.as_str() {
-        "Anton" => 0.78,
-        "Bangers" => 0.72,
-        "Poppins" => 0.92,
-        _ => 1.0,
+        "Anton" => 1.0,
+        "Bangers" => 0.885,
+        "Poppins" => 1.24,
+        _ => 1.35,
     };
     let em: f64 = text
         .chars()
@@ -965,6 +986,242 @@ fn group_display_words(preset: &StylePreset, group: &Group) -> Vec<String> {
             }
         })
         .collect()
+}
+
+
+/// Tag agar persegi kotak mengikuti transform animasi teks yang sama
+/// (pop membesar, geser, memudar, berputar) terhadap jangkar caption.
+/// Tanpa ini kotak tampil ukuran penuh sementara teks masih 40% di
+/// awal pop, sehingga hasil render tidak sama dengan pratinjau.
+/// Hasil mengikuti animasi teks: tag tambahan, geser awal untuk
+/// \\move, dan keyframe skala (offset dari awal grup, skala, accel).
+/// Skala gambar ASS berpusat di \\pos (\\org diabaikan libass untuk
+/// gambar), jadi pemanggil memecah event per fase skala dan menggeser
+/// posisi persegi mengikuti jangkar caption.
+struct BoxFollow {
+    tags: String,
+    move_from: Option<(i64, i64, u32)>,
+    scale: Option<(f64, Vec<(u32, f64, Option<&'static str>)>)>,
+}
+
+impl BoxFollow {
+    fn none() -> Self {
+        Self { tags: String::new(), move_from: None, scale: None }
+    }
+    fn tags(tags: String) -> Self {
+        Self { tags, move_from: None, scale: None }
+    }
+}
+
+fn box_follow_tags(
+    ctx: &CaptionAnimCtx,
+    group: &Group,
+    seg_start: u32,
+    seg_end: u32,
+) -> BoxFollow {
+    let (x, y, _an) = ctx.anchor;
+    let start = group.start_ms();
+    let duration = group.end_ms().saturating_sub(start).max(1);
+    let offset = seg_start.saturating_sub(start);
+    let intro = ((duration as f64 * 0.45) as u32).clamp(50, 600).min(duration.max(50));
+    let org = format!("\\org({x},{y})");
+    let scale_follow = |initial: f64, keys: Vec<(u32, f64, Option<&'static str>)>| -> BoxFollow {
+        BoxFollow { tags: String::new(), move_from: None, scale: Some((initial, keys)) }
+    };
+    let pop_scale_at = |elapsed: u32| -> f64 {
+        let up = intro * 9 / 16;
+        if elapsed < up {
+            0.4 + 0.72 * (f64::from(elapsed) / f64::from(up.max(1))).powf(0.6)
+        } else if elapsed < intro {
+            1.12 - 0.12 * f64::from(elapsed - up) / f64::from((intro - up).max(1))
+        } else {
+            1.0
+        }
+    };
+    match ctx.text_animation {
+        Some("pop") => {
+            if offset >= intro {
+                return BoxFollow::none();
+            }
+            let up = intro * 9 / 16;
+            let mut keys = Vec::new();
+            if offset < up {
+                keys.push((up, 1.12, Some("0.6")));
+            }
+            keys.push((intro, 1.0, None));
+            scale_follow(pop_scale_at(offset), keys)
+        }
+        Some("zoom-in") => {
+            if offset >= intro {
+                return BoxFollow::none();
+            }
+            let t = (f64::from(offset) / f64::from(intro)).powf(0.7);
+            let initial = 0.1 + 0.9 * t;
+            let alpha = (255.0 * (1.0 - t)).round() as u32;
+            let mut follow = scale_follow(initial, vec![(intro, 1.0, Some("0.7"))]);
+            follow.tags = format!(
+                "\\alpha&H{alpha:02X}&\\t(0,{},0.7,\\alpha&H00&)",
+                intro - offset
+            );
+            follow
+        }
+        Some("fade") | Some("underline-grow") => {
+            if offset >= intro {
+                BoxFollow::none()
+            } else {
+                BoxFollow::tags(format!("\\fad({},0)", intro - offset))
+            }
+        }
+        Some("slide-up") | Some("slide-left") | Some("slide-right") | Some("drop-down") => {
+            if offset >= intro {
+                return BoxFollow::none();
+            }
+            let progress = f64::from(offset) / f64::from(intro);
+            let (dx, dy) = match ctx.text_animation {
+                Some("slide-up") => (
+                    0,
+                    (f64::from(ctx.geometry.height) * 0.08 * (1.0 - progress)).round() as i64,
+                ),
+                Some("slide-left") => (
+                    -(f64::from(ctx.geometry.width) * 0.25 * (1.0 - progress)).round() as i64,
+                    0,
+                ),
+                Some("slide-right") => (
+                    (f64::from(ctx.geometry.width) * 0.25 * (1.0 - progress)).round() as i64,
+                    0,
+                ),
+                _ => (
+                    0,
+                    -(f64::from(ctx.geometry.height) * 0.22 * (1.0 - progress)).round() as i64,
+                ),
+            };
+            BoxFollow {
+                tags: format!("\\fad({},0)", intro - offset),
+                move_from: Some((dx, dy, intro - offset)),
+                scale: None,
+            }
+        }
+        Some("bounce") => {
+            let drop = (f64::from(ctx.geometry.height) * 0.09).round() as i64;
+            let segments: [(u32, i64, i64); 5] = [
+                (40, -drop, 0),
+                (25, 0, -drop / 3),
+                (20, -drop / 3, 0),
+                (15, 0, -drop / 8),
+                (0, -drop / 8, 0),
+            ];
+            let settle = (intro / 8).max(20);
+            let mut cursor = 0u32;
+            for (index, (percent, y_from, y_to)) in segments.iter().enumerate() {
+                let seg = if index + 1 == segments.len() {
+                    settle
+                } else {
+                    (intro * percent / 100).max(20)
+                };
+                if offset < cursor + seg {
+                    let t = f64::from(offset - cursor) / f64::from(seg);
+                    let dy = (*y_from as f64 + (*y_to - *y_from) as f64 * t).round() as i64;
+                    let remaining = (cursor + seg - offset).min(seg_end - seg_start);
+                    // \\move berakhir di posisi akhir segmen pantulan;
+                    // event kotak berikutnya melanjutkan segmen sesudahnya.
+                    return BoxFollow { tags: String::new(), move_from: Some((0, dy, remaining)), scale: None };
+                }
+                cursor += seg;
+            }
+            BoxFollow::none()
+        }
+        Some("wiggle") => {
+            let swing = 140u32;
+            let swings = ((duration * 3 / 5) / swing).clamp(2, 8);
+            if offset >= swings * swing + swing {
+                return BoxFollow::none();
+            }
+            let angle_at = |index: u32| -> f64 {
+                if index >= swings {
+                    0.0
+                } else {
+                    let amplitude = 4.0 * (1.0 - f64::from(index) / f64::from(swings + 1));
+                    if index % 2 == 0 { amplitude } else { -amplitude }
+                }
+            };
+            let index = (offset / swing).min(swings);
+            let from_angle = if index == 0 {
+                -4.0
+            } else {
+                angle_at(index - 1)
+            };
+            let to_angle = angle_at(index);
+            let t = f64::from(offset - index * swing) / f64::from(swing);
+            let initial = from_angle + (to_angle - from_angle) * t;
+            let mut tags = format!("{org}\\frz{initial:.1}");
+            let mut from = 0u32;
+            for step in index..=swings {
+                let at = (step + 1) * swing;
+                if at <= offset {
+                    continue;
+                }
+                tags.push_str(&format!(
+                    "\\t({},{},\\frz{:.1})",
+                    from,
+                    at - offset,
+                    angle_at(step)
+                ));
+                from = at - offset;
+            }
+            BoxFollow::tags(tags)
+        }
+        Some("pulse") => {
+            let beat = 420u32;
+            let beats = ((duration.saturating_sub(120)) / beat).clamp(1, 10);
+            if offset >= beats * beat {
+                return BoxFollow::none();
+            }
+            let phase = f64::from(offset % beat) / f64::from(beat);
+            let initial = if phase < 0.5 {
+                1.0 + 0.14 * phase * 2.0
+            } else {
+                1.14 - 0.14 * (phase - 0.5) * 2.0
+            };
+            let mut keys = Vec::new();
+            for beat_index in 0..beats {
+                keys.push((beat_index * beat + beat / 2, 1.14, None));
+                keys.push(((beat_index + 1) * beat, 1.0, None));
+            }
+            scale_follow(initial, keys)
+        }
+        Some("kinetik") => {
+            // Segmen kotak sorotan mulai bersama kata aktifnya.
+            let seg_duration = seg_end.saturating_sub(seg_start).max(1);
+            let pop = ((seg_duration as f64 * 0.6) as u32).clamp(40, 220);
+            scale_follow(
+                0.82,
+                vec![
+                    (seg_start - start + pop, 1.08, Some("0.55")),
+                    (seg_start - start + pop + 120, 1.0, None),
+                ],
+            )
+        }
+        None if ctx.preset.animation == Animation::Pop && group.words.len() == 1 => {
+            let total = duration.min(POP_TOTAL_MS);
+            if duration < POP_MIN_DURATION_MS || offset >= total {
+                return BoxFollow::none();
+            }
+            let up = (f64::from(total) * f64::from(POP_UP_MS) / f64::from(POP_TOTAL_MS))
+                .round() as u32;
+            let initial = if offset < up {
+                0.85 + 0.23 * f64::from(offset) / f64::from(up.max(1))
+            } else {
+                1.08 - 0.08 * f64::from(offset - up) / f64::from((total - up).max(1))
+            };
+            let mut keys = Vec::new();
+            if offset < up {
+                keys.push((up, 1.08, None));
+            }
+            keys.push((total, 1.0, None));
+            scale_follow(initial, keys)
+        }
+        _ => BoxFollow::none(),
+    }
 }
 
 /// Layer persegi kotak hidup di belakang teks (layer 0).
@@ -1012,11 +1269,97 @@ fn render_box_animation(out: &mut String, group: &Group, ctx: &CaptionAnimCtx) {
     let end = group.end_ms();
     let duration = end.saturating_sub(start).max(1);
 
-    let rect = |left: f64, width: f64, extra: &str| -> String {
-        format!(
-            "{{\\an7\\pos({left:.0},{top:.0})\\p1\\bord0\\shad0\\1c{color}{rect_alpha}{extra}}}\
-             m 0 0 l {width:.0} 0 l {width:.0} {height:.0} l 0 {height:.0}{{\\p0}}"
-        )
+    // Persegi kotak mengikuti transform animasi teks (pop/geser/dll.)
+    // pada rentang event-nya, sama seperti pratinjau. Skala gambar
+    // ASS berpusat di posisi persegi, jadi event dipecah per fase
+    // skala dan posisinya digeser mengikuti jangkar caption.
+    let emit_rect = |out: &mut String,
+                     left: f64,
+                     width: f64,
+                     extra: &str,
+                     seg_start: u32,
+                     seg_end: u32| {
+        let follow = box_follow_tags(ctx, group, seg_start, seg_end);
+        let body = |position: String, tags: &str| -> String {
+            format!(
+                "{{\\an7{position}\\p1\\bord0\\shad0\\1c{color}{rect_alpha}{tags}{extra}}}\
+                 m 0 0 l {width:.0} 0 l {width:.0} {height:.0} l 0 {height:.0}{{\\p0}}"
+            )
+        };
+        match follow.scale {
+            None => {
+                let position = match follow.move_from {
+                    Some((dx, dy, move_ms)) => format!(
+                        "\\move({:.0},{:.0},{left:.0},{top:.0},0,{move_ms})",
+                        left + dx as f64,
+                        top + dy as f64
+                    ),
+                    None => format!("\\pos({left:.0},{top:.0})"),
+                };
+                let text = body(position, &follow.tags);
+                ctx.dialogue(out, 0, seg_start, seg_end, &text);
+            }
+            Some((initial, keys)) => {
+                let group_start = group.start_ms();
+                let mut phases: Vec<(u32, u32, f64, f64, Option<&str>)> = Vec::new();
+                let mut cursor = seg_start;
+                let mut scale_from = initial;
+                for (at, scale_to, accel) in keys {
+                    let at_abs = group_start + at;
+                    if at_abs <= seg_start {
+                        scale_from = scale_to;
+                        continue;
+                    }
+                    if at_abs >= seg_end {
+                        phases.push((cursor, seg_end, scale_from, scale_to, accel));
+                        cursor = seg_end;
+                        scale_from = scale_to;
+                        break;
+                    }
+                    phases.push((cursor, at_abs, scale_from, scale_to, accel));
+                    cursor = at_abs;
+                    scale_from = scale_to;
+                }
+                if cursor < seg_end {
+                    phases.push((cursor, seg_end, scale_from, scale_from, None));
+                }
+                for (phase_start, phase_end, s_from, s_to, accel) in phases {
+                    if phase_end <= phase_start {
+                        continue;
+                    }
+                    let pos_from = (
+                        x as f64 + (left - x as f64) * s_from,
+                        y as f64 + (top - y as f64) * s_from,
+                    );
+                    let pos_to = (
+                        x as f64 + (left - x as f64) * s_to,
+                        y as f64 + (top - y as f64) * s_to,
+                    );
+                    let phase_ms = phase_end - phase_start;
+                    let position = if (pos_from.0 - pos_to.0).abs() > 0.5
+                        || (pos_from.1 - pos_to.1).abs() > 0.5
+                    {
+                        format!(
+                            "\\move({:.0},{:.0},{:.0},{:.0},0,{phase_ms})",
+                            pos_from.0, pos_from.1, pos_to.0, pos_to.1
+                        )
+                    } else {
+                        format!("\\pos({:.0},{:.0})", pos_from.0, pos_from.1)
+                    };
+                    let accel = accel.map(|a| format!(",{a}")).unwrap_or_default();
+                    let tags = format!(
+                        "{}\\fscx{:.0}\\fscy{:.0}\\t(0,{phase_ms}{accel},\\fscx{:.0}\\fscy{:.0})",
+                        follow.tags,
+                        s_from * 100.0,
+                        s_from * 100.0,
+                        s_to * 100.0,
+                        s_to * 100.0
+                    );
+                    let text = body(position, &tags);
+                    ctx.dialogue(out, 0, phase_start, phase_end, &text);
+                }
+            }
+        }
     };
 
     match id {
@@ -1054,15 +1397,16 @@ fn render_box_animation(out: &mut String, group: &Group, ctx: &CaptionAnimCtx) {
                     let prev_width =
                         estimate_text_em(ctx.preset, &words[index - 1]) * font_size + pad_x * 1.1;
                     let fade = (seg_end - seg_start).min(280);
-                    let trail = rect(
+                    emit_rect(
+                        out,
                         prev_left,
                         prev_width,
                         &format!("\\alpha&H70&\\t(0,{fade},\\alpha&HFF&)"),
+                        seg_start,
+                        seg_end,
                     );
-                    ctx.dialogue(out, 0, seg_start, seg_end, &trail);
                 }
-                let body = rect(word_left, word_width, "");
-                ctx.dialogue(out, 0, seg_start, seg_end, &body);
+                emit_rect(out, word_left, word_width, "", seg_start, seg_end);
             }
         }
         "sapuan-masuk" | "kotak-memanjang" => {
@@ -1080,28 +1424,29 @@ fn render_box_animation(out: &mut String, group: &Group, ctx: &CaptionAnimCtx) {
                 left + full_width,
                 top + height
             );
-            let body = rect(left, full_width, &extra);
-            ctx.dialogue(out, 0, start, end, &body);
+            emit_rect(out, left, full_width, &extra, start, end);
         }
         "kotak-berdenyut" => {
-            let beat = 460u32;
-            let beats = (duration / beat).clamp(1, 12);
-            let mut extra = String::from("\\fscx100\\fscy100");
-            for index in 0..beats {
-                let from = index * beat;
-                let peak = from + beat / 2;
-                let to = from + beat;
-                extra.push_str(&format!(
-                    "\\t({from},{peak},\\fscx107\\fscy112)\\t({peak},{to},\\fscx100\\fscy100)"
-                ));
+            // Denyut kotak 107% x 112% tiap 460ms. Bila animasi teks
+            // juga berskala (pop/zoom/pulse), skala teks yang menang
+            // supaya kotak dan teks membesar bersama dari jangkar.
+            let follow = box_follow_tags(ctx, group, start, end);
+            if follow.scale.is_some() {
+                emit_rect(out, left, full_width, "", start, end);
+            } else {
+                let beat = 460u32;
+                let beats = (duration / beat).clamp(1, 12);
+                let mut extra = String::from("\\fscx100\\fscy100");
+                for index in 0..beats {
+                    let from = index * beat;
+                    let peak = from + beat / 2;
+                    let to = from + beat;
+                    extra.push_str(&format!(
+                        "\\t({from},{peak},\\fscx107\\fscy112)\\t({peak},{to},\\fscx100\\fscy100)"
+                    ));
+                }
+                emit_rect(out, left, full_width, &extra, start, end);
             }
-            // Denyut simetris: gambar positif dari kiri-atas, skala
-            // berpusat di tengah persegi lewat \org.
-            let cx = left + full_width / 2.0;
-            let body = format!(
-                "{{\\an7\\pos({left:.0},{top:.0})\\org({cx:.0},{y})\\p1\\bord0\\shad0\\1c{color}{rect_alpha}{extra}}}                 m 0 0 l {full_width:.0} 0 l {full_width:.0} {height:.0} l 0 {height:.0}{{\\p0}}"
-            );
-            ctx.dialogue(out, 0, start, end, &body);
         }
         _ => {}
     }

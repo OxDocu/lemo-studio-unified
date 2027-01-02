@@ -1091,7 +1091,7 @@ export function CaptionsPage() {
                     words={previewWords}
                     activeWord={previewActive}
                     baseFontSize={30}
-                    fontSizeCss={`${(7.2 * placement.scalePercent) / 100}cqw`}
+                    fontSizeCss={`${(8.9 * placement.scalePercent) / 100}cqw`}
                     inline
                     align={placement.align}
                     forceHighlight={useAnimation && animationId === 'highlight-kata'}
