@@ -19,11 +19,11 @@ export const VIDEO_FORMATS = ['mp4', 'mov', 'webm', 'mkv'] as const
 /** Format video yang diterima sebagai input (termasuk AVI lama). */
 export const VIDEO_INPUT_FORMATS = ['mp4', 'mov', 'webm', 'mkv', 'avi'] as const
 
-/** Format tujuan per jenis file; video juga bisa diekstrak jadi MP3. */
+/** Format tujuan per jenis file; video juga bisa diambil suaranya jadi WAV/MP3. */
 export const TARGET_FORMATS: Record<MediaKind, string[]> = {
   gambar: [...IMAGE_FORMATS],
   audio: [...AUDIO_FORMATS],
-  video: [...VIDEO_FORMATS, 'mp3'],
+  video: [...VIDEO_FORMATS, 'wav', 'mp3'],
 }
 
 /** Bawaan konverter: kualitas tinggi agar MOV → MP4 tidak turun kelihatan. */
@@ -101,8 +101,8 @@ export const BATCH_TARGET_OPTIONS: { value: string; label: string }[] = [
   { value: 'mov', label: 'MOV (video)' },
   { value: 'webm', label: 'WEBM (video)' },
   { value: 'mkv', label: 'MKV (video)' },
-  { value: 'mp3', label: 'MP3 (audio / ambil suara video)' },
-  { value: 'wav', label: 'WAV (audio)' },
+  { value: 'wav', label: 'WAV (ambil suara video — paling bersih buat diedit)' },
+  { value: 'mp3', label: 'MP3 (ambil suara video — file lebih kecil)' },
   { value: 'm4a', label: 'M4A (audio)' },
   { value: 'aac', label: 'AAC (audio)' },
   { value: 'ogg', label: 'OGG (audio)' },

@@ -8,7 +8,7 @@
 //!   tingkat kompresi/kecepatan encode-nya).
 //! - Audio input (wav/mp3/m4a/aac/ogg/flac/opus/wma/aiff) dan video
 //!   input (mp4/mov/webm/mkv/avi) dikonversi pakai FFmpeg, termasuk
-//!   ekstrak audio MP3 dari video. Output audio: wav/mp3/m4a/aac/ogg.
+//!   ambil suara video jadi WAV/MP3. Output audio: wav/mp3/m4a/aac/ogg.
 //! - Jenis file dideteksi dari ekstensi input; pasangan format yang
 //!   tidak masuk akal ditolak dengan pesan bahasa Indonesia.
 //! - Preset kualitas: `tinggi` / `standar` / `kecil`.
@@ -84,12 +84,12 @@ pub fn kind_of_format(format: &str) -> Option<MediaKind> {
 }
 
 /// Format tujuan yang masuk akal untuk satu jenis media.
-/// Video juga boleh jadi MP3 (ekstrak audionya saja).
+/// Video juga boleh jadi WAV/MP3 (ambil suaranya saja).
 pub fn allowed_targets(kind: MediaKind) -> &'static [&'static str] {
     match kind {
         MediaKind::Image => &IMAGE_FORMATS,
         MediaKind::Audio => &AUDIO_FORMATS,
-        MediaKind::Video => &["mp4", "mov", "webm", "mkv", "mp3"],
+        MediaKind::Video => &["mp4", "mov", "webm", "mkv", "wav", "mp3"],
     }
 }
 
@@ -99,7 +99,7 @@ pub struct ConversionPlan {
     pub source_format: String,
     pub target_format: String,
     pub quality: String,
-    /// True bila video -> mp3 (ambil audionya saja).
+    /// True bila video -> wav/mp3 (ambil suaranya saja).
     pub extract_audio: bool,
 }
 
@@ -149,7 +149,7 @@ pub fn plan_conversion(
     }
     Ok(ConversionPlan {
         kind,
-        extract_audio: kind == MediaKind::Video && target_format == "mp3",
+        extract_audio: kind == MediaKind::Video && matches!(target_format.as_str(), "wav" | "mp3"),
         source_format,
         target_format,
         quality,
@@ -214,12 +214,17 @@ pub fn ffmpeg_args(plan: &ConversionPlan, input_path: &str, output_path: &str) -
             };
             push(&["-vn", "-c:a", "libvorbis", "-q:a", q]);
         }
-        (MediaKind::Audio, "wav") => {
+        // Ambil suara video jadi WAV, atau audio -> wav. WAV tanpa
+        // kompresi: paling bersih untuk diedit lagi (mis. suara hujan).
+        (_, "wav") => {
             let codec = if quality == "tinggi" {
                 "pcm_s24le"
             } else {
                 "pcm_s16le"
             };
+            if plan.extract_audio {
+                push(&["-map", "0:a:0"]);
+            }
             push(&["-vn", "-c:a", codec]);
         }
         (MediaKind::Video, "webm") => {
@@ -569,6 +574,18 @@ mod tests {
                 "klip.mp3",
             ]
         );
+    }
+
+    #[test]
+    fn video_to_wav_is_audio_extraction() {
+        for source in ["hujan1.mp4", "klip.mov", "klip.webm", "klip.mkv", "klip.avi"] {
+            let plan = plan_conversion(source, "wav", "tinggi").unwrap();
+            assert!(plan.extract_audio, "{source}");
+            let args = ffmpeg_args(&plan, source, "suara.wav");
+            assert!(args.windows(2).any(|w| w == ["-map", "0:a:0"]), "{source}");
+            assert!(args.windows(2).any(|w| w == ["-c:a", "pcm_s24le"]), "{source}");
+            assert!(args.iter().any(|arg| arg == "-vn"), "{source}");
+        }
     }
 
     #[test]
